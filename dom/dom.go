@@ -90,6 +90,7 @@ const (
 type Node struct {
 	popoverOpen  bool
 	parserScript bool
+	mathML       bool // parsed in the MathML namespace, including detached fragment nodes
 
 	id       NodeID
 	kind     Kind
@@ -272,6 +273,7 @@ func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 				}
 				continue
 			}
+			n.mathML = c.Namespace == "math"
 			for _, a := range c.Attr {
 				if err := t.SetAttr(n, a.Key, a.Val); err != nil {
 					if errors.Is(err, ErrLimit) && !strings.Contains(err.Error(), "attributes") {
@@ -287,7 +289,7 @@ func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 			if n.tag == "script" {
 				n.parserScript = true
 				typ, _ := n.Attr("type")
-				if isJSType(typ) {
+				if !n.mathML && isJSType(typ) {
 					src, _ := n.Attr("src")
 					integrity, _ := n.Attr("integrity")
 					cors, present := n.Attr("crossorigin")

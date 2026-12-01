@@ -39,14 +39,24 @@ func (t *Tree) SetInnerHTML(n *Node, source string) error {
 		}
 	}
 	context := &html.Node{Type: html.ElementNode, Data: n.tag, DataAtom: atom.Lookup([]byte(n.tag))}
-	// Preserve the existing DOM's SVG/foreignObject interpretation.
-	for p := n; p != nil; p = p.parent {
-		if p.tag == "foreignobject" {
-			break
+	if n.mathML {
+		context.Namespace = "math"
+		// The HTML parser uses encoding to recognize annotation-xml integration points.
+		if n.tag == "annotation-xml" {
+			if encoding, ok := n.Attr("encoding"); ok {
+				context.Attr = []html.Attribute{{Key: "encoding", Val: encoding}}
+			}
 		}
-		if p.tag == "svg" {
-			context.Namespace = "svg"
-			break
+	} else {
+		// Preserve the existing DOM's SVG/foreignObject interpretation.
+		for p := n; p != nil; p = p.parent {
+			if p.tag == "foreignobject" {
+				break
+			}
+			if p.tag == "svg" {
+				context.Namespace = "svg"
+				break
+			}
 		}
 	}
 	parsed, err := html.ParseFragment(strings.NewReader(source), context)

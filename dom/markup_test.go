@@ -35,6 +35,26 @@ func TestInnerHTMLContextAndInertScripts(t *testing.T) {
 	}
 }
 
+func TestMathMLFragmentContext(t *testing.T) {
+	tree := mustParse(t, `<math><mrow id="row"></mrow><annotation-xml id="note" encoding="text/html"></annotation-xml><script id="inert">ignored()</script></math><script>page()</script>`, Limits{})
+	if len(tree.Scripts) != 1 || tree.Scripts[0].Inline != "page()" || !tree.ByID("inert").ParserScript() {
+		t.Fatal("unexpected executable scripts", tree.Scripts)
+	}
+	for _, tc := range []struct{ id, source, want string }{
+		{"row", `<mspace width="1em"/><mrow id="inner"/>`, `<mspace width="1em"></mspace><mrow id="inner"></mrow>`},
+		{"inner", `<mspace/><mn>2</mn>`, `<mspace></mspace><mn>2</mn>`},
+		{"note", `<span/>text`, `<span>text</span>`},
+	} {
+		n := tree.ByID(tc.id)
+		if err := tree.SetInnerHTML(n, tc.source); err != nil {
+			t.Fatal(err)
+		}
+		if got := tree.InnerHTML(n); got != tc.want {
+			t.Errorf("%s innerHTML = %q, want %q", tc.id, got, tc.want)
+		}
+	}
+}
+
 func TestInnerHTMLAtomicBudgetAndRetainedChildren(t *testing.T) {
 	tree, _ := Parse(strings.NewReader(`<div id=d><b id=old>old</b></div>`), Limits{Nodes: 12})
 	n, old := tree.ByID("d"), tree.ByID("old")
