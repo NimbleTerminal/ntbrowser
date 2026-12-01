@@ -39,7 +39,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## charm.land/bubbles/v2 v2.2.1
+## charm.land/bubbles/v2 v2.2.2
 
 ```
 MIT License
@@ -65,7 +65,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## charm.land/lipgloss/v2 v2.1.0
+## charm.land/lipgloss/v2 v2.1.1
 
 ```
 MIT License
@@ -281,7 +281,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## github.com/bits-and-blooms/bitset v1.29.0
+## github.com/bits-and-blooms/bitset v1.30.0
 
 ```
 Copyright (c) 2014 the bitset authors. All rights reserved.
@@ -339,7 +339,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/ultraviolet v0.0.0-20261023060817-a45b7c86333f
+## github.com/charmbracelet/ultraviolet v0.0.0-20261125122737-8ed499892fb4
 
 ```
 MIT License
@@ -365,7 +365,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/x/ansi v0.11.9
+## github.com/charmbracelet/x/ansi v0.12.0
 
 ```
 MIT License
@@ -521,7 +521,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/dlclark/regexp2/v2 v2.13.0
+## github.com/dlclark/regexp2/v2 v2.14.0
 
 ```
 The MIT License (MIT)
@@ -547,7 +547,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/dop251/goja v0.0.0-20261110204830-f493a2b600d6
+## github.com/dop251/goja v0.0.0-20261127213540-516d13cfa287
 
 ```
 Copyright (c) 2016 Dmitry Panov
@@ -657,7 +657,7 @@ For more information, please refer to <https://unlicense.org/>
 ---
 ```
 
-## github.com/google/pprof v0.0.0-20261111200114-fac431ef4d26
+## github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
 
 ```
 
@@ -1194,7 +1194,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    limitations under the License.
 ```
 
-## github.com/rivo/uniseg v0.4.7
+## github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06
 
 ```
 MIT License
@@ -1377,7 +1377,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## golang.org/x/net v0.62.0
+## golang.org/x/net v0.63.0
 
 Also covers the SVG name tables copied into `dom/svgcase.go`.
 

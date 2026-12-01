@@ -2,9 +2,15 @@
 
 ## Unreleased
 
-- Pin the nthtml CSS parser fix by commit, without a new release tag, to prevent
-  malformed UTF-8 and Unicode `var()` queries from panicking during stylesheet
-  admission and rendering.
+- Render inline and display MathML in ntbrowser and glynx, including stacked
+  fractions in the graphics and TTY views. Preserve MathML fragment parsing
+  when scripts update equations through `innerHTML`.
+- Update the media helper to ntvideo v0.6.0 and refresh Goja, the terminal
+  libraries and golang.org/x/net on Go 1.26.11.
+- Handle malformed UTF-8 and Unicode `var()` queries during stylesheet
+  admission and rendering with the nthtml CSS parser fix.
+- Deliver media-query change events when a viewport resize starts rendering
+  immediately, including resolution changes after a device-scale adjustment.
 
 - Give behavioral example tests explicit script, animation and paint budgets so
   race instrumentation does not turn the RAF example into a watchdog test.

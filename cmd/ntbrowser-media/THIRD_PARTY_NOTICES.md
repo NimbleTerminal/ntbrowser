@@ -65,7 +65,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/ultraviolet v0.0.0-20261023060817-a45b7c86333f
+## github.com/charmbracelet/ultraviolet v0.0.0-20261125122737-8ed499892fb4
 
 ```
 MIT License
@@ -91,7 +91,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/x/ansi v0.11.9
+## github.com/charmbracelet/x/ansi v0.12.0
 
 ```
 MIT License
@@ -377,7 +377,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/rivo/uniseg v0.4.7
+## github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06
 
 ```
 MIT License
@@ -2078,7 +2078,7 @@ these two fixtures. Animation decoder/player source and baseline tests are
 also adapted from Gloss under the same MIT license.
 ```
 
-## nimbleterminal.dev/ntvideo v0.5.1
+## nimbleterminal.dev/ntvideo v0.6.0
 
 ```
 MIT License
