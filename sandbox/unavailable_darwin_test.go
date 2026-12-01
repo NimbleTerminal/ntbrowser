@@ -5,6 +5,7 @@ package sandbox
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -36,6 +37,12 @@ func TestHelperPolicyIsNarrow(t *testing.T) {
 	policy := HelperPolicy("/Applications/x/ntbrowser-media", "/private/tmp/nt-media")
 	if !strings.Contains(policy, "(deny default)") {
 		t.Fatal("not deny-by-default:\n" + policy)
+	}
+	const config = "/private/etc/ssl/openssl.cnf"
+	st, err := os.Lstat(config)
+	wantConfig := err == nil && st.Mode().IsRegular()
+	if strings.Contains(policy, `(literal "`+config+`")`) != wantConfig || strings.Contains(policy, `(subpath "/private/etc/ssl")`) {
+		t.Fatal("unexpected LibreSSL config grant:\n" + policy)
 	}
 	for _, line := range strings.Split(policy, "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "(allow") {

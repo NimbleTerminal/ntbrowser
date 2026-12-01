@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"nimbleterminal.dev/ntbrowser/profile"
 	"nimbleterminal.dev/ntconfine"
@@ -42,7 +43,7 @@ func HelperPath() (string, error) {
 // The helper gets the socket as fd 3, an empty environment, no terminal, and a
 // sandbox narrower than the main process's own.
 func StartHelper(p profile.Profile, helper, tempDir string) (*Helper, error) {
-	pol := ntconfine.DefaultPolicy(helper, tempDir)
+	pol := mediaHelperPolicy(helper, tempDir)
 	pol.AllowUnsandboxed = p.Enforcement == profile.EnforceBestEffort
 	stagePath, _ := os.Executable()
 	if sibling := filepath.Join(filepath.Dir(helper), "ntbrowser"); sibling != helper {
@@ -60,6 +61,18 @@ func StartHelper(p profile.Profile, helper, tempDir string) (*Helper, error) {
 		return nil, ErrUnavailable
 	}
 	return h, err
+}
+
+func mediaHelperPolicy(helper, tempDir string) ntconfine.Policy {
+	pol := ntconfine.DefaultPolicy(helper, tempDir)
+	if runtime.GOOS == "darwin" {
+		// LibreSSL reads this system file while libmpv initializes.
+		const config = "/private/etc/ssl/openssl.cnf"
+		if st, err := os.Lstat(config); err == nil && st.Mode().IsRegular() {
+			pol.ReadPaths = append(pol.ReadPaths, config)
+		}
+	}
+	return pol
 }
 
 // KillHelper ends a helper by process id, for a process that holds no Helper.

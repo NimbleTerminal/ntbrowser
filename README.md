@@ -370,7 +370,7 @@ A navigation is classified from its headers before its body is read, so a refuse
 
 With `-media video` and `mpv` installed, activating a link to a video or a focused `<video>` downloads it through the same network policy and plays it: Space pause, ←/→ seek, Esc back. Only the reader can start it; there is no autoplay and no `play()`.
 
-Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`. All native code lives there; the main binary links none, and a test proves it. The helper starts before the main process locks itself down and is sandboxed more tightly: no network, no terminal, an empty environment, reading only its libraries and the media directory. It decodes in software with no audio, and sends frames the main process checks and draws. A `<video>` without a known size has no box and cannot be reached this way.
+Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`. All native code lives there; the main binary links none, and a test proves it. The helper starts before the main process locks itself down and is sandboxed more tightly: no network, no terminal, an empty environment, with read access to its libraries and the media directory. On macOS it also reads the system LibreSSL configuration file at `/private/etc/ssl/openssl.cnf` during libmpv startup. It decodes in software with no audio, and sends frames the main process checks and draws. A `<video>` without a known size has no box and cannot be reached this way.
 
 ## Keys
 
