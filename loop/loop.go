@@ -339,17 +339,17 @@ func (l *Loop) Run() {
 		case <-l.resizeWake:
 			task = func() {
 				width := int(l.resizeWidth.Load())
-				if width > 0 && width != l.cfg.Width {
+				changed := width > 0 && width != l.cfg.Width
+				if changed {
 					l.cfg.Width = width
-					l.pendingFrame = true
-					l.scheduleFrame()
 				}
-				changed := false
 				if scheme := schemeName(l.resizeScheme.Load()); scheme != "" && scheme != l.cfg.ColorScheme {
 					l.cfg.ColorScheme = scheme
+					changed = true
+				}
+				if changed {
 					l.pendingFrame = true
 					l.scheduleFrame()
-					changed = true
 				}
 				if (changed || l.pendingFrame) && l.page != nil && !l.page.killed && l.page.Sandbox != nil {
 					// matchMedia lists follow the new width or scheme; their

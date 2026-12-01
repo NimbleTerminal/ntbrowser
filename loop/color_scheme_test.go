@@ -81,7 +81,7 @@ func TestSetScaleReachesScripts(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := make(chanSink, 256)
-	l := New(ctx, Config{Profile: testProfile, Width: 400, MinFrame: time.Millisecond}, sink)
+	l := New(ctx, Config{Profile: testProfile, Width: 400, MinFrame: time.Nanosecond}, sink)
 	go l.Run()
 	l.SetViewport(nthtml.PaintViewport{Cols: 80, Rows: 20, CellWidth: 10, CellHeight: 40})
 	l.LoadPage(`<script>
@@ -90,6 +90,8 @@ func TestSetScaleReachesScripts(t *testing.T) {
 		mq.addEventListener('change', e => console.log('changed ' + e.matches + ' ' + devicePixelRatio + ' ' + matchMedia('(max-height: 400px)').matches));
 	</script>`, "https://example.test/", nil)
 	waitFor(t, sink, func(m tea.Msg) bool { lm, ok := m.(LogMsg); return ok && lm.Line == "initial 1 false true" })
+	// Resize an idle page so the owner can start the new layout immediately.
+	nextFrame(t, sink)
 	l.SetScale(2)
 	l.Resize(200)
 	waitFor(t, sink, func(m tea.Msg) bool { lm, ok := m.(LogMsg); return ok && lm.Line == "changed true 2 true" })
