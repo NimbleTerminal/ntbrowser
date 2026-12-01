@@ -15,7 +15,7 @@ require (
 	nimbleterminal.dev/ntconfine v0.2.0
 	nimbleterminal.dev/ntfonts v0.3.1
 	nimbleterminal.dev/ntfonts/cjk v0.3.1
-	nimbleterminal.dev/nthtml v0.7.2-0.20261201124340-02bf355fa101
+	nimbleterminal.dev/nthtml v0.8.0
 	nimbleterminal.dev/ntmediabox v0.2.0
 	nimbleterminal.dev/ntpicture v0.2.0
 	nimbleterminal.dev/nttypeset v0.3.0

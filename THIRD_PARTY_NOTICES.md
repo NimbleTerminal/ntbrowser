@@ -3307,7 +3307,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## nimbleterminal.dev/nthtml v0.7.2-0.20261201124340-02bf355fa101
+## nimbleterminal.dev/nthtml v0.8.0
 
 ```
 MIT License

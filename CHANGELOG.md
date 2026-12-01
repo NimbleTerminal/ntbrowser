@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Render inline and display MathML in ntbrowser and glynx, including stacked
+## v0.4.0 (2026-12-01)
+
+- Render inline and display MathML with nthtml v0.8.0 in ntbrowser and glynx, including stacked
   fractions in the graphics and TTY views. Preserve MathML fragment parsing
   when scripts update equations through `innerHTML`.
 - Update the media helper to ntvideo v0.6.0 and refresh Goja, the terminal
