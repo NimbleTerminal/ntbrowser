@@ -132,8 +132,8 @@ WASM compilation, notices, builds, and a 30-second DOM fuzz run. Tasks set
 `GOWORK=off CGO_ENABLED=0`. Override the fuzz duration with `task ci DURATION=10s`;
 `task check` remains available for checks without builds or fuzzing.
 
-Dependencies use published module versions, including an nthtml commit pin
-for the CSS parser fix and nttypeset v0.3.0; see `go.mod` for exact versions. No sibling library checkouts are required. The media helper's
+Dependencies use published module versions, including the nthtml MathML commit
+and nttypeset v0.3.0. See `go.mod` for exact versions. No sibling library checkouts are required. The media helper's
 replacement of ntbrowser points to this repository's root module.
 ntbrowser retains the WASM-capable Bubble Tea fork for its compile-only gate.
 Run `task notices` after dependency changes.
@@ -145,6 +145,14 @@ and passes the profile's file budget to the decoder. The worker also applies
 ntvideo's default source-dimension limits. The opt-in real playback check is
 `NTVIDEO_TEST_FILE=/absolute/path/clip.mp4 task test`; it requires libmpv and OS
 confinement and checks file-limit rejection, recovery, and repeated playback.
+
+## MathML equations
+
+ntbrowser and glynx render inline and display MathML in HTML pages using
+nthtml's embedded STIX Two Math font. Equations work with scripts disabled.
+The graphics view typesets fractions, radicals, scripts and matrices. TTY
+mode uses Unicode, including stacked display fractions. In `-chunked`
+reading mode, inline equations and the TTY view use linear math text.
 
 ## Pages with many SVG icons
 

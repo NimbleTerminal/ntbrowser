@@ -33,6 +33,7 @@ var assets = map[string][]string{
 	"golang.org/x/image":             {"font/gofont/ttfs/README"}, // Go fonts, nthtml's last fallback
 	"nimbleterminal.dev/ntfonts":     {"*.OFL.txt"},
 	"nimbleterminal.dev/ntfonts/cjk": {"internal/notice/*.OFL.txt"},
+	"nimbleterminal.dev/nthtml":      {"licenses/fonts/stixtwomath.OFL.txt"},
 }
 
 // Notes printed under a module's heading.
