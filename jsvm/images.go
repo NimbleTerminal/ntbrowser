@@ -54,7 +54,7 @@ func (s *Sandbox) imageChanged(n *dom.Node) {
 		return
 	}
 	st := s.imageState(n)
-	st.src, st.present = n.Attr("src")
+	st.src, st.present = s.tree.ImageSource(n)
 	st.revision++
 	s.imageSequence++
 	st.sequence = s.imageSequence
@@ -63,6 +63,35 @@ func (s *Sandbox) imageChanged(n *dom.Node) {
 	}
 	st.pending, st.queued = st.present, true
 	st.pin = s.wrap(n).(*goja.Object)
+}
+
+func (s *Sandbox) imageAttributeChanged(n *dom.Node, name string) {
+	if n.Tag() != "img" {
+		return
+	}
+	switch strings.ToLower(name) {
+	case "src":
+		s.imageChanged(n)
+	case "srcset", "sizes":
+		s.refreshImageSource(n)
+	}
+}
+
+func (s *Sandbox) refreshImageSource(n *dom.Node) {
+	state := s.imageState(n)
+	if src, present := s.tree.ImageSource(n); src != state.src || present != state.present {
+		s.imageChanged(n)
+	}
+}
+
+// RefreshImageSources invalidates pending completions when a viewport change
+// selects another resource, including for detached, script-created images.
+func (s *Sandbox) RefreshImageSources() {
+	for id := range s.images {
+		if n := s.tree.Node(id); n != nil {
+			s.refreshImageSource(n)
+		}
+	}
 }
 
 func (s *Sandbox) imageURL(src string) string {
@@ -97,7 +126,7 @@ func (s *Sandbox) installImages() {
 	}).(*goja.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(s.vm.GlobalObject(), "Image", ctor)
-	for _, name := range []string{"src", "alt"} {
+	for _, name := range []string{"src", "srcset", "sizes", "alt"} {
 		s.accessor(p, name, func(t goja.Value) goja.Value {
 			v, present := s.imageNode(t).Attr(name)
 			if name == "src" && present {
@@ -107,9 +136,7 @@ func (s *Sandbox) installImages() {
 		}, func(t, v goja.Value) {
 			n := s.imageNode(t)
 			s.must(s.tree.SetAttr(n, name, v.String()))
-			if name == "src" {
-				s.imageChanged(n)
-			}
+			s.imageAttributeChanged(n, name)
 		})
 	}
 	for _, name := range []string{"width", "height"} {

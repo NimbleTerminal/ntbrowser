@@ -347,6 +347,12 @@ func (l *Loop) Run() {
 					l.cfg.ColorScheme = scheme
 					changed = true
 				}
+				if p := l.page; p != nil && p.Tree.SetImageViewport(l.cfg.Width, l.Scale()) {
+					changed = true
+					if !p.killed {
+						p.Sandbox.RefreshImageSources()
+					}
+				}
 				if changed {
 					l.pendingFrame = true
 					l.scheduleFrame()
@@ -489,6 +495,7 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 			l.send(LogMsg{"error", "parse: " + err.Error()})
 			return
 		}
+		tree.SetImageViewport(l.cfg.Width, l.Scale())
 		cfg := l.cfg.Script
 		cfg.Location = base
 		cfg.SessionStorage = l.storage.Open(base)
@@ -898,7 +905,12 @@ func (l *Loop) SetScale(scale float64) {
 	if scale < 1 || scale > 8 || math.IsNaN(scale) {
 		return
 	}
-	l.pageScale.Store(math.Float64bits(scale))
+	if l.pageScale.Swap(math.Float64bits(scale)) != math.Float64bits(scale) {
+		select {
+		case l.resizeWake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // Scale reports the device pixel ratio the host last set, 1 by default.

@@ -162,3 +162,29 @@ func TestImageRequestOrderAndHandlerReplacement(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestResponsiveImageResizeDuringLoad(t *testing.T) {
+	s, _, _ := formSandbox(t, `<img id="hero" src="/fallback" srcset="/narrow 400w, /wide 800w">`)
+	defer s.Close()
+	s.cfg.Location = "https://example.test/"
+	s.tree.SetImageViewport(320, 1)
+	s.RefreshImageSources()
+	s.UpdateImages(func(src string) (int, int, bool) {
+		if src != "/narrow" {
+			t.Fatal(src)
+		}
+		return 0, 0, false
+	})
+	s.tree.SetImageViewport(720, 1)
+	s.RefreshImageSources()
+	s.UpdateImages(func(src string) (int, int, bool) {
+		if src != "/wide" {
+			t.Fatal(src)
+		}
+		return 800, 400, true
+	})
+	imageEval(t, s, `const img=document.getElementById("hero")`)
+	if got := evalString(t, s, `[img.src,img.currentSrc].join("|")`); got != "https://example.test/fallback|https://example.test/wide" {
+		t.Fatal(got)
+	}
+}

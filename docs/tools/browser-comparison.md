@@ -86,6 +86,42 @@ antialiasing and emoji can produce a large difference despite readable content.
 Review the screenshots and resource diagnostics first, then reduce individual
 layout defects to focused fixtures.
 
+## Iterating on a broken page
+
+1. Capture the page with `task compare -- --out /tmp/page-before URL`.
+   Review `index.html`, then inspect the two screenshots with gloss. For
+   example, `gloss --max-edge 1000 --output /tmp/glynx-preview.png /tmp/page-before/glynx.png`
+   exports a smaller image for visual inspection. Use `gloss --text /tmp/page-before/source.html`
+   to check whether missing text was present in the original response.
+2. Choose one visible defect. Check the corresponding element, image and
+   resource events in `report.json`. Reduce the implicated markup and CSS
+   to a small offline regression test in the component that owns the behavior.
+3. Rebuild and repeat the comparison in a fresh output directory, keeping the
+   URL, CSS viewport, color scheme, scripts and settle time the same. Check the
+   affected region in both captures. Subresources are live.
+4. Record the interactive binary with ntrecord to check terminal presentation.
+   For example, after `task build`, save the following as a tape and run
+   `ntrecord validate /tmp/page.tape` and `ntrecord /tmp/page.tape` from the
+   repository root. Replace the URL and the final-host wait pattern together.
+
+```text
+Output /tmp/page-terminal.txt
+Set Columns 120
+Set Rows 42
+Set FontSize 16
+Set TypingSpeed 0ms
+Type "exec ./bin/glynx --safe --scale 1 --color-scheme light https://loanblocks.ai"
+Enter
+Wait+Screen@45s /www\.loanblocks\.ai/
+Sleep 6s
+Screenshot /tmp/page-terminal.png
+Type "q"
+```
+
+The wait detects the redirect in this example. Allow time for painting after
+navigation and inspect the screenshot and status line. Use the CSS viewport
+reported by glynx when comparing terminal and headless geometry.
+
 ## Tests
 
 ```sh
@@ -98,6 +134,28 @@ The ordinary tests exercise the real loop with script-on/off documents, exact
 1200×900 viewport painting (past the terminal's column ceiling), geometry
 ambiguity, report escaping, and image-difference accounting. They require no
 live website or Chrome installation.
+
+## LoanBlocks homepage
+
+At 1200×900, light scheme and 1× scale, Chrome painted the homepage hero
+384 CSS pixels tall. The initial glynx capture measured 106 pixels and the
+portrait was missing. Two independent reductions explained the result.
+
+- The stylesheet defined its spacing and colors on `:root,:host`. The
+  nthtml v0.8.0 selector parser discarded that entire selector list. A
+  renderer regression checks that content inherits the theme declaration from the root
+  and that a standalone `:host` rule does not match a document element.
+- The fallback portrait URL requested a 3840w rendition. Its decoded
+  dimensions exceeded the existing image limit. At this viewport the
+  page's `sizes` requests a 546px slot, for which both engines selected
+  the 640w candidate after the responsive image change.
+
+A local trial combining the browser change and the nthtml selector and flex
+fixes restored the portrait, centered the hero copy and measured the hero at
+384px. The following section measured 400px in both engines. The header still
+differed and the terminal reported an unhandled `ReadableStream` reference.
+The renderer fixes are local to nthtml. A standard build uses the version
+pinned in go.mod.
 
 ## First case: Rust 1.100.0 announcement
 

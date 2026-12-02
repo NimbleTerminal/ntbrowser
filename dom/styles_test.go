@@ -282,3 +282,32 @@ func TestSeparateHostStyleAllowance(t *testing.T) {
 		t.Fatal("orphan stylesheet retains charge")
 	}
 }
+
+func TestResponsiveImagePresentation(t *testing.T) {
+	tree := mustParse(t, `<img id="hero" src="large" srcset="small 384w, medium 640w, large 1200w" sizes="(max-width: 768px) 100vw, 546px"><img src="one" srcset="two 2x">`, Limits{})
+	for _, tc := range []struct {
+		width int
+		scale float64
+		want  string
+	}{
+		{1200, 1, "medium,one"}, {320, 1, "small,one"}, {1200, 2, "large,two"},
+	} {
+		tree.SetImageViewport(tc.width, tc.scale)
+		got := tree.ImageSources()
+		if strings.Join(got, ",") != tc.want {
+			t.Fatalf("sources at %d x %g = %v", tc.width, tc.scale, got)
+		}
+		html := tree.Serialize()
+		for _, src := range got {
+			if !strings.Contains(html, ` src="`+src+`"`) {
+				t.Fatal(html)
+			}
+		}
+		if len(html) > tree.Bytes() {
+			t.Fatal("serialization exceeded its byte charge")
+		}
+		if src, _ := tree.ByID("hero").Attr("src"); src != "large" {
+			t.Fatal("changed author src", src)
+		}
+	}
+}

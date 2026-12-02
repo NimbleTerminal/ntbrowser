@@ -314,9 +314,7 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 		n := s.node(c.This)
 		name := c.Argument(0).String()
 		s.must(s.tree.SetAttr(n, name, c.Argument(1).String()))
-		if strings.EqualFold(name, "src") {
-			s.imageChanged(n)
-		}
+		s.imageAttributeChanged(n, name)
 		if n.Tag() == "script" && strings.EqualFold(name, "async") {
 			s.scriptState(n).ordered = true
 		}
@@ -329,9 +327,7 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 		n := s.node(c.This)
 		name := c.Argument(0).String()
 		s.tree.RemoveAttr(n, name)
-		if strings.EqualFold(name, "src") {
-			s.imageChanged(n)
-		}
+		s.imageAttributeChanged(n, name)
 		return goja.Undefined()
 	})
 	s.method(p, "appendChild", func(c goja.FunctionCall) goja.Value {

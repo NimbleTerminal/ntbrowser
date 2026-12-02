@@ -137,6 +137,8 @@ func (n *Node) HasListener(typ string) bool {
 // Tree is single-owner: only the VM goroutine mutates it. Serialize produces
 // an immutable snapshot string that may be rendered on another goroutine.
 type Tree struct {
+	imageWidth   int
+	imageScale   float64
 	toggleHook   func(*Node, bool, bool)
 	mutationHook func(Mutation)
 	frames       map[NodeID]FrameImage
@@ -1113,7 +1115,23 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 			if own != "" {
 				t.ids[own] = true
 			}
+			selected := ""
+			if n.tag == "img" && t.imageWidth > 0 {
+				src, _ := n.Attr("src")
+				if best, _ := t.ImageSource(n); best != src {
+					selected = best
+				}
+			}
 			for _, a := range n.attrs {
+				if selected != "" {
+					// The selected URL is charged to srcset. Emit it once.
+					switch a.Name {
+					case "src":
+						continue
+					case "srcset":
+						a = Attr{Name: "src", Value: selected}
+					}
+				}
 				if skipState(n, a.Name) || (a.Name == "id" && a.Value != id) {
 					continue // a replaced id is written below, as frameID decided
 				}
