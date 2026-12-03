@@ -47,6 +47,8 @@ func (t *Tree) SetInnerHTML(n *Node, source string) error {
 				context.Attr = []html.Attribute{{Key: "encoding", Val: encoding}}
 			}
 		}
+	} else if n.svg {
+		context.Namespace = "svg"
 	} else {
 		// Preserve the existing DOM's SVG/foreignObject interpretation.
 		for p := n; p != nil; p = p.parent {
@@ -119,9 +121,9 @@ func (t *Tree) InnerHTML(n *Node) string {
 		if v.kind == Text {
 			return &html.Node{Type: html.TextNode, Data: v.text}
 		}
-		h := &html.Node{Type: html.ElementNode, Data: v.tag, DataAtom: atom.Lookup([]byte(v.tag))}
+		h := &html.Node{Type: html.ElementNode, Data: v.LocalName(), DataAtom: atom.Lookup([]byte(v.LocalName()))}
 		for _, a := range v.attrs {
-			h.Attr = append(h.Attr, html.Attribute{Key: a.Name, Val: a.Value})
+			h.Attr = append(h.Attr, html.Attribute{Key: svgName(svgAttrNames, a.Name, v.svg), Val: a.Value})
 		}
 		for _, c := range v.children {
 			h.AppendChild(convert(c))

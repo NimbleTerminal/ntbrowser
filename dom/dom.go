@@ -93,6 +93,7 @@ type Node struct {
 	shadowRoot, shadowHost *Node
 	popoverOpen            bool
 	parserScript           bool
+	svg                    bool
 	mathML                 bool // parsed in the MathML namespace, including detached fragment nodes
 
 	id       NodeID
@@ -144,6 +145,9 @@ func (n *Node) NodeName() string {
 	case 11:
 		return "#document-fragment"
 	default:
+		if n.svg {
+			return n.LocalName()
+		}
 		return strings.ToUpper(n.tag)
 	}
 }
@@ -328,6 +332,7 @@ func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 				continue
 			}
 			n.mathML = c.Namespace == "math"
+			n.svg = c.Namespace == "svg"
 			for _, a := range c.Attr {
 				if err := t.SetAttr(n, a.Key, a.Val); err != nil {
 					if errors.Is(err, ErrLimit) && !strings.Contains(err.Error(), "attributes") {

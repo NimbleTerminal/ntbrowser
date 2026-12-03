@@ -101,3 +101,37 @@ func TestSuspenseTemplateDataset(t *testing.T) {
         check(error === "SyntaxError");
     `)
 }
+
+func TestFormRendersSVGAfterHTMLResponse(t *testing.T) {
+	s, tree, _ := formSandbox(t, "<main id=notice></main>")
+	defer s.Close()
+	if err := s.vm.Set("response", s.responseObject(FetchResponse{Status: 404, Body: "<!doctype html>page missing"}, "POST")); err != nil {
+		t.Fatal(err)
+	}
+	eventEval(t, s, `
+		const ns = "http://www.w3.org/2000/svg";
+		const notice = document.getElementById("notice");
+		let errorName;
+		response.json().catch(error => {
+			errorName = error.name;
+			const svg = document.createElementNS(ns, "svg");
+			const path = document.createElementNS(ns, "path");
+			svg.setAttribute("viewBox", "0 0 20 20");
+			path.setAttribute("d", "M0 0L20 20");
+			svg.appendChild(path);
+			notice.appendChild(svg);
+		});
+	`)
+	eventEval(t, s, `
+		assert(errorName === "SyntaxError", "HTML rejected as JSON");
+		const icon = notice.firstChild;
+		assert(icon.namespaceURI === ns && icon.tagName === "svg");
+		assert(icon.firstChild.localName === "path");
+		assert(notice.namespaceURI === "http://www.w3.org/1999/xhtml");
+		const gradient = document.createElementNS(ns, "linearGradient");
+		assert(gradient.nodeName === "linearGradient");
+	`)
+	if markup := tree.Serialize(); !strings.Contains(markup, `viewBox="0 0 20 20"`) || !strings.Contains(markup, `d="M0 0L20 20"`) {
+		t.Fatalf("missing SVG feedback: %s", markup)
+	}
+}

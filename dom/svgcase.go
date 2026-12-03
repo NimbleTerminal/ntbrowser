@@ -3,6 +3,8 @@
 
 package dom
 
+import "fmt"
+
 // The DOM stores element and attribute names lowercase, so selectors,
 // getAttribute and the loader's tag checks match regardless of how a page
 // spelled them. SVG is case-sensitive, and nthtml reads an inline <svg>
@@ -123,4 +125,41 @@ func svgName(table map[string]string, name string, inSVG bool) string {
 		}
 	}
 	return name
+}
+
+const (
+	HTMLNamespace   = "http://www.w3.org/1999/xhtml"
+	SVGNamespace    = "http://www.w3.org/2000/svg"
+	MathMLNamespace = "http://www.w3.org/1998/Math/MathML"
+)
+
+func (n *Node) NamespaceURI() string {
+	if n.NodeType() != 1 {
+		return ""
+	}
+	if n.svg {
+		return SVGNamespace
+	}
+	if n.mathML {
+		return MathMLNamespace
+	}
+	return HTMLNamespace
+}
+
+func (n *Node) LocalName() string { return svgName(svgTagNames, n.tag, n.svg) }
+
+// NewSVGElement creates inline graphics using the same node and byte budgets
+// as HTML elements. Elements with script or external resource behavior have
+// separate host bindings and are outside this graphics subset.
+func (t *Tree) NewSVGElement(name string) (*Node, error) {
+	switch name {
+	case "svg", "g", "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "defs", "clipPath", "mask", "linearGradient", "radialGradient", "stop", "text", "tspan", "title", "desc":
+		n, err := t.NewElement(name)
+		if err == nil {
+			n.svg = true
+		}
+		return n, err
+	default:
+		return nil, fmt.Errorf("unsupported SVG element %q", name)
+	}
 }

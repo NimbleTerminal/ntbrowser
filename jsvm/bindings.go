@@ -254,7 +254,27 @@ func (s *Sandbox) accessorWith(obj *goja.Object, name string, get func(goja.Valu
 func (s *Sandbox) buildElementProto() *goja.Object {
 	vm := s.vm
 	p := vm.NewObject()
-	s.accessor(p, "tagName", func(t goja.Value) goja.Value { return vm.ToValue(strings.ToUpper(s.node(t).Tag())) }, nil)
+	s.accessor(p, "tagName", func(t goja.Value) goja.Value {
+		n := s.node(t)
+		if n.Kind() != dom.Element {
+			return vm.ToValue("")
+		}
+		return vm.ToValue(n.NodeName())
+	}, nil)
+	s.accessor(p, "namespaceURI", func(t goja.Value) goja.Value {
+		ns := s.node(t).NamespaceURI()
+		if ns == "" {
+			return goja.Null()
+		}
+		return vm.ToValue(ns)
+	}, nil)
+	s.accessor(p, "localName", func(t goja.Value) goja.Value {
+		n := s.node(t)
+		if n.NodeType() != 1 {
+			return goja.Null()
+		}
+		return vm.ToValue(n.LocalName())
+	}, nil)
 	s.method(p, "getBoundingClientRect", func(c goja.FunctionCall) goja.Value {
 		n := s.node(c.This)
 		if n.Kind() != dom.Element {
@@ -653,6 +673,22 @@ func (s *Sandbox) documentObject() *goja.Object {
 	s.method(d, "createElement", func(c goja.FunctionCall) goja.Value {
 		var n *dom.Node
 		s.underPressure(func() (err error) { n, err = s.tree.NewElement(c.Argument(0).String()); return err })
+		return s.wrap(n)
+	})
+	s.method(d, "createElementNS", func(c goja.FunctionCall) goja.Value {
+		if len(c.Arguments) < 2 {
+			panic(vm.NewTypeError("createElementNS requires a namespace and name"))
+		}
+		ns, name := c.Argument(0).String(), c.Argument(1).String()
+		var n *dom.Node
+		switch ns {
+		case dom.HTMLNamespace:
+			s.underPressure(func() (err error) { n, err = s.tree.NewElement(name); return err })
+		case dom.SVGNamespace:
+			s.underPressure(func() (err error) { n, err = s.tree.NewSVGElement(name); return err })
+		default:
+			panic(s.eventException("NotSupportedError", "unsupported element namespace"))
+		}
 		return s.wrap(n)
 	})
 	s.method(d, "createTextNode", func(c goja.FunctionCall) goja.Value {
