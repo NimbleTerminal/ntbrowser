@@ -8,6 +8,7 @@ package diagnostics
 import (
 	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,6 +57,10 @@ func activityEvent(kind string, data any) bool {
 	switch kind {
 	case "navigation_start", "navigation_commit", "navigation_error", "network_error", "render_error", "script_navigation_denied", "script_request_denied":
 		return true
+	case "network":
+		fields, _ := data.(map[string]any)
+		method, _ := fields["method"].(string)
+		return strings.EqualFold(method, "POST")
 	case "console":
 		fields, _ := data.(map[string]any)
 		return fields["Level"] == "error"

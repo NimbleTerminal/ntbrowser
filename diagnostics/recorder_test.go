@@ -104,6 +104,8 @@ func TestActivityLogKeepsNavigationsAndErrors(t *testing.T) {
 	r := NewActivityLog(&file, func(kind string, _ any) { observed = append(observed, kind) })
 	r.Record("navigation_start", map[string]string{"url": "https://example.test/"})
 	r.Record("snapshot", "html")
+	r.Record("network", map[string]any{"method": "GET"})
+	r.Record("network", map[string]any{"method": "POST", "status": 404, "content_type": "text/html"})
 	r.Record("console", map[string]any{"Level": "log", "Line": "routine message"})
 	r.Record("navigation_commit", map[string]string{"url": "https://example.test/form"})
 	r.Record("console", map[string]any{"Level": "error", "Line": "uncaught in keydown listener"})
@@ -111,10 +113,10 @@ func TestActivityLogKeepsNavigationsAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(file.String()), "\n")
-	if len(lines) != 3 || len(observed) != 5 {
+	if len(lines) != 4 || len(observed) != 7 {
 		t.Fatalf("events %v, file %s", observed, file.String())
 	}
-	for i, kind := range []string{"navigation_start", "navigation_commit", "console"} {
+	for i, kind := range []string{"navigation_start", "network", "navigation_commit", "console"} {
 		var entry struct{ Kind string }
 		if err := json.Unmarshal([]byte(lines[i]), &entry); err != nil || entry.Kind != kind {
 			t.Fatalf("entry %d: %s", i, lines[i])
