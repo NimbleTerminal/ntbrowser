@@ -40,3 +40,20 @@ func TestBinaryDefaultsDriveFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramStatusSetting(t *testing.T) {
+	for _, tc := range []struct {
+		b    Binary
+		args []string
+		want bool
+	}{
+		{Glynx, nil, true}, {NTBrowser, nil, false},
+		{Glynx, []string{"--program-status=false"}, false},
+		{NTBrowser, []string{"--program-status"}, true},
+	} {
+		c, err := parseCommandArgs(tc.b, tc.args)
+		if err != nil || c.ProgramStatus != tc.want {
+			t.Errorf("%s %v: program status %v, err %v", tc.b.Name, tc.args, c.ProgramStatus, err)
+		}
+	}
+}

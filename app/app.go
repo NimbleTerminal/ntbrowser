@@ -72,6 +72,8 @@ const shutdownGrace = 150 * time.Millisecond
 type Model struct {
 	debug             debugPanel
 	glynx             bool
+	programStatus     bool
+	loadState         tea.ProgramState
 	openLocal         func(path string) (io.ReadCloser, error) // Options.OpenLocal
 	autoScheme        bool                                     // --color-scheme auto: follow the terminal's reported background
 	pageScale         float64                                  // --scale: device pixels per CSS pixel; 0 picks one from the cell height
@@ -165,7 +167,8 @@ var viewerOptions = nthtml.ModelOptions{
 // Options is everything the host hands a Model besides its loop and profile.
 // The zero value is a memory-only ntbrowser session with no start page.
 type Options struct {
-	Start           string  // the page to open first; file: is honoured only for this URL
+	Start           string // the page to open first; file: is honoured only for this URL
+	ProgramStatus   bool
 	Glynx           bool    // the browsing interface (keys, address/search), independent of the security profile
 	ColorSchemeAuto bool    // follow the terminal's background: a query at startup, then its change reports
 	PageScale       float64 // device pixels per CSS pixel, 1 to 4; anything else derives it from the cell height
@@ -188,6 +191,7 @@ type Options struct {
 // (SetMedia): it needs the running program to send to.
 func New(l *loop.Loop, p profile.Profile, o Options) *Model {
 	m := &Model{loop: l, profile: p, policy: PolicyFor(p), nav: p.Navigate, cols: 80, rows: 24, start: o.Start, hIndex: -1, session: ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})}
+	m.programStatus = o.ProgramStatus
 	m.glynx, m.autoScheme, m.pageBytes, m.notEnforced, m.openLocal = o.Glynx, o.ColorSchemeAuto, o.PageBytes, o.Unenforced, o.OpenLocal
 	if o.PageScale >= 1 && o.PageScale <= 4 {
 		m.pageScale = o.PageScale
@@ -263,6 +267,7 @@ func (m *Model) navigate(href string, hist int, to reach) tea.Cmd {
 	m.pendingScript = nil
 	m.scriptPermissions = nil
 	m.navSeq++
+	m.loadState = tea.ProgramStateWorking
 	seq := m.navSeq
 	// file: is allowed for the page the user asked for on the command line,
 	// whenever it is (re)visited: first load, Reload, Back. Captured on the
@@ -588,19 +593,23 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 		return nil // superseded by a later navigation
 	}
 	if errors.Is(v.err, context.Canceled) {
+		m.loadState = tea.ProgramStateIdle
 		return nil // cancelled by the reader
 	}
 	if v.err != nil {
+		m.loadState = tea.ProgramStateError
 		m.policy.Trace.Record("navigation_error", map[string]any{"url": v.finalURL, "error": v.err.Error()})
 		m.documentSeq = m.navSeq
 		m.setStatus(statusFailure, "load failed: "+v.err.Error()) // errors echo page-controlled input
 		return nil
 	}
 	if v.line != "" {
+		m.loadState = tea.ProgramStateDone
 		m.setStatus(statusPlain, v.line) // not presented; the current page stays
 		return nil
 	}
 	if v.video != "" {
+		m.loadState = tea.ProgramStateDone
 		return m.startPlayer(v.video) // an overlay: history and the page stay
 	}
 	m.current = v.base
@@ -616,6 +625,7 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 	}
 	cmds := []tea.Cmd{m.closeMedia(), m.leaveForms()}
 	if v.img != nil {
+		m.loadState = tea.ProgramStateDone
 		view, cmd := newMediaView(v.img, v.player, m.pictureOptions(), m.cols, m.viewRows())
 		m.media = view
 		m.clearStatus()
@@ -650,6 +660,15 @@ func (m *Model) onFrame(v loop.FrameMsg) tea.Cmd {
 	}
 	if m.resetView {
 		m.embeddedFocus = false
+	}
+	if m.documentSeq == m.navSeq && m.resetView && m.media == nil {
+		defer func() {
+			if v.Err != nil || m.resetView {
+				m.loadState = tea.ProgramStateError
+			} else {
+				m.loadState = tea.ProgramStateDone
+			}
+		}()
 	}
 	m.lastFrame = v.Gen
 	if v.Err == nil || v.Chunk.Count > 0 {
@@ -1011,6 +1030,17 @@ func (m *Model) View() tea.View {
 		body += "\n" + m.debugView()
 	}
 	v := tea.NewView(body + "\n" + status + help)
+	if m.programStatus && !m.closing {
+		state := m.loadState
+		if m.navSeq == 0 {
+			state = tea.ProgramStateIdle
+		}
+		ps := &tea.ProgramStatus{App: name, State: state, ID: fmt.Sprintf("page/%d", m.navSeq)}
+		if m.pendingNav != "" || len(m.scriptPermissions) != 0 {
+			ps.State, ps.Kind = tea.ProgramStateBlocked, tea.ProgramStatusKindPermission
+		}
+		v.ProgramStatus = ps
+	}
 	v.AltScreen = true
 	if !m.closing {
 		v.MouseMode = tea.MouseModeAllMotion

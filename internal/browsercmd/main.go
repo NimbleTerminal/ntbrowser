@@ -46,6 +46,7 @@ import (
 // config is what the command line decides. Profile is the effective profile:
 // the chosen one with the gate flags applied, validated and then frozen.
 type config struct {
+	ProgramStatus                                      bool
 	Diagnostics                                        string
 	StateDir                                           string // persist=file directory (--state-dir)
 	LocalStoreFile, CookieFile                         string // resolved state file paths, set when opened before lockdown
@@ -112,6 +113,7 @@ const (
 func parseCommandArgs(b Binary, args []string) (config, error) {
 	var c config
 	fs := flag.NewFlagSet(b.Name, flag.ContinueOnError)
+	fs.BoolVar(&c.ProgramStatus, "program-status", b.Browsing, "report browser navigation status to the terminal with OSC 7501")
 	fs.StringVarP(&c.Diagnostics, "diagnostics", "d", "", "write bounded JSONL diagnostics to a new owner-only file")
 	debugTools := fs.Bool("devtools", false, "enable host-only read-only devtools (F12); no remote listener")
 	name := fs.String("profile", b.Profile, "built-in profile: locked, reader, browse, glynx")
@@ -528,6 +530,7 @@ func Run(b Binary) int {
 	m := app.New(l, c.Profile, app.Options{
 		Start:           c.Start,
 		Glynx:           b.Browsing,
+		ProgramStatus:   c.ProgramStatus,
 		ColorSchemeAuto: c.ColorScheme == "auto",
 		PageScale:       c.PageScale,
 		PageBytes:       c.PageBytes,
