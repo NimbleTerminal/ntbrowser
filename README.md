@@ -952,8 +952,10 @@ source, enqueue values, acquire a reader, read asynchronously, close, error,
 cancel, and release the reader lock. Each stream buffers at most 256 chunks
 and 4 MiB of strings and backing buffers. Each reader permits 256 pending
 reads. The normal VM heap guard also applies to referenced objects. This
-subset supports count-based queues and default readers. Fetch retains its
-existing response API and network policy.
+subset supports count-based queues and default readers. Fetch exposes the bounded response bytes as a `ReadableStream` of
+`Uint8Array` chunks. Reading or cancelling the stream sets `bodyUsed`, and
+`text()` and `json()` share its consumption state. HEAD and no-content
+responses have a null body.
 
 The text codecs follow the supported portions of the
 [Encoding Standard](https://encoding.spec.whatwg.org/#api) and grant no network,

@@ -210,14 +210,15 @@ type bindingFields struct {
 	strong map[dom.NodeID]*goja.Object
 	// listenCount[node][type] mirrors the callbacks stored on wrappers, as
 	// plain integers, so budgets survive wrapper collection.
-	listenCount map[dom.NodeID]map[string]int
-	typeCount   map[string]int
-	nListen     int
-	active      dom.NodeID // focused element, 0 = none
-	forms       FormHooks  // host hooks for submit/reset/value writes (forms.go)
-	docObj      *goja.Object
-	jsonParse   goja.Callable
-	promiseCtor *goja.Object
+	listenCount  map[dom.NodeID]map[string]int
+	typeCount    map[string]int
+	nListen      int
+	active       dom.NodeID // focused element, 0 = none
+	forms        FormHooks  // host hooks for submit/reset/value writes (forms.go)
+	docObj       *goja.Object
+	responseBody goja.Callable
+	jsonParse    goja.Callable
+	promiseCtor  *goja.Object
 }
 
 // newBindingFields is the empty state: the maps exist because wrapper

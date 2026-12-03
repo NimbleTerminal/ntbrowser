@@ -50,7 +50,7 @@ func (s *Sandbox) fetch(call goja.FunctionCall) goja.Value {
 			if err != nil {
 				return reject(jsError(vm, err))
 			}
-			return resolve(s.responseObject(resp))
+			return resolve(s.responseObject(resp, req.Method))
 		})
 	})
 	if err != nil {
@@ -59,7 +59,7 @@ func (s *Sandbox) fetch(call goja.FunctionCall) goja.Value {
 	return vm.ToValue(promise)
 }
 
-func (s *Sandbox) responseObject(r FetchResponse) *goja.Object {
+func (s *Sandbox) responseObject(r FetchResponse, method string) *goja.Object {
 	vm := s.vm
 	o := vm.NewObject()
 	defineFrozen(o, "ok", vm.ToValue(r.Status >= 200 && r.Status < 300))
@@ -74,15 +74,23 @@ func (s *Sandbox) responseObject(r FetchResponse) *goja.Object {
 		return goja.Null()
 	}))
 	defineFrozen(o, "headers", headers)
-	consumed := false
+	var buffer goja.Value = goja.Null()
+	if toLowerASCII(method) != "head" && r.Status != 204 && r.Status != 205 && r.Status != 304 {
+		buffer = vm.ToValue(vm.NewArrayBuffer([]byte(r.Body)))
+	}
+	claim, err := s.responseBody(goja.Undefined(), o, buffer)
+	if err != nil {
+		panic(err)
+	}
+	consume, _ := goja.AssertFunction(claim)
 	body := func(parse bool) func(goja.FunctionCall) goja.Value {
 		return func(goja.FunctionCall) goja.Value {
 			p, resolve, reject := vm.NewPromise()
-			if consumed {
+			available, err := consume(goja.Undefined())
+			if err != nil || !available.ToBoolean() {
 				_ = reject(vm.NewTypeError("body already consumed"))
 				return vm.ToValue(p)
 			}
-			consumed = true
 			if !parse {
 				_ = resolve(vm.ToValue(r.Body))
 				return vm.ToValue(p)

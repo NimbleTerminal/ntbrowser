@@ -6,6 +6,7 @@
 (() => {
   const {Promise, TypeError, RangeError, Number} = globalThis;
   const apply = Reflect.apply;
+  const define = Object.defineProperty, ByteArray = Uint8Array;
   const get = Function.prototype.call.bind(WeakMap.prototype.get);
   const set = Function.prototype.call.bind(WeakMap.prototype.set);
   const isView = ArrayBuffer.isView;
@@ -99,6 +100,7 @@
   }
 
   async function cancel(s, reason) {
+    s.disturbed = true;
     if (s.status === "errored") throw s.reason;
     if (s.status === "closed") return;
     const fn = s.cancel, source = s.source;
@@ -158,6 +160,7 @@
     async read() {
       const r = state(readers, this), s = r.stream;
       if (!s) throw new TypeError("Reader lock released");
+      s.disturbed = true;
       if (s.status === "errored") throw s.reason;
       if (s.status === "closed") return {value: undefined, done: true};
       if (s.chunks.count) {
@@ -224,4 +227,25 @@
     Object.defineProperty(ctor.prototype, Symbol.toStringTag, {value: ctor.name, configurable: true});
     Object.defineProperty(globalThis, ctor.name, {value: ctor});
   }
+  // Returned only to the host. Fetch already bounded and buffered these bytes.
+  const enqueue = ReadableStreamDefaultController.prototype.enqueue;
+  const close = ReadableStreamDefaultController.prototype.close;
+  return function installResponseBody(response, buffer) {
+    const body = buffer === null ? null : new ReadableStream({__proto__: null, pull(controller) {
+      if (buffer !== null) apply(enqueue, controller, [new ByteArray(buffer)]);
+      buffer = null;
+      apply(close, controller, []);
+    }}, {__proto__: null, highWaterMark: 0});
+    const s = body && state(streams, body);
+    define(response, "body", {__proto__: null, value: body, enumerable: true});
+    define(response, "bodyUsed", {__proto__: null, get: () => !!(s && s.disturbed), enumerable: true});
+    return () => {
+      if (!s) return true;
+      if (s.reader || s.disturbed) return false;
+      s.disturbed = true;
+      buffer = null;
+      finish(s, "closed");
+      return true;
+    };
+  };
 })();

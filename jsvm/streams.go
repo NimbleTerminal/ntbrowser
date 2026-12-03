@@ -28,7 +28,9 @@ var streamProgram = sync.OnceValue(func() *goja.Program {
 })
 
 func (s *Sandbox) installStreams() {
-	if _, err := s.vm.RunProgram(streamProgram()); err != nil {
+	v, err := s.vm.RunProgram(streamProgram())
+	if err != nil {
 		panic(err)
 	}
+	s.responseBody, _ = goja.AssertFunction(v)
 }

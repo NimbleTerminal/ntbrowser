@@ -72,3 +72,30 @@ func TestStreamErrorsAndLimits(t *testing.T) {
 		}});
 	`, "RangeError: Stream queue limit exceeded")
 }
+
+func TestFetchResponseStreamAndBodyMethodsShareConsumption(t *testing.T) {
+	s, _, _ := formSandbox(t, "")
+	defer s.Close()
+	for _, name := range []string{"first", "second"} {
+		if err := s.vm.Set(name, s.responseObject(FetchResponse{Status: 200, Body: "hello"}, "GET")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Eval("response.js", `let result;
+	(async () => {
+		const reader = first.body.getReader();
+		const locked = await first.text().catch(e => e.name);
+		const bytes = await reader.read();
+		const end = await reader.read();
+		reader.releaseLock();
+		const used = await first.text().catch(e => e.name);
+		const text = await second.text();
+		result = [locked, new TextDecoder().decode(bytes.value), end.done, first.bodyUsed, used, text,
+			(await second.body.getReader().read()).done].join();
+	})();`); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.vm.Get("result").String(); got != "TypeError,hello,true,true,TypeError,hello,true" {
+		t.Fatal(got)
+	}
+}
