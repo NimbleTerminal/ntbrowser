@@ -145,3 +145,17 @@ func TestEventAbortOrderingAndPassiveDefaults(t *testing.T) {
  window.addEventListener('wheel',e=>e.preventDefault(),{passive:false});assert(!window.dispatchEvent(new Event('wheel',{cancelable:true})));
  `)
 }
+
+func TestKeydownReadsDocumentSelection(t *testing.T) {
+	s, _ := eventSandbox(t, Config{})
+	eventEval(t, s, `let checked=false;
+	document.addEventListener("keydown", e => {
+		const selection=e.target.ownerDocument.defaultView.getSelection();
+		checked=selection===document.getSelection() && selection.rangeCount===0 && selection.isCollapsed &&
+			selection.anchorNode===null && selection.focusNode===null && selection.anchorOffset===0 && selection.focusOffset===0;
+	});`)
+	if _, err := s.Dispatch(Event{Type: "keydown", Target: s.tree.ByID("b").ID(), Key: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	eventEval(t, s, `assert(checked)`)
+}

@@ -438,6 +438,19 @@ func (s *Sandbox) installGlobals() {
 	doc := s.documentObject()
 	defineFrozen(doc, "defaultView", global)
 	defineFrozen(global, "document", doc)
+	// The terminal reader owns its text selection. Page scripts can inspect
+	// the document's empty selection without reading the terminal clipboard.
+	selection := vm.NewObject()
+	for name, v := range map[string]any{"anchorOffset": 0, "focusOffset": 0, "rangeCount": 0, "isCollapsed": true, "type": "None", "direction": "none"} {
+		defineFrozen(selection, name, vm.ToValue(v))
+	}
+	for _, name := range []string{"anchorNode", "focusNode"} {
+		defineFrozen(selection, name, goja.Null())
+	}
+	defineFrozen(selection, "toString", vm.ToValue(func(goja.FunctionCall) goja.Value { return vm.ToValue("") }))
+	getSelection := vm.ToValue(func(goja.FunctionCall) goja.Value { return selection })
+	defineFrozen(global, "getSelection", getSelection)
+	defineFrozen(doc, "getSelection", getSelection)
 	defineFrozen(global, "fetch", vm.ToValue(s.fetch))
 	s.installLocation()
 	s.installHistory()
