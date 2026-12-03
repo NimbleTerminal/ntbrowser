@@ -508,7 +508,7 @@ func (s *Sandbox) Run(fn func(vm *goja.Runtime) error) (err error) {
 	switch {
 	case errors.As(err, &interrupted):
 		s.strike()
-		return fmt.Errorf("ntbrowser/jsvm: %v (strike %d/%d)", interrupted.Value(), s.strikes, s.cfg.Strikes)
+		return fmt.Errorf("ntbrowser/jsvm: %v (strike %d/%d)%s", interrupted.Value(), s.strikes, s.cfg.Strikes, safeString(s.vm.ToValue(scriptLocation(interrupted.Stack()))))
 	case errors.As(err, &overflow):
 		s.strike()
 		return err
@@ -516,20 +516,23 @@ func (s *Sandbox) Run(fn func(vm *goja.Runtime) error) (err error) {
 		message := safeString(exception.Value())
 		// Use the captured frames, not a page-controlled Error.stack property.
 		// Callbacks retain their original source location here as well.
-		location := ""
-		for _, frame := range exception.Stack() {
-			pos := frame.Position()
-			if pos.Line > 0 {
-				location = fmt.Sprintf(" at %s:%d:%d", pos.Filename, pos.Line, pos.Column)
-				break
-			}
-		}
+		location := scriptLocation(exception.Stack())
 		if name := excludedGlobal(exception.Value()); name != "" {
 			return fmt.Errorf("ntbrowser/jsvm: script uses %s, %w%s", name, ErrUnsupportedAPI, safeString(s.vm.ToValue(location)))
 		}
 		return fmt.Errorf("ntbrowser/jsvm: uncaught %s", safeString(s.vm.ToValue(message+location)))
 	}
 	return err
+}
+
+func scriptLocation(stack []goja.StackFrame) string {
+	for _, frame := range stack {
+		pos := frame.Position()
+		if pos.Line > 0 {
+			return fmt.Sprintf(" at %s:%d:%d", pos.Filename, pos.Line, pos.Column)
+		}
+	}
+	return ""
 }
 
 // ErrUnsupportedAPI marks a script that stopped on a global the design leaves

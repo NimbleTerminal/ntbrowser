@@ -94,6 +94,8 @@ func TestWatchdogAndStrikes(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		if err := s.Eval("spin.js", "for(;;){}"); err == nil {
 			t.Fatal("expected interrupt")
+		} else if !strings.Contains(err.Error(), " at spin.js:1:") {
+			t.Fatalf("interrupt missing script location: %v", err)
 		}
 	}
 	if !s.Disabled() {
