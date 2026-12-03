@@ -115,6 +115,20 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 			if _, ok := goja.AssertFunction(o); ok {
 				fail()
 			}
+			if b := s.subtle; b != nil {
+				state, err := s.privateGet(b.handles, o)
+				if err != nil {
+					panic(err)
+				}
+				if !goja.IsUndefined(state) {
+					k := b.key(o)
+					// Key bytes remain in the native handle. Charge storage retained by the clone.
+					charge(k.StorageBytes())
+					out := b.result(k)
+					seen[o] = out
+					return out
+				}
+			}
 			if s.private(o) != nil {
 				fail()
 			}

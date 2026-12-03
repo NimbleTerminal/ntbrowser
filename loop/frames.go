@@ -242,6 +242,7 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 			}
 			cfg.frameDepth = l.cfg.frameDepth + 1
 			cfg.frameOpaque = opaque
+			cfg.Script.InsecureAncestor = cfg.Script.InsecureAncestor || !origin.Trustworthy(page.Base)
 			cfg.FrameHeight = spec.Height
 			cfg.Width = spec.Width
 			cfg.Chunked = false

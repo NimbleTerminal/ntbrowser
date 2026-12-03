@@ -33,6 +33,9 @@ import (
 
 // Config bounds one page's scripting. Zero fields use the defaults below.
 type Config struct {
+	InsecureAncestor bool
+	ReplayCrypto     bool // explicitly requested deterministic ntbrowser replay
+
 	ClientRect                       func(dom.NodeID) image.Rectangle
 	RootStyleProperty                func(tag, property string) string // last committed root/body renderer values
 	FrameDOM                         func(DOMRequest) (DOMReply, error)
@@ -188,6 +191,9 @@ type resourceFields struct {
 // bindingFields is the DOM bindings: prototypes, symbols, node wrappers and
 // the listener counts that mirror them.
 type bindingFields struct {
+	subtle       *subtleBinding
+	bufferSource func(goja.Value, bool) []byte
+
 	styleProto        *goja.Object
 	styleSym          *goja.Symbol
 	nodeListProto     *goja.Object

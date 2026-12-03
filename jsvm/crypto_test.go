@@ -13,10 +13,10 @@ import (
 // (design decision 10), so a replay with an injected source is deterministic.
 func TestCryptoGetRandomValuesDrawsFromHostSource(t *testing.T) {
 	calls := 0
-	s, _ := eventSandbox(t, Config{Rand: func() float64 { calls++; return float64(calls) / 256 }})
+	s, _ := eventSandbox(t, Config{Location: "https://example.test", ReplayCrypto: true, Rand: func() float64 { calls++; return float64(calls) / 256 }})
 	eventEval(t, s, `
  assert(typeof crypto==='object'&&crypto===globalThis.crypto&&typeof crypto.getRandomValues==='function');
- assert(crypto.subtle===undefined);
+ assert(crypto.subtle instanceof SubtleCrypto);
  const a=new Uint8Array(6);assert(crypto.getRandomValues(a)===a);
  assert(a.some(b=>b!==0));
  const backing=new Uint8Array(8).fill(7),view=backing.subarray(2,6);crypto.getRandomValues(view);
@@ -40,7 +40,7 @@ func TestCryptoGetRandomValuesDrawsFromHostSource(t *testing.T) {
 	// The same injected sequence yields the same bytes: replays are deterministic.
 	seq := func() string {
 		n := 0
-		s, _ := eventSandbox(t, Config{Rand: func() float64 { n++; return float64(n%97) / 97 }})
+		s, _ := eventSandbox(t, Config{Location: "https://example.test", ReplayCrypto: true, Rand: func() float64 { n++; return float64(n%97) / 97 }})
 		eventEval(t, s, `globalThis.out=Array.from(crypto.getRandomValues(new Uint8Array(32))).join()+' '+crypto.randomUUID()`)
 		return s.vm.Get("out").String()
 	}
@@ -53,7 +53,7 @@ func TestCryptoGetRandomValuesDrawsFromHostSource(t *testing.T) {
 // TestGoWasmLoaderPreflightPasses runs the environment checks at the top of
 // Go's wasm_exec.js, which gloss's web terminal loads as a classic script.
 func TestGoWasmLoaderPreflightPasses(t *testing.T) {
-	s, _ := eventSandbox(t, Config{})
+	s, _ := eventSandbox(t, Config{Location: "https://example.test"})
 	eventEval(t, s, `
  if (!globalThis.crypto) throw new Error("globalThis.crypto is not available, polyfill required (crypto.getRandomValues only)");
  if (!globalThis.performance) throw new Error("globalThis.performance is not available, polyfill required (performance.now only)");

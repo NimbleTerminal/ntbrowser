@@ -160,7 +160,7 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	fs.IntVar(&c.ImageBytes, "image-bytes", b.ImageBytes, "maximum encoded bytes per page image (1024..16777216)")
 	fs.IntVar(&c.PageBytes, "page-bytes", b.PageBytes, "maximum bytes of a page's HTML and its DOM (65536..8388608)")
 	fs.IntVar(&c.Images, "images", b.Images, "maximum distinct images per page, backgrounds included (1..1024)")
-	fs.Uint64Var(&c.Seed, "seed", 0, "seed for Math.random and crypto, for reproducible runs (0 = a fresh unpredictable generator per page); the clock is never fixed, timers depend on it")
+	fs.Uint64Var(&c.Seed, "seed", 0, "seed for Math.random (ntbrowser also replays random values and UUIDs); 0 selects fresh randomness")
 	if err := fs.Parse(legacyLongFlags(fs, args)); err != nil {
 		return c, err
 	}
@@ -500,6 +500,7 @@ func Run(b Binary) int {
 	defer cancel()
 	script := jsvm.Config{Slice: c.Slice, HeapBudget: c.HeapBudgetMiB << 20}
 	if c.Seed != 0 {
+		script.ReplayCrypto = b.Name == NTBrowser.Name
 		script.Rand = jsvm.RandomSource(c.Seed) // one replayable sequence for every page and frame
 	}
 	mode, err := subres.ParseMode(string(c.Profile.Subresources))

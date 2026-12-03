@@ -56,7 +56,7 @@ func (s *Sandbox) installEncoding() {
 	}
 	// Call captured intrinsic getters, never page-controlled buffer/offset fields
 	// or Export on an unvalidated object. Subviews expose precisely their bytes.
-	bytesOf := func(v goja.Value, uint8Only bool) []byte {
+	readBuffer := func(v goja.Value, uint8Only, allowDetached bool) []byte {
 		var buffer goja.Value
 		offset, length := 0, 0
 		if uint8Only {
@@ -77,17 +77,25 @@ func (s *Sandbox) installEncoding() {
 				panic(vm.NewTypeError("input must be ArrayBuffer or ArrayBufferView"))
 			}
 			buffer = b
+			if allowDetached && b.Export().(goja.ArrayBuffer).Detached() {
+				return nil
+			}
 			offset = int(call(dataOffset, v).ToInteger())
 			length = int(call(dataLength, v).ToInteger())
 		} else {
 			panic(vm.NewTypeError("destination must be Uint8Array"))
 		}
 		ab, ok := buffer.Export().(goja.ArrayBuffer)
+		if ok && allowDetached && ab.Detached() {
+			return nil
+		}
 		if !ok || ab.Detached() {
 			panic(vm.NewTypeError("detached buffer"))
 		}
 		return ab.Bytes()[offset : offset+length]
 	}
+	bytesOf := func(v goja.Value, uint8Only bool) []byte { return readBuffer(v, uint8Only, false) }
+	s.bufferSource = func(v goja.Value, uint8Only bool) []byte { return readBuffer(v, uint8Only, true) }
 	stringOf := func(v goja.Value, optional bool) goja.String {
 		if optional && goja.IsUndefined(v) {
 			v = vm.ToValue("")

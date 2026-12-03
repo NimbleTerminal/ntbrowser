@@ -47,6 +47,9 @@ type nopHost struct {
 func (h *nopHost) SetTimer(time.Duration, bool, goja.Callable, []goja.Value) (int, bool) {
 	return 1, true
 }
+
+// Unit tests use immediate completion. The loop runs work on bounded workers.
+func (h *nopHost) RunCrypto(work func() func()) bool   { work()(); return true }
 func (h *nopHost) QueueTask(goja.Callable) (int, bool) { return 1, true }
 func (h *nopHost) ClearTask(int)                       {}
 func (h *nopHost) ClearTimer(int)                      {}

@@ -172,7 +172,8 @@ The server sent an empty Suspense boundary beside the featured covenant review
 tool with `data-dgst="BAILOUT_TO_CLIENT_SIDE_RENDERING"`. React reads
 `template.dataset.dgst` to identify that handoff. After adding live `dataset`
 reflection, the trial rendered the tool on the client without reporting React
-error 419.
+error 419. Clerk then used the secure-context Web Crypto digest binding. The
+updated homepage comparison completed with no console messages.
 
 The renderer fixes are local to nthtml. A standard build uses the version
 pinned in go.mod.

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"nimbleterminal.dev/ntbrowser/origin"
 )
 
 // Pool is the connections a session's fetchers share: the navigation, the
@@ -84,6 +86,9 @@ func newTransport(allowPrivate bool) *http.Transport {
 				return nil, err
 			}
 			for _, ip := range ips {
+				if origin.LocalhostName(host) && !ip.IsLoopback() {
+					return nil, fmt.Errorf("%w: localhost name resolved outside loopback", ErrDenied)
+				}
 				if !allowPrivate && isForbiddenIP(net.IP(ip.Unmap().AsSlice())) {
 					return nil, fmt.Errorf("%w: %s resolves to %s", ErrDenied, host, ip)
 				}

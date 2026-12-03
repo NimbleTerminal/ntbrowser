@@ -10,7 +10,7 @@ import "testing"
 // sequence and a run never repeats the last one.
 func TestDefaultRandomSourceIsFreshPerSandbox(t *testing.T) {
 	draw := func() string {
-		s, _ := eventSandbox(t, Config{})
+		s, _ := eventSandbox(t, Config{Location: "https://example.test"})
 		eventEval(t, s, `globalThis.out=[Math.random(),Math.random(),Math.random(),crypto.randomUUID()].join()`)
 		return s.vm.Get("out").String()
 	}
@@ -36,7 +36,7 @@ func TestSeededRandomSourceReplays(t *testing.T) {
 		t.Fatal("different seeds gave the same first value")
 	}
 	run := func(seed uint64) string {
-		s, _ := eventSandbox(t, Config{Rand: RandomSource(seed)})
+		s, _ := eventSandbox(t, Config{Location: "https://example.test", ReplayCrypto: true, Rand: RandomSource(seed)})
 		eventEval(t, s, `globalThis.out=[Math.random(),crypto.randomUUID(),Array.from(crypto.getRandomValues(new Uint8Array(8))).join('.')].join()`)
 		return s.vm.Get("out").String()
 	}

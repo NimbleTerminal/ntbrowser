@@ -1667,3 +1667,41 @@ func (l *Loop) evalScript(page *Page, name, source string, script dom.NodeID) {
 	}
 	l.report(err)
 }
+
+// RunCrypto keeps bounded CPU work off the VM owner. Every frame shares the
+// worker limit, and only the originating live page can receive completion.
+var cryptoJobs = make(chan struct{}, 32)
+var cryptoWorkers = make(chan struct{}, 4)
+
+func (h *host) RunCrypto(work func() func()) bool {
+	l := (*Loop)(h)
+	page := l.page
+	if page == nil {
+		return false
+	}
+	select {
+	case cryptoJobs <- struct{}{}:
+	default:
+		return false
+	}
+	go func() {
+		defer func() { <-cryptoJobs }()
+		select {
+		case cryptoWorkers <- struct{}{}:
+		case <-page.ctx.Done():
+			return
+		}
+		defer func() { <-cryptoWorkers }()
+		if page.ctx.Err() != nil {
+			return
+		}
+		done := work()
+		l.post(func() {
+			if l.page == page && !page.killed {
+				done()
+				l.afterTask()
+			}
+		})
+	}()
+	return true
+}

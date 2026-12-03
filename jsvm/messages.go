@@ -38,6 +38,18 @@ func (s *Sandbox) installMessages() {
 	s.messagePorts = map[dom.NodeID]*messagePort{}
 	s.cloneMessage = s.makeMessageCloner()
 	vm := s.vm
+	s.method(vm.GlobalObject(), "structuredClone", func(c goja.FunctionCall) goja.Value {
+		if len(c.Arguments) == 0 {
+			panic(vm.NewTypeError("value required"))
+		}
+		if options := c.Argument(1); !goja.IsUndefined(options) && !goja.IsNull(options) {
+			if transfer := options.ToObject(vm).Get("transfer"); transfer != nil && !goja.IsUndefined(transfer) {
+				vm.ForOf(transfer, func(goja.Value) bool { panic(s.eventException("DataCloneError", "transfers are unsupported")) })
+			}
+		}
+		copied, _ := s.cloneMessage(c.Argument(0))
+		return copied
+	})
 	s.emptyMessagePorts = vm.NewArray()
 	freeze, _ := goja.AssertFunction(vm.Get("Object").(*goja.Object).Get("freeze"))
 	if _, err := freeze(goja.Undefined(), s.emptyMessagePorts); err != nil {

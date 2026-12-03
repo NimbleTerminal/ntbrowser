@@ -4,19 +4,16 @@
 package jsvm
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 
 	"github.com/dop251/goja"
+	"nimbleterminal.dev/ntbrowser/origin"
 )
 
 // maxRandomValuesBytes is the Web Crypto quota for one getRandomValues call.
 const maxRandomValuesBytes = 65536
 
-// installCrypto defines crypto.getRandomValues and crypto.randomUUID. Both
-// draw from the sandbox's random source, the same one behind Math.random
-// (design decision 10): an OS-keyed ChaCha8 generator by default, or the
-// host's seeded source for deterministic replays. crypto.subtle is absent so
-// pages feature-detect it honestly.
 func (s *Sandbox) installCrypto() {
 	vm := s.vm
 	typedProto := vm.Get("Uint8Array").(*goja.Object).Get("prototype").(*goja.Object).Prototype()
@@ -42,13 +39,26 @@ func (s *Sandbox) installCrypto() {
 	}
 	integerViews := map[string]bool{"Int8Array": true, "Uint8Array": true, "Uint8ClampedArray": true, "Int16Array": true, "Uint16Array": true, "Int32Array": true, "Uint32Array": true, "BigInt64Array": true, "BigUint64Array": true}
 
+	secure := !s.cfg.InsecureAncestor && origin.Trustworthy(s.cfg.Location)
+	defineFrozen(vm.GlobalObject(), "isSecureContext", vm.ToValue(secure))
+	proto := s.cryptoPrototype("Crypto")
+	dataProto := vm.Get("DataView").(*goja.Object).Get("prototype")
+	d, _ := descriptor(goja.Undefined(), dataProto, vm.ToValue("buffer"))
+	dataBuffer, _ := goja.AssertFunction(d.(*goja.Object).Get("get"))
 	crypto := vm.NewObject()
-	s.method(crypto, "getRandomValues", func(c goja.FunctionCall) goja.Value {
+	_ = crypto.SetPrototype(proto)
+	s.cryptoMethod(proto, "getRandomValues", 1, func(c goja.FunctionCall) goja.Value {
+		if c.This != crypto {
+			panic(vm.NewTypeError("invalid Crypto receiver"))
+		}
 		v := c.Argument(0)
 		// Intrinsic getters, never page-controlled fields: a plain object or a
 		// Proxy is not a view, and a spoofed buffer property is ignored.
 		buffer, err := typedBuffer(v)
 		if err != nil {
+			if _, e := dataBuffer(v); e == nil {
+				panic(s.eventException("TypeMismatchError", "expected integer typed array"))
+			}
 			panic(vm.NewTypeError("argument must be an integer typed array"))
 		}
 		if !integerViews[call(typedTag, v).String()] {
@@ -66,7 +76,17 @@ func (s *Sandbox) installCrypto() {
 		s.fillRandom(ab.Bytes()[offset : offset+length])
 		return v
 	})
-	s.method(crypto, "randomUUID", func(goja.FunctionCall) goja.Value {
+	defineFrozen(vm.GlobalObject(), "crypto", crypto)
+	if !secure {
+		return
+	}
+	if host, ok := s.host.(CryptoHost); ok {
+		s.installSubtle(crypto, proto, host)
+	}
+	s.cryptoMethod(proto, "randomUUID", 0, func(c goja.FunctionCall) goja.Value {
+		if c.This != crypto {
+			panic(vm.NewTypeError("invalid Crypto receiver"))
+		}
 		var b [16]byte
 		s.fillRandom(b[:])
 		b[6] = b[6]&0x0f | 0x40 // version 4
@@ -80,16 +100,38 @@ func (s *Sandbox) installCrypto() {
 		text[8], text[13], text[18], text[23] = '-', '-', '-', '-'
 		return vm.ToValue(string(text[:]))
 	})
-	defineFrozen(vm.GlobalObject(), "crypto", crypto)
 }
 
-// fillRandom writes bytes from the configured random source, six per draw
-// (the low 48 of its 53 bits), so a seeded source reproduces the same bytes.
+// Glynx always uses OS entropy. Only an explicit ntbrowser replay uses the
+// six-byte draws from its configured deterministic generator.
 func (s *Sandbox) fillRandom(dst []byte) {
+	if !s.cfg.ReplayCrypto {
+		rand.Read(dst)
+		return
+	}
 	for i := 0; i < len(dst); i += 6 {
 		u := uint64(s.cfg.Rand() * (1 << 53))
 		for j := 0; j < 6 && i+j < len(dst); j++ {
 			dst[i+j] = byte(u >> (8 * j))
 		}
 	}
+}
+
+func (s *Sandbox) cryptoPrototype(name string) *goja.Object {
+	p := s.vm.NewObject()
+	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	_ = ctor.DefineDataProperty("name", s.vm.ToValue(name), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
+	_ = ctor.Set("prototype", p)
+	defineFrozen(p, "constructor", ctor)
+	_ = p.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue(name), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	defineFrozen(s.vm.GlobalObject(), name, ctor)
+	return p
+}
+
+// Keep host methods hardened while exposing the Web IDL method names and arities.
+func (s *Sandbox) cryptoMethod(proto *goja.Object, name string, arity int, fn func(goja.FunctionCall) goja.Value) {
+	method := s.vm.ToValue(fn).(*goja.Object)
+	_ = method.DefineDataProperty("length", s.vm.ToValue(arity), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
+	_ = method.DefineDataProperty("name", s.vm.ToValue(name), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
+	defineFrozen(proto, name, method)
 }

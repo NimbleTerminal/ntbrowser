@@ -357,7 +357,7 @@ supported.
 | `--frame-callbacks n` | Pending animation callbacks (default 256, range 1–1024) |
 | `--frame-budget-ms n` | Shared callback budget per frame in ms (default 8, range 1–50) |
 | `--slice d` | JavaScript time budget per entry (250 ms for glynx, 50 ms for ntbrowser). Three overruns disable page scripting |
-| `--seed n` | Seed for `Math.random` and `crypto`, for reproducible runs (0 = a fresh unpredictable generator per page) |
+| `--seed n` | Seed for `Math.random` (ntbrowser also replays random values and UUIDs). Zero selects fresh randomness. |
 | `--image-bytes n` | Maximum encoded bytes per page image (1024..16777216; glynx defaults to 8 MiB, ntbrowser to 1 MiB) |
 | `--page-bytes n` | Maximum bytes of a page's HTML body and the DOM built from it (65536..8388608; glynx defaults to 4 MiB, ntbrowser to 1 MiB) |
 | `--images n` | Maximum distinct images per page, backgrounds included (1..1024; glynx defaults to 256, ntbrowser to 64); the per-page pixel budget still applies |
@@ -954,17 +954,7 @@ reads. The normal VM heap guard also applies to referenced objects. This
 subset supports count-based queues and default readers. Fetch retains its
 existing response API and network policy.
 
-### Randomness
-
-`crypto.getRandomValues()` fills integer typed arrays in place (at most 65,536
-bytes per call; float views throw `TypeMismatchError`) and `crypto.randomUUID()`
-returns version-4 UUIDs. They share one source with `Math.random`: by default a
-ChaCha8 generator keyed from the operating system for each page, so values are
-unpredictable and never repeat between runs; with `--seed n` every page and
-frame of the run draws one reproducible sequence for replays and tests.
-`crypto.subtle` is not defined.
-
-These follow the supported portions of the
+The text codecs follow the supported portions of the
 [Encoding Standard](https://encoding.spec.whatwg.org/#api) and grant no network,
 filesystem or storage access. `jsvm.Config.MaxCodecBytes` defaults to 2 MiB:
 encoder input is capped in UTF-16 code units, decoder input (including pending
@@ -972,6 +962,40 @@ stream bytes) and conversion output in bytes. Oversized calls throw RangeError;
 `encodeInto` preflights the write so a limit failure leaves its destination
 unchanged. Private decoder state is bounded by the same cap and reclaimed with
 the decoder. The existing per-entry watchdog and heap limit still apply.
+
+### Web Crypto
+
+Glynx uses operating-system randomness for `crypto.getRandomValues()`,
+`crypto.randomUUID()`, and key generation, including runs with `--seed`.
+Integer typed arrays accept up to 65,536 bytes per random fill. In ntbrowser,
+an explicit nonzero seed replays random fills and UUIDs as well as `Math.random`.
+
+Secure documents expose `crypto.subtle` and `crypto.randomUUID()`. The
+`isSecureContext` flag accounts for the document creation URL and its frame
+ancestors. Supported secure URLs include HTTPS, local files, and HTTP loopback.
+Localhost names must resolve to loopback addresses to connect.
+
+`SubtleCrypto` supports SHA-1/256/384/512, HMAC, AES-CBC/CTR/GCM/KW,
+RSA-OAEP/PSS/PKCS1-v1_5, ECDSA and ECDH on P-256/384/521, Ed25519,
+X25519, HKDF, and PBKDF2. Each algorithm supports its applicable Web Crypto
+operations and key formats (raw, JWK, SPKI, PKCS8). CryptoKey handles carry
+their allowed usages and extractability through page-local structured cloning.
+
+Browser crypto workers copy inputs before returning a promise and deliver
+results on the originating page. Buffer inputs are limited to 4 MiB each,
+with 16 pending jobs per realm, 32 admitted process-wide, and four executing
+at once. RSA generation accepts 1024–4096 bits with exponent 65537.
+PBKDF2 work is limited to two million PRF blocks including salt processing.
+
+To rerun the algorithm vectors, point `NTBROWSER_WEBCRYPTO_WPT` at the
+`WebCryptoAPI` directory in a local web-platform-tests checkout. The Goja
+test adapter runs all shards of the selected suites with an in-memory host.
+The verified upstream revision is `4ba9d1b8e4b714685cc82e6ed0e432e917d85573`.
+
+```sh
+GOWORK=off CGO_ENABLED=0 NTBROWSER_WEBCRYPTO_WPT=/path/to/wpt/WebCryptoAPI \
+  go test ./jsvm -run '^TestWebCryptoVectors$' -count=1
+```
 
 ### Message channels
 

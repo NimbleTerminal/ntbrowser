@@ -10,13 +10,8 @@ import (
 	"sync"
 )
 
-// RandomSource returns the generator behind Math.random, crypto.getRandomValues
-// and crypto.randomUUID. Seed 0 keys it from the operating system, so every
-// page gets its own unpredictable sequence; a nonzero seed reproduces the same
-// sequence for replays and tests (the --seed flag). ChaCha8 is Go's
-// cryptographically strong generator, so the default is safe for pages that
-// use crypto for nonces or identifiers. One source may be shared by several
-// sandboxes (frames run on their own goroutines), so draws are serialized.
+// RandomSource seeds Math.random, and the legacy ntbrowser replay stream
+// when explicitly selected. Frame owners may draw concurrently.
 func RandomSource(seed uint64) func() float64 {
 	var key [32]byte
 	if seed == 0 {

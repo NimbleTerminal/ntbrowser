@@ -4,6 +4,7 @@ package origin
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -97,4 +98,34 @@ func Parse(raw string) (string, error) {
 		return "", fmt.Errorf("grant must name an origin, without path, query or fragment")
 	}
 	return Of(raw)
+}
+
+// Trustworthy reports whether a document creation URL is potentially trustworthy.
+// The frame owner separately checks the ancestry of embedded documents.
+func Trustworthy(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "file" {
+		return true
+	}
+	if _, ok := OfURL(u); !ok {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	host := u.Hostname()
+	if LocalhostName(host) {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
+}
+
+// LocalhostName identifies DNS names reserved for loopback resolution.
+func LocalhostName(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	return host == "localhost" || strings.HasSuffix(host, ".localhost")
 }
