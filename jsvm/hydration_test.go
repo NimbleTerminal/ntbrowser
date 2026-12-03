@@ -81,3 +81,23 @@ func TestOpenShadowRouteAnnouncer(t *testing.T) {
 		t.Fatal("shadow content leaked into the light DOM")
 	}
 }
+
+func TestSuspenseTemplateDataset(t *testing.T) {
+	s, _, _ := formSandbox(t, `<main><!--$!--><template data-dgst="BAILOUT_TO_CLIENT_SIDE_RENDERING"></template><!--/$--></main>`)
+	defer s.Close()
+	eventEval(t, s, `
+        const t = document.querySelector("main").firstChild.nextSibling;
+        const data = t.dataset;
+        function check(ok) { if (!ok) throw Error("dataset"); }
+        check(data === t.dataset && data.dgst === "BAILOUT_TO_CLIENT_SIDE_RENDERING");
+        data.someKey = 42;
+        check(t.getAttribute("data-some-key") === "42" && Object.keys(data).includes("someKey"));
+        t.setAttribute("data-some-key", "changed");
+        check(data.someKey === "changed" && data["some-key"] === undefined);
+        delete data.someKey;
+        check(!t.hasAttribute("data-some-key"));
+        let error;
+        try {data["some-key"] = "bad"} catch(e) {error = e.name}
+        check(error === "SyntaxError");
+    `)
+}

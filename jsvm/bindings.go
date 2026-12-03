@@ -352,6 +352,7 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 	s.accessor(p, "children", func(t goja.Value) goja.Value { return s.wrapAll(s.node(t).Children(), true) }, nil)
 	s.accessor(p, "classList", func(t goja.Value) goja.Value { return s.classList(s.node(t)) }, nil)
 
+	s.accessor(p, "dataset", s.dataset, nil)
 	s.accessor(p, "attributes", func(v goja.Value) goja.Value {
 		if s.node(v).Kind() != dom.Element {
 			return goja.Undefined()

@@ -168,6 +168,12 @@ logged React error 419, a Clerk cookie warning about crypto.subtle.digest, and
 two script time-slice strikes. Header layout and font wrapping still differ
 from Chrome. The captures verify the landing view only.
 
+The server sent an empty Suspense boundary beside the featured covenant review
+tool with `data-dgst="BAILOUT_TO_CLIENT_SIDE_RENDERING"`. React reads
+`template.dataset.dgst` to identify that handoff. After adding live `dataset`
+reflection, the trial rendered the tool on the client without reporting React
+error 419.
+
 The renderer fixes are local to nthtml. A standard build uses the version
 pinned in go.mod.
 
