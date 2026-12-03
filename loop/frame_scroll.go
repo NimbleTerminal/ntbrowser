@@ -9,6 +9,31 @@ import (
 
 func (l *Loop) installFrameScroll(p *Page, cfg *jsvm.Config) {
 	if l.cfg.FrameHeight <= 0 {
+		if l.cfg.Chunked {
+			return
+		}
+		position := func() image.Point {
+			if p.windowScroll != nil {
+				return *p.windowScroll
+			}
+			return l.viewport().Origin
+		}
+		cfg.ScrollPosition = func() (float64, float64) {
+			pt := position()
+			return float64(pt.X), float64(pt.Y)
+		}
+		cfg.Scroll = func(x, y float64, relative bool) {
+			if l.page != p || p.killed || p.result == nil {
+				return
+			}
+			pt := image.Pt(int(x), int(y))
+			if relative {
+				pt = pt.Add(position())
+			}
+			pt.X = max(0, min(pt.X, p.result.Bounds().Dx()))
+			pt.Y = max(0, min(pt.Y, p.result.Bounds().Dy()))
+			p.windowScroll = &pt
+		}
 		return
 	}
 	cfg.ScrollPosition = func() (float64, float64) { return float64(p.frameScroll.X), float64(p.frameScroll.Y) }

@@ -102,3 +102,61 @@ func TestWheelAndKeyboardStayInsideFrame(t *testing.T) {
 		t.Fatal("Escape kept frame focus")
 	}
 }
+
+// Reproduce a section link whose hover style repaints between mouse-down
+// and mouse-up, and whose handler performs the scroll itself.
+func TestSectionClickSurvivesHoverReflow(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sink := make(chanSink, 256)
+	l := loop.New(ctx, loop.Config{Profile: testLoopProfile, Width: 400, MinFrame: time.Millisecond}, sink)
+	go l.Run()
+	m := New(l, testLoopProfile, Options{})
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
+	m.documentNav = l.LoadPage(`<style>a:hover{color:red}</style><a id="nav" href="#target">Product</a>
+	<div style="height:1400px">spacer</div><section id="target" style="height:1000px">target</section>
+	<script>document.getElementById('nav').onclick=e=>{e.preventDefault();scrollTo({top:document.getElementById('target').getBoundingClientRect().top+scrollY-50})}</script>`, "https://example.test/", nil)
+	f := chunkAppFrame(t, m, sink)
+	for !m.frameInputReady() || f.Result.Bounds().Dx() != m.documentWidth() {
+		f = chunkAppFrame(t, m, sink)
+	}
+	var cell image.Point
+	found := false
+	for y := 0; y < m.viewRows() && !found; y++ {
+		for x := 0; x < m.cols; x++ {
+			cell = image.Pt(x, y)
+			if _, ok := m.viewer.LinkAtCell(cell); ok {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing link")
+	}
+	_, cmd := m.Update(tea.MouseClickMsg{X: cell.X, Y: cell.Y, Button: tea.MouseLeft})
+	drive(m, cmd)
+	l.HoverAtFrame(f.Gen, f.Result.Links[0].Regions[0])
+	next := chunkAppFrame(t, m, sink)
+	if !m.frameInputReady() || next.Gen == f.Gen {
+		t.Fatal("missing second presentation")
+	}
+	_, cmd = m.Update(tea.MouseReleaseMsg{X: cell.X, Y: cell.Y, Button: tea.MouseLeft})
+	drive(m, cmd)
+	deadline := time.After(patience)
+	for {
+		select {
+		case <-deadline:
+			t.Fatal("section link did not scroll")
+		case msg := <-sink:
+			if _, nav := msg.(loop.NavigateMsg); nav {
+				t.Fatal("preventDefault ignored")
+			}
+			_, cmd = m.Update(msg)
+			drive(m, cmd)
+			if m.viewer.PaintViewport().Origin.Y > 1000 {
+				return
+			}
+		}
+	}
+}

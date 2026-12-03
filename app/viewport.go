@@ -144,21 +144,31 @@ func (m *Model) installCSSFrame(v loop.FrameMsg) tea.Cmd {
 	}
 	var restore []tea.Cmd
 	if keep {
-		restore = append(restore, m.viewer.Zoom(desired.ZoomSteps-m.viewer.PaintViewport().ZoomSteps))
-		for range 32 {
-			before := m.viewer.PaintViewport().Origin
-			if before == desired.Origin {
-				break
-			}
-			restore = append(restore, m.viewer.Pan(desired.Origin.X-before.X, desired.Origin.Y-before.Y))
-			if m.viewer.PaintViewport().Origin == before {
-				break
-			}
+		if delta := desired.ZoomSteps - m.viewer.PaintViewport().ZoomSteps; delta != 0 {
+			restore = append(restore, m.viewer.Zoom(delta))
 		}
+		restore = append(restore, m.panTo(desired.Origin))
 	}
 	scroll := m.resetView
 	m.resetView = false
 	return tea.Batch(init, cmd, tea.Batch(restore...), m.applyRing(scroll))
+}
+
+// Pan limits each relative move. Stop at the target or the document edge.
+func (m *Model) panTo(target image.Point) tea.Cmd {
+	var commands []tea.Cmd
+	for range 32 {
+		before := m.viewer.PaintViewport().Origin
+		if before == target {
+			break
+		}
+		delta := target.Sub(before)
+		commands = append(commands, m.viewer.Pan(delta.X, delta.Y))
+		if m.viewer.PaintViewport().Origin == before {
+			break
+		}
+	}
+	return tea.Batch(commands...)
 }
 
 func (m *Model) frameInputReady() bool {

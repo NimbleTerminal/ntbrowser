@@ -55,6 +55,7 @@ type Sink interface{ Send(tea.Msg) }
 // Messages the loop sends to the Bubble Tea model.
 type (
 	FrameMsg struct {
+		LinkNodes    map[string]dom.NodeID // serialized anchor to node in this document snapshot
 		FrameImage   image.Image
 		FrameOrigin  image.Point
 		FrameRegions []image.Rectangle
@@ -77,6 +78,10 @@ type (
 		Href   string
 		Form   bool
 		Script bool // script-origin form submissions are not reader activation
+	}
+	WindowScrollMsg struct {
+		Navigation uint64
+		Position   image.Point
 	}
 	LogMsg   struct{ Level, Line string }
 	TitleMsg struct{ Title string }
@@ -101,13 +106,15 @@ func (l *Loop) sched() *scheduled {
 }
 
 type Page struct {
-	clientRects map[dom.NodeID]image.Rectangle
+	pointerUntil time.Time
+	clientRects  map[dom.NodeID]image.Rectangle
 	scheduled
 	diagramsDisabled               bool
 	debugNavigation, debugRevision uint64
 	domPins                        map[jsvm.DOMRef]bool
 	frameScroll                    image.Point
 	scrollEvent                    bool
+	windowScroll                   *image.Point
 	frameID                        uint64
 	frames                         map[dom.NodeID]*childFrame
 	displayedFrames                map[dom.NodeID]framePresentation
@@ -444,7 +451,11 @@ func (l *Loop) armTimer() {
 	if sc == nil || len(sc.timers) == 0 {
 		return
 	}
-	l.timerT.Reset(max(0, time.Until(sc.timers[0].when)))
+	deadline := sc.timers[0].when
+	if l.page.pointerUntil.After(deadline) {
+		deadline = l.page.pointerUntil
+	}
+	l.timerT.Reset(max(0, time.Until(deadline)))
 }
 
 // post queues work for the VM goroutine and blocks if the inbox is full. Use
@@ -535,17 +546,24 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 			if n == nil || !tree.Attached(n) || l.cfg.Chunked {
 				return image.Rectangle{}
 			}
-			tree.MeasureElement(n)
-			if tree.Dirty() || l.renderInFlight {
-				return image.Rectangle{}
+			// Geometry reads use the last completed layout, including during a repaint.
+			rect, ok := page.clientRects[id]
+			if !ok && page.result != nil {
+				if name, named := n.Attr("id"); named && name != "" && tree.ByID(name) == n {
+					rect, ok = page.result.AnchorBounds(name)
+				}
 			}
-			if rect, ok := page.clientRects[id]; ok {
+			if ok {
 				origin := l.viewport().Origin
+				if page.windowScroll != nil {
+					origin = *page.windowScroll
+				}
 				if l.cfg.FrameHeight > 0 {
 					origin = page.frameScroll
 				}
 				return rect.Sub(origin)
 			}
+			tree.MeasureElement(n)
 			return image.Rectangle{}
 		}
 		cfg.RootStyleProperty = func(tag, property string) string {
@@ -779,6 +797,19 @@ func (l *Loop) LinkActivatedAt(gen uint64, link document.Link) {
 func (l *Loop) ClickAt(area image.Rectangle) { l.ClickAtFrame(0, area) }
 
 // ClickAtFrame keeps displayed CSS or chunk-local coordinates paired with their DOM/frame.
+// PreparePointer gives a physical gesture a bounded chance to hit a current
+// raster on pages whose timers mutate the DOM faster than layout can paint.
+func (l *Loop) PreparePointer(navigation uint64) {
+	l.tryPost(func() {
+		if p := l.page; p != nil && navigation == p.debugNavigation && l.NavigationCurrent(navigation) {
+			now := time.Now()
+			if (p.Tree.Dirty() || l.renderInFlight || now.Sub(l.lastFrame) < 150*time.Millisecond) && now.After(p.pointerUntil.Add(100*time.Millisecond)) {
+				p.pointerUntil = now.Add(350 * time.Millisecond)
+			}
+		}
+	})
+}
+
 // HoverAtFrame updates CSS pointer state using the currently presented frame.
 func (l *Loop) HoverAtFrame(gen uint64, area image.Rectangle) {
 	l.tryPost(func() {
@@ -865,6 +896,13 @@ func (l *Loop) anchorFor(link document.Link) *dom.Node {
 	// the label is empty (<a href><img></a>). Compare in its terms, href
 	// first; text only disambiguates duplicates. A Link.Anchor field in
 	// nthtml would make this exact (design §11).
+	if link.Anchor != "" {
+		if a := l.page.Tree.ByID(link.Anchor); a != nil && l.page.Tree.Attached(a) && a.Tag() == "a" {
+			if raw, ok := a.Attr("href"); ok && document.SafeURL(raw) == link.Href {
+				return a
+			}
+		}
+	}
 	anchors, _ := l.page.Tree.Query(l.page.Tree.Root(), "a", true)
 	var byHref []*dom.Node
 	for _, a := range anchors {
@@ -1020,6 +1058,10 @@ func (l *Loop) afterTask() {
 		l.report(l.page.Sandbox.FlushMutations())
 	}
 	l.reconcileFrames()
+	if p := l.page; p.windowScroll != nil {
+		l.send(WindowScrollMsg{Navigation: p.debugNavigation, Position: *p.windowScroll})
+		p.windowScroll = nil
+	}
 	if l.page.scrollEvent && !l.page.killed {
 		l.page.scrollEvent = false
 		if l.cfg.Profile.ScriptsOn() {
@@ -1122,7 +1164,14 @@ func (l *Loop) startRender() {
 		viewport.Origin = image.Point{}
 		viewport.ZoomSteps = 0
 	}
-	f := &frameJob{measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
+	linkNodes := make(map[string]dom.NodeID)
+	anchorName := page.Tree.Anchors()
+	dom.Walk(page.Tree.Root(), func(n *dom.Node) {
+		if n.Tag() == "a" {
+			linkNodes[anchorName(n)] = n.ID()
+		}
+	})
+	f := &frameJob{linkNodes: linkNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
 	l.renderJobs <- func(worker *paintWorker) {
 		l.renderFrame(f, worker)
 		if f.res != nil && len(f.measurements) > 0 {
@@ -1142,6 +1191,7 @@ func (l *Loop) startRender() {
 // render worker, and commitFrame applies the result back on the VM
 // goroutine. Between the first and the last step only the worker touches it.
 type frameJob struct {
+	linkNodes    map[string]dom.NodeID
 	measurements map[string]dom.NodeID
 	clientRects  map[dom.NodeID]image.Rectangle
 	// The snapshot: immutable copies of what the page looked like.
@@ -1344,7 +1394,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 		}
 		f.page.firstFrame = false
 	}
-	l.send(FrameMsg{FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
+	l.send(FrameMsg{LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
 }
 
 // startSubresources opens the page's subresource session and arms the

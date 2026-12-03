@@ -29,6 +29,7 @@ import (
 	"nimbleterminal.dev/ntbrowser/cookies"
 	"nimbleterminal.dev/ntbrowser/devtools"
 	"nimbleterminal.dev/ntbrowser/diagnostics"
+	"nimbleterminal.dev/ntbrowser/dom"
 	"nimbleterminal.dev/ntbrowser/loop"
 	"nimbleterminal.dev/ntbrowser/netpolicy"
 	"nimbleterminal.dev/ntbrowser/origin"
@@ -119,10 +120,20 @@ type Model struct {
 	// not carried over. pressCell/pressed turn a press+release on the same
 	// cell into an element click (browser semantics, and the same rule nthtml
 	// uses before it emits LinkMsg).
-	resetView bool
-	pressCell image.Point
-	pressGen  uint64
-	pressed   bool
+	resetView           bool
+	pressCell           image.Point
+	pressGen            uint64
+	pressNode           dom.NodeID
+	pressHref           string
+	pressNav            uint64
+	pressSequence       uint64
+	linkReleaseDeadline time.Time
+	linkNodes           map[string]dom.NodeID
+	pointerHint         time.Time
+	hoverCell           image.Point
+	hoverActive         bool
+	hoverRefresh        bool
+	pressed             bool
 	// navSeq counts navigations started; a pageLoadedMsg carrying an older
 	// sequence is a slower, superseded load and is dropped. History is only
 	// touched when a load succeeds (decision 20).
@@ -395,10 +406,23 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	// The loop's paint viewport follows every message; a raster-budget change
 	// on the viewer's picture rides along with the message's own commands.
 	defer func() {
+		m.finishLinkRelease()
+		if m.hoverRefresh && m.hoverActive && !m.overlay() && m.frameInputReady() {
+			m.hoverRefresh = false
+			cmd = tea.Batch(cmd, m.viewer.Update(tea.MouseMotionMsg{X: m.hoverCell.X, Y: m.hoverCell.Y, Button: tea.MouseNone}))
+		}
 		if sync := m.syncViewport(); sync != nil {
 			cmd = tea.Batch(cmd, sync)
 		}
 	}()
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg, tea.WindowSizeMsg:
+		m.linkReleaseDeadline = time.Time{}
+	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseWheelMsg, tea.MouseClickMsg, tea.WindowSizeMsg:
+		m.hoverActive, m.hoverRefresh = false, false
+	}
 	// Ctrl+C belongs to the host, before search, editors, overlays or page
 	// dispatch. A second press bypasses pending graphics shutdown commands.
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+c" {
@@ -461,6 +485,11 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			m.clearStatus()
 		}
 		return m, cmd
+	case loop.WindowScrollMsg:
+		if m.cssPainted && !m.resetView && m.viewer != nil && v.Navigation == m.documentNav && m.documentSeq == m.navSeq && m.loop.NavigationCurrent(v.Navigation) {
+			return m, m.panTo(v.Position)
+		}
+		return m, nil
 	case loop.FrameFocusMsg:
 		if v.Gen == m.gen {
 			m.embeddedFocus = v.Active
@@ -512,6 +541,15 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, tea.SetClipboard(v.Text)
 
 	case tea.MouseMotionMsg:
+		m.hoverCell = image.Pt(v.X, v.Y)
+		m.hoverActive = v.Button == tea.MouseNone && !m.overlay()
+		if m.pressed && m.pressCell != m.hoverCell {
+			m.pressed = false
+		}
+		if !m.overlay() && m.cssPainted && time.Since(m.pointerHint) > 450*time.Millisecond {
+			m.pointerHint = time.Now()
+			m.loop.PreparePointer(m.documentNav)
+		}
 		if !m.overlay() && m.viewer != nil && m.frameInputReady() {
 			area, _ := m.viewer.CellToDocument(image.Pt(v.X, v.Y))
 			m.loop.HoverAtFrame(m.gen, area)
@@ -524,8 +562,18 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		if m.chunk.Count > 0 {
 			m.pressed = m.pressed && m.chunkMouseReady()
 		}
-		m.pressGen = m.gen
+		m.pressGen, m.pressNav, m.pressSequence = m.gen, m.documentNav, m.navSeq
 		m.pressCell = image.Pt(v.X, v.Y)
+		m.pressNode, m.pressHref = 0, ""
+		if m.cssPainted && v.Button == tea.MouseLeft && !m.resetView {
+			m.loop.PreparePointer(m.documentNav)
+			if m.viewer.InputReady() {
+				if link, ok := m.viewer.LinkAtCell(m.pressCell); ok {
+					m.pressNode, m.pressHref = m.linkNodes[link.Anchor], link.Href
+					m.pressed = m.pressed || m.pressNode != 0
+				}
+			}
+		}
 	case tea.MouseReleaseMsg:
 		if cmd, handled := m.onMouseRelease(v); handled {
 			return m, cmd
@@ -614,6 +662,7 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 	}
 	m.current = v.base
 	m.resetView = true
+	m.hoverActive, m.hoverRefresh = false, false
 	// History moves only now, on success, so Back/Forward always name
 	// the page on screen.
 	if v.hist == pushNew {
@@ -676,6 +725,7 @@ func (m *Model) onFrame(v loop.FrameMsg) tea.Cmd {
 	}
 	if v.Err == nil {
 		m.frameRegions = v.FrameRegions
+		m.linkNodes = v.LinkNodes
 	}
 	oldChunk := m.chunk
 	m.chunk, m.chunkFailed = v.Chunk, v.Err != nil && v.Chunk.Count > 0
@@ -702,6 +752,7 @@ func (m *Model) onFrame(v loop.FrameMsg) tea.Cmd {
 		m.clearStatus() // the page's first frame: "loading …" is over (a focus line set by the page stays)
 	}
 	if v.Painted != nil {
+		m.hoverRefresh = m.hoverActive
 		return m.installCSSFrame(v)
 	}
 	if v.Chunk.Count == 0 {
@@ -752,7 +803,16 @@ func (m *Model) onMouseRelease(v tea.MouseReleaseMsg) (cmd tea.Cmd, handled bool
 		return nil, true
 	}
 	p := image.Pt(v.X, v.Y)
-	click := m.pressed && p == m.pressCell
+	click := m.pressed && p == m.pressCell && (v.Button == tea.MouseLeft || v.Button == tea.MouseNone)
+	// Presentation may be in flight at release. Give the same visible link
+	// one short opportunity to settle and revalidate on the current raster.
+	if click && m.cssPainted && m.pressNode != 0 {
+		m.pressed = false
+		m.linkReleaseDeadline = time.Now().Add(350 * time.Millisecond)
+		m.finishLinkRelease()
+		v.Button = tea.MouseRight
+		return m.viewer.Update(v), true
+	}
 	if m.cssPainted && (!m.frameInputReady() || m.pressGen != m.gen) {
 		m.pressed = false
 		v.Button = tea.MouseRight
@@ -774,6 +834,25 @@ func (m *Model) onMouseRelease(v tea.MouseReleaseMsg) (cmd tea.Cmd, handled bool
 		return m.viewer.Update(release), true
 	}
 	return nil, false
+}
+
+func (m *Model) finishLinkRelease() {
+	if m.linkReleaseDeadline.IsZero() {
+		return
+	}
+	if time.Now().After(m.linkReleaseDeadline) || m.closing || m.overlay() || m.resetView ||
+		m.documentNav != m.pressNav || m.navSeq != m.pressSequence || m.navSeq != m.documentSeq {
+		m.linkReleaseDeadline = time.Time{}
+		return
+	}
+	if !m.frameInputReady() {
+		return
+	}
+	m.linkReleaseDeadline = time.Time{}
+	link, ok := m.viewer.LinkAtCell(m.pressCell)
+	if ok && m.linkNodes[link.Anchor] == m.pressNode && link.Href == m.pressHref {
+		m.loop.LinkActivatedAt(m.gen, link)
+	}
 }
 
 // onMouseWheel scrolls an embedded frame or pages a chunked document.
