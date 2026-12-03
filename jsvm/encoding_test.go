@@ -79,3 +79,19 @@ func TestTextCodecsRejectDetachedBuffers(t *testing.T) {
 	_ = s.vm.Set("detach", func(goja.FunctionCall) goja.Value { other.Detach(); return goja.Undefined() })
 	eventEval(t, s, `let rejected=false;try{new TextDecoder().decode(other,{get stream(){detach();return false}})}catch(e){rejected=e instanceof TypeError}assert(rejected)`)
 }
+
+func TestBase64BinaryStrings(t *testing.T) {
+	s, _ := eventSandbox(t, Config{MaxCodecBytes: 8})
+	defer s.Close()
+	eventEval(t, s, `
+		function assert(ok){if(!ok)throw Error("base64")}
+		assert(btoa("\x00\xff")==="AP8=" && atob(" A P8\n")==="\x00\xff");
+		for(const bad of ["A","A==","A=A","_-"]){
+			try {atob(bad);throw Error("accepted")} catch(e){assert(e.name==="InvalidCharacterError")}
+		}
+		try {btoa("✓");throw Error("accepted")} catch(e){assert(e.code===5)}
+		try {btoa("1234567");throw Error("accepted")} catch(e){assert(e.name==="RangeError")}
+		assert(URL.canParse.length===1);
+		try {URL.canParse();throw Error("accepted")} catch(e){assert(e instanceof TypeError)}
+	`)
+}

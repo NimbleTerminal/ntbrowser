@@ -245,10 +245,10 @@ func (s *Sandbox) installURL() {
 		panic(vm.NewTypeError("not a URL"))
 	}
 	parse := func(c []goja.Value) (*weburl.Url, error) {
-		raw := ""
-		if len(c) > 0 {
-			raw = c[0].String()
+		if len(c) == 0 {
+			panic(vm.NewTypeError("URL input required"))
 		}
+		raw := c[0].String()
 		if len(raw) > 8192 {
 			return nil, errors.New("url too long")
 		}
@@ -276,6 +276,8 @@ func (s *Sandbox) installURL() {
 	defineFrozen(up, "constructor", uctor)
 	defineFrozen(vm.GlobalObject(), "URL", uctor)
 	s.method(uctor, "canParse", func(c goja.FunctionCall) goja.Value { _, err := parse(c.Arguments); return vm.ToValue(err == nil) })
+	canParse := uctor.Get("canParse").(*goja.Object)
+	_ = canParse.DefineDataProperty("length", vm.ToValue(1), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
 	s.method(uctor, "parse", func(c goja.FunctionCall) goja.Value {
 		u, err := parse(c.Arguments)
 		if err != nil {

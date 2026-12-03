@@ -358,6 +358,7 @@ func New(cfg Config, tree *dom.Tree, host Host) *Sandbox {
 	s.installStorage()
 	s.installPerformance()
 	s.installEncoding()
+	s.installStreams()
 	s.installCrypto()
 	s.installMessages()
 	s.installWindowMessages()

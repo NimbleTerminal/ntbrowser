@@ -941,6 +941,19 @@ buffers and spoofed views are rejected. Legacy character encodings and
 TextEncoderStream/TextDecoderStream are not implemented. Unsupported labels
 throw RangeError, rather than silently decoding as UTF-8.
 
+The binary-string helpers `atob` and `btoa` share the text codec size limit.
+They accept standard Base64 and map decoded bytes to code units 0 through 255.
+
+### Readable streams
+
+A page can construct a default `ReadableStream` backed by its own JavaScript
+source, enqueue values, acquire a reader, read asynchronously, close, error,
+cancel, and release the reader lock. Each stream buffers at most 256 chunks
+and 4 MiB of strings and backing buffers. Each reader permits 256 pending
+reads. The normal VM heap guard also applies to referenced objects. This
+subset supports count-based queues and default readers. Fetch retains its
+existing response API and network policy.
+
 ### Randomness
 
 `crypto.getRandomValues()` fills integer typed arrays in place (at most 65,536

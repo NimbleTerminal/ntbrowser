@@ -4,6 +4,7 @@
 package jsvm
 
 import (
+	"encoding/base64"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -104,6 +105,56 @@ func (s *Sandbox) installEncoding() {
 		}
 		return str
 	}
+	// HTML binary strings map each UTF-16 code unit directly to one byte.
+	binaryInput := func(c goja.FunctionCall) goja.String {
+		if len(c.Arguments) == 0 {
+			panic(vm.NewTypeError("expected a string argument"))
+		}
+		return stringOf(c.Argument(0), false)
+	}
+	s.method(vm.GlobalObject(), "btoa", func(c goja.FunctionCall) goja.Value {
+		str := binaryInput(c)
+		if base64.StdEncoding.EncodedLen(str.Length()) > s.cfg.MaxCodecBytes {
+			failLimit()
+		}
+		buf := make([]byte, str.Length())
+		for i := range buf {
+			ch := str.CharAt(i)
+			if ch > 255 {
+				panic(s.eventException("InvalidCharacterError", "input is not a binary string"))
+			}
+			buf[i] = byte(ch)
+		}
+		return vm.ToValue(base64.StdEncoding.EncodeToString(buf))
+	})
+	s.method(vm.GlobalObject(), "atob", func(c goja.FunctionCall) goja.Value {
+		str := binaryInput(c)
+		buf := make([]byte, 0, str.Length())
+		for i := 0; i < str.Length(); i++ {
+			ch := str.CharAt(i)
+			switch ch {
+			case ' ', '\t', '\n', '\f', '\r':
+				continue
+			}
+			if ch > 127 {
+				panic(s.eventException("InvalidCharacterError", "invalid base64 input"))
+			}
+			buf = append(buf, byte(ch))
+		}
+		encoding := base64.RawStdEncoding
+		if len(buf) > 0 && buf[len(buf)-1] == '=' {
+			encoding = base64.StdEncoding
+		}
+		n, err := encoding.Decode(buf, buf)
+		if err != nil {
+			panic(s.eventException("InvalidCharacterError", "invalid base64 input"))
+		}
+		units := make([]uint16, n)
+		for i := range units {
+			units[i] = uint16(buf[i])
+		}
+		return goja.StringFromUTF16(units)
+	})
 	ep := vm.NewObject()
 	ec := vm.ToValue(func(c goja.ConstructorCall) *goja.Object {
 		st := s.record()
