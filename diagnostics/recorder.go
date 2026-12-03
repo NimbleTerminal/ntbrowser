@@ -16,14 +16,15 @@ const MaxBytes = 32 << 20
 const MaxRecord = 4 << 20
 
 type Recorder struct {
-	observer func(string, any)
-	mu       sync.Mutex
-	queue    chan []byte
-	done     chan struct{}
-	closed   bool
-	dropped  uint64
-	seq      uint64
-	err      error
+	activityOnly bool
+	observer     func(string, any)
+	mu           sync.Mutex
+	queue        chan []byte
+	done         chan struct{}
+	closed       bool
+	dropped      uint64
+	seq          uint64
+	err          error
 }
 
 // New takes a preopened writer. Call Close before closing the writer.
@@ -44,6 +45,24 @@ func NewObserved(w io.Writer, observer func(string, any)) *Recorder {
 	return r
 }
 
+// NewActivityLog writes navigations and errors. Devtools still observes all events.
+func NewActivityLog(w io.Writer, observer func(string, any)) *Recorder {
+	r := NewObserved(w, observer)
+	r.activityOnly = true
+	return r
+}
+
+func activityEvent(kind string, data any) bool {
+	switch kind {
+	case "navigation_start", "navigation_commit", "navigation_error", "network_error", "render_error", "script_navigation_denied", "script_request_denied":
+		return true
+	case "console":
+		fields, _ := data.(map[string]any)
+		return fields["Level"] == "error"
+	}
+	return false
+}
+
 // Record copies data to JSON before returning. A full queue drops observations
 // rather than blocking the VM. All records carry a cumulative dropped count.
 func (r *Recorder) Record(kind string, data any) {
@@ -58,7 +77,7 @@ func (r *Recorder) Record(kind string, data any) {
 	if r.observer != nil {
 		r.observer(kind, data)
 	}
-	if r.queue == nil {
+	if r.queue == nil || r.activityOnly && !activityEvent(kind, data) {
 		return
 	}
 	r.seq++

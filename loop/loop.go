@@ -409,13 +409,15 @@ func (l *Loop) send(m tea.Msg) {
 	switch v := m.(type) {
 	case LogMsg:
 		var frame, revision uint64
+		var pageURL string
 		if l.page != nil {
+			pageURL = l.page.Base
 			revision = l.page.debugRevision
 			if l.cfg.frameParent != 0 {
 				frame = l.page.frameID
 			}
 		}
-		l.cfg.Trace.Record("console", map[string]any{"Level": v.Level, "Line": v.Line, "frame": frame, "revision": revision})
+		l.cfg.Trace.Record("console", map[string]any{"Level": v.Level, "Line": v.Line, "url": pageURL, "frame": frame, "revision": revision})
 	case FrameMsg:
 		if v.Err != nil {
 			l.cfg.Trace.Record("render_error", v.Err.Error())

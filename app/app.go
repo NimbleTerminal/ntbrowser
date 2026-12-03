@@ -280,6 +280,7 @@ func (m *Model) navigate(href string, hist int, to reach) tea.Cmd {
 	m.navSeq++
 	m.loadState = tea.ProgramStateWorking
 	seq := m.navSeq
+	m.policy.Trace.Record("navigation_start", map[string]any{"url": href, "sequence": seq})
 	// file: is allowed for the page the user asked for on the command line,
 	// whenever it is (re)visited: first load, Reload, Back. Captured on the
 	// Update goroutine; the Cmd runs elsewhere.
@@ -646,7 +647,7 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 	}
 	if v.err != nil {
 		m.loadState = tea.ProgramStateError
-		m.policy.Trace.Record("navigation_error", map[string]any{"url": v.finalURL, "error": v.err.Error()})
+		m.policy.Trace.Record("navigation_error", map[string]any{"url": m.navURL, "final_url": v.finalURL, "error": v.err.Error(), "sequence": v.seq})
 		m.documentSeq = m.navSeq
 		m.setStatus(statusFailure, "load failed: "+v.err.Error()) // errors echo page-controlled input
 		return nil
@@ -661,6 +662,7 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 		return m.startPlayer(v.video) // an overlay: history and the page stay
 	}
 	m.current = v.base
+	m.policy.Trace.Record("navigation_commit", map[string]any{"url": v.base.String(), "sequence": v.seq})
 	m.resetView = true
 	m.hoverActive, m.hoverRefresh = false, false
 	// History moves only now, on success, so Back/Forward always name

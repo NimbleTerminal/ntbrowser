@@ -46,6 +46,7 @@ import (
 // config is what the command line decides. Profile is the effective profile:
 // the chosen one with the gate flags applied, validated and then frozen.
 type config struct {
+	ActivityLog                                        bool
 	ProgramStatus                                      bool
 	Diagnostics                                        string
 	StateDir                                           string // persist=file directory (--state-dir)
@@ -115,6 +116,7 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	fs := flag.NewFlagSet(b.Name, flag.ContinueOnError)
 	fs.BoolVar(&c.ProgramStatus, "program-status", b.Browsing, "report browser navigation status to the terminal with OSC 7501")
 	fs.StringVarP(&c.Diagnostics, "diagnostics", "d", "", "write bounded JSONL diagnostics to a new owner-only file")
+	logFile := fs.String("log", "", "write navigation and error events to a new owner-only JSONL file")
 	debugTools := fs.Bool("devtools", false, "enable host-only read-only devtools (F12); no remote listener")
 	name := fs.String("profile", b.Profile, "built-in profile: locked, reader, browse, glynx")
 	file := fs.String("profile-file", "", "JSON profile file (overrides --profile)")
@@ -215,6 +217,12 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	}
 	if *scriptSources != "" {
 		p.ScriptSources = profile.ScriptSources(*scriptSources)
+	}
+	if fs.Changed("log") {
+		if *logFile == "" || fs.Changed("diagnostics") {
+			return c, errors.New("--log requires a file and cannot be combined with --diagnostics")
+		}
+		c.Diagnostics, c.ActivityLog = *logFile, true
 	}
 	if c.Diagnostics != "" {
 		p.Diagnostics = true
@@ -477,7 +485,11 @@ func Run(b Binary) int {
 		if diagnostic != nil {
 			writer = diagnostic
 		}
-		trace = diagnostics.NewObserved(writer, observer)
+		if c.ActivityLog {
+			trace = diagnostics.NewActivityLog(writer, observer)
+		} else {
+			trace = diagnostics.NewObserved(writer, observer)
+		}
 		defer func() {
 			if err := trace.Close(); err != nil {
 				fmt.Fprintln(os.Stderr, "diagnostics:", err)

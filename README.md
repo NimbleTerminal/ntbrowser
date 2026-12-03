@@ -333,6 +333,7 @@ supported.
 | `--allow-script SOURCE_ORIGIN=DESTINATION_ORIGIN` | Repeatable exact-origin script grant, independent of fetch/navigation |
 | `--script-prompts` | Ask for one-request or session script grants; default off |
 | `--program-status[=true\|false]` | Report OSC 7501 navigation status (glynx on, ntbrowser off). A recorder can wait for the first layout with `Wait+Status@45s done app=glynx id=page/1`. Each new navigation increments the ID. |
+| `--log path` | Write page navigation starts, final URLs, and browser and JavaScript errors to a new owner-only JSONL file. |
 | `--diagnostics path` | Capture bounded JSONL diagnostics to a new owner-only file |
 | `--script-navigation off\|origin\|allowlist\|confirm` | Location navigation, additionally constrained by `--nav` |
 | `--script-navigation-limit n` | Automatic navigation chain limit (default 8, maximum 100) |

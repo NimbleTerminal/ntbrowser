@@ -107,6 +107,7 @@ func (m *Model) executeScriptNavigation(plan scriptPlan) tea.Cmd {
 			m.history[m.hIndex] = v.Href
 		}
 		m.current = u
+		m.policy.Trace.Record("navigation_commit", map[string]any{"url": v.Href, "sequence": m.navSeq, "same_document": true})
 		m.loop.CommitFragment(m.documentNav, v.Href)
 		return cmd
 	}
