@@ -106,6 +106,12 @@ func TestWheelAndKeyboardStayInsideFrame(t *testing.T) {
 // Reproduce a section link whose hover style repaints between mouse-down
 // and mouse-up, and whose handler performs the scroll itself.
 func TestSectionClickSurvivesHoverReflow(t *testing.T) {
+	for _, tag := range []string{"a", "button"} {
+		t.Run(tag, func(t *testing.T) { testSectionClick(t, tag) })
+	}
+}
+
+func testSectionClick(t *testing.T, tag string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := make(chanSink, 256)
@@ -113,7 +119,11 @@ func TestSectionClickSurvivesHoverReflow(t *testing.T) {
 	go l.Run()
 	m := New(l, testLoopProfile, Options{})
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
-	m.documentNav = l.LoadPage(`<style>a:hover{color:red}</style><a id="nav" href="#target">Product</a>
+	element := `<a id="nav" href="#target">Product</a>`
+	if tag == "button" {
+		element = `<button id="nav" type="button">Product</button>`
+	}
+	m.documentNav = l.LoadPage(`<style>a:hover,button:hover{color:red}</style>`+element+`
 	<div style="height:1400px">spacer</div><section id="target" style="height:1000px">target</section>
 	<script>document.getElementById('nav').onclick=e=>{e.preventDefault();scrollTo({top:document.getElementById('target').getBoundingClientRect().top+scrollY-50})}</script>`, "https://example.test/", nil)
 	f := chunkAppFrame(t, m, sink)
@@ -125,7 +135,9 @@ func TestSectionClickSurvivesHoverReflow(t *testing.T) {
 	for y := 0; y < m.viewRows() && !found; y++ {
 		for x := 0; x < m.cols; x++ {
 			cell = image.Pt(x, y)
-			if _, ok := m.viewer.LinkAtCell(cell); ok {
+			area, ok := m.viewer.CellToDocument(cell)
+			source, _ := f.Result.SourceAt(area.Min.Add(area.Size().Div(2)))
+			if ok && source == "nav" {
 				found = true
 				break
 			}
@@ -136,7 +148,8 @@ func TestSectionClickSurvivesHoverReflow(t *testing.T) {
 	}
 	_, cmd := m.Update(tea.MouseClickMsg{X: cell.X, Y: cell.Y, Button: tea.MouseLeft})
 	drive(m, cmd)
-	l.HoverAtFrame(f.Gen, f.Result.Links[0].Regions[0])
+	area, _ := m.viewer.CellToDocument(cell)
+	l.HoverAtFrame(f.Gen, area)
 	next := chunkAppFrame(t, m, sink)
 	if !m.frameInputReady() || next.Gen == f.Gen {
 		t.Fatal("missing second presentation")

@@ -55,6 +55,7 @@ type Sink interface{ Send(tea.Msg) }
 // Messages the loop sends to the Bubble Tea model.
 type (
 	FrameMsg struct {
+		ButtonNodes  map[string]dom.NodeID
 		LinkNodes    map[string]dom.NodeID // serialized anchor to node in this document snapshot
 		FrameImage   image.Image
 		FrameOrigin  image.Point
@@ -832,11 +833,29 @@ func (l *Loop) HoverAtFrame(gen uint64, area image.Rectangle) {
 }
 
 func (l *Loop) ClickAtFrame(gen uint64, area image.Rectangle) {
+	l.clickAtFrame(gen, area, 0)
+}
+
+// ClickButtonAtFrame rechecks the node that received the mouse press after
+// the terminal presents a replacement raster.
+func (l *Loop) ClickButtonAtFrame(gen uint64, area image.Rectangle, button dom.NodeID) {
+	if button != 0 {
+		l.clickAtFrame(gen, area, button)
+	}
+}
+
+func (l *Loop) clickAtFrame(gen uint64, area image.Rectangle, button dom.NodeID) {
 	l.tryPost(func() {
 		if l.page == nil || gen != 0 && (!l.FrameCurrent(gen) || l.page.frameGen != gen || l.page.Tree.Dirty()) {
 			return
 		}
-		if l.clickFrame(area) {
+		if button != 0 {
+			target := l.clickTarget(l.page, area)
+			if target == nil || target.ID() != button || controlKind(target) != "button" || dom.Disabled(target) {
+				return
+			}
+		}
+		if button == 0 && l.clickFrame(area) {
 			return
 		}
 		l.page.frameFocus = 0
@@ -1167,13 +1186,16 @@ func (l *Loop) startRender() {
 		viewport.ZoomSteps = 0
 	}
 	linkNodes := make(map[string]dom.NodeID)
+	buttonNodes := make(map[string]dom.NodeID)
 	anchorName := page.Tree.Anchors()
 	dom.Walk(page.Tree.Root(), func(n *dom.Node) {
 		if n.Tag() == "a" {
 			linkNodes[anchorName(n)] = n.ID()
+		} else if controlKind(n) == "button" && !dom.Disabled(n) {
+			buttonNodes[anchorName(n)] = n.ID()
 		}
 	})
-	f := &frameJob{linkNodes: linkNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
+	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
 	l.renderJobs <- func(worker *paintWorker) {
 		l.renderFrame(f, worker)
 		if f.res != nil && len(f.measurements) > 0 {
@@ -1193,6 +1215,7 @@ func (l *Loop) startRender() {
 // render worker, and commitFrame applies the result back on the VM
 // goroutine. Between the first and the last step only the worker touches it.
 type frameJob struct {
+	buttonNodes  map[string]dom.NodeID
 	linkNodes    map[string]dom.NodeID
 	measurements map[string]dom.NodeID
 	clientRects  map[dom.NodeID]image.Rectangle
@@ -1396,7 +1419,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 		}
 		f.page.firstFrame = false
 	}
-	l.send(FrameMsg{LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
+	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
 }
 
 // startSubresources opens the page's subresource session and arms the

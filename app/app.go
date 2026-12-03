@@ -120,20 +120,21 @@ type Model struct {
 	// not carried over. pressCell/pressed turn a press+release on the same
 	// cell into an element click (browser semantics, and the same rule nthtml
 	// uses before it emits LinkMsg).
-	resetView           bool
-	pressCell           image.Point
-	pressGen            uint64
-	pressNode           dom.NodeID
-	pressHref           string
-	pressNav            uint64
-	pressSequence       uint64
-	linkReleaseDeadline time.Time
-	linkNodes           map[string]dom.NodeID
-	pointerHint         time.Time
-	hoverCell           image.Point
-	hoverActive         bool
-	hoverRefresh        bool
-	pressed             bool
+	resetView              bool
+	pressCell              image.Point
+	pressGen               uint64
+	pressNode              dom.NodeID
+	pressHref              string
+	pressNav               uint64
+	pressSequence          uint64
+	pointerReleaseDeadline time.Time
+	linkNodes              map[string]dom.NodeID
+	buttonNodes            map[string]dom.NodeID
+	pointerHint            time.Time
+	hoverCell              image.Point
+	hoverActive            bool
+	hoverRefresh           bool
+	pressed                bool
 	// navSeq counts navigations started; a pageLoadedMsg carrying an older
 	// sequence is a slower, superseded load and is dropped. History is only
 	// touched when a load succeeds (decision 20).
@@ -407,7 +408,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	// The loop's paint viewport follows every message; a raster-budget change
 	// on the viewer's picture rides along with the message's own commands.
 	defer func() {
-		m.finishLinkRelease()
+		m.finishPointerRelease()
 		if m.hoverRefresh && m.hoverActive && !m.overlay() && m.frameInputReady() {
 			m.hoverRefresh = false
 			cmd = tea.Batch(cmd, m.viewer.Update(tea.MouseMotionMsg{X: m.hoverCell.X, Y: m.hoverCell.Y, Button: tea.MouseNone}))
@@ -418,7 +419,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg, tea.WindowSizeMsg:
-		m.linkReleaseDeadline = time.Time{}
+		m.pointerReleaseDeadline = time.Time{}
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseWheelMsg, tea.MouseClickMsg, tea.WindowSizeMsg:
@@ -571,8 +572,10 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			if m.viewer.InputReady() {
 				if link, ok := m.viewer.LinkAtCell(m.pressCell); ok {
 					m.pressNode, m.pressHref = m.linkNodes[link.Anchor], link.Href
-					m.pressed = m.pressed || m.pressNode != 0
+				} else {
+					m.pressNode, _ = m.buttonAtCell(m.pressCell)
 				}
+				m.pressed = m.pressed || m.pressNode != 0
 			}
 		}
 	case tea.MouseReleaseMsg:
@@ -727,7 +730,7 @@ func (m *Model) onFrame(v loop.FrameMsg) tea.Cmd {
 	}
 	if v.Err == nil {
 		m.frameRegions = v.FrameRegions
-		m.linkNodes = v.LinkNodes
+		m.linkNodes, m.buttonNodes = v.LinkNodes, v.ButtonNodes
 	}
 	oldChunk := m.chunk
 	m.chunk, m.chunkFailed = v.Chunk, v.Err != nil && v.Chunk.Count > 0
@@ -806,12 +809,12 @@ func (m *Model) onMouseRelease(v tea.MouseReleaseMsg) (cmd tea.Cmd, handled bool
 	}
 	p := image.Pt(v.X, v.Y)
 	click := m.pressed && p == m.pressCell && (v.Button == tea.MouseLeft || v.Button == tea.MouseNone)
-	// Presentation may be in flight at release. Give the same visible link
+	// Presentation may be in flight at release. Give the same visible target
 	// one short opportunity to settle and revalidate on the current raster.
 	if click && m.cssPainted && m.pressNode != 0 {
 		m.pressed = false
-		m.linkReleaseDeadline = time.Now().Add(350 * time.Millisecond)
-		m.finishLinkRelease()
+		m.pointerReleaseDeadline = time.Now().Add(350 * time.Millisecond)
+		m.finishPointerRelease()
 		v.Button = tea.MouseRight
 		return m.viewer.Update(v), true
 	}
@@ -838,22 +841,42 @@ func (m *Model) onMouseRelease(v tea.MouseReleaseMsg) (cmd tea.Cmd, handled bool
 	return nil, false
 }
 
-func (m *Model) finishLinkRelease() {
-	if m.linkReleaseDeadline.IsZero() {
+func (m *Model) buttonAtCell(cell image.Point) (dom.NodeID, image.Rectangle) {
+	area, ok := m.viewer.CellToDocument(cell)
+	if !ok || len(m.buttonNodes) == 0 {
+		return 0, area
+	}
+	for _, region := range m.frameRegions {
+		if area.Overlaps(region) {
+			return 0, area
+		}
+	}
+	source, _ := m.viewer.Result().SourceAt(area.Min.Add(area.Size().Div(2)))
+	return m.buttonNodes[source], area
+}
+
+func (m *Model) finishPointerRelease() {
+	if m.pointerReleaseDeadline.IsZero() {
 		return
 	}
-	if time.Now().After(m.linkReleaseDeadline) || m.closing || m.overlay() || m.resetView ||
+	if time.Now().After(m.pointerReleaseDeadline) || m.closing || m.overlay() || m.resetView ||
 		m.documentNav != m.pressNav || m.navSeq != m.pressSequence || m.navSeq != m.documentSeq {
-		m.linkReleaseDeadline = time.Time{}
+		m.pointerReleaseDeadline = time.Time{}
 		return
 	}
 	if !m.frameInputReady() {
 		return
 	}
-	m.linkReleaseDeadline = time.Time{}
+	m.pointerReleaseDeadline = time.Time{}
 	link, ok := m.viewer.LinkAtCell(m.pressCell)
-	if ok && m.linkNodes[link.Anchor] == m.pressNode && link.Href == m.pressHref {
-		m.loop.LinkActivatedAt(m.gen, link)
+	if ok {
+		if m.linkNodes[link.Anchor] == m.pressNode && link.Href == m.pressHref {
+			m.loop.LinkActivatedAt(m.gen, link)
+		}
+		return
+	}
+	if button, area := m.buttonAtCell(m.pressCell); button == m.pressNode && m.pressHref == "" {
+		m.loop.ClickButtonAtFrame(m.gen, area, button)
 	}
 }
 
