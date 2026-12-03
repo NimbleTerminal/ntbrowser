@@ -42,7 +42,7 @@ func (s *Sandbox) installScripts() {
 	s.scripts = map[dom.NodeID]*scriptState{}
 	p := s.vm.NewObject()
 	s.scriptProto = p
-	_ = p.SetPrototype(s.elemProto)
+	_ = p.SetPrototype(s.htmlProto)
 	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
@@ -143,6 +143,7 @@ func (s *Sandbox) prepareScript(n *dom.Node) {
 		}
 	}
 	st.started = true
+	n.MarkScriptStarted()
 	s.scriptCount++
 	if !external {
 		if !s.cfg.AllowDynamicCode {

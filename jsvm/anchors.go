@@ -65,7 +65,7 @@ func anchorOrigin(u *weburl.Url) string {
 func (s *Sandbox) installAnchors() {
 	p := s.vm.NewObject()
 	s.anchorProto = p
-	_ = p.SetPrototype(s.elemProto)
+	_ = p.SetPrototype(s.htmlProto)
 	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)

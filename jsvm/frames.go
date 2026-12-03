@@ -54,7 +54,7 @@ func (s *Sandbox) installFrames() {
 	s.frameWindows = map[uint64]*goja.Object{}
 	p := s.vm.NewObject()
 	s.iframeProto = p
-	_ = p.SetPrototype(s.elemProto)
+	_ = p.SetPrototype(s.htmlProto)
 	for _, key := range []string{"src", "srcdoc", "name", "width", "height", "allow", "referrerPolicy", "loading"} {
 		attr := key
 		if key == "referrerPolicy" {

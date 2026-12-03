@@ -131,10 +131,17 @@ func (t *Tree) PopoverPeers(n *Node) []*Node {
 // normalizeInsertedDetails gives existing open members priority over a newly
 // inserted subtree, even when that subtree was inserted earlier in tree order.
 func (t *Tree) normalizeInsertedDetails(inserted *Node) {
+	t.normalizeInsertedGroup(inserted, []*Node{inserted})
+}
+func (t *Tree) normalizeInsertedGroup(parent *Node, added []*Node) {
+	skipped := make(map[*Node]bool, len(added))
+	for _, n := range added {
+		skipped[n] = true
+	}
 	seen := map[string]bool{}
 	var visit func(*Node)
 	visit = func(n *Node) {
-		if n == inserted {
+		if skipped[n] {
 			return
 		}
 		if n.tag == "details" {
@@ -148,20 +155,22 @@ func (t *Tree) normalizeInsertedDetails(inserted *Node) {
 			visit(c)
 		}
 	}
-	visit(t.RootOf(inserted))
-	Walk(inserted, func(n *Node) {
-		if n.tag != "details" {
-			return
-		}
-		name, _ := n.Attr("name")
-		_, open := n.Attr("open")
-		if name == "" || !open {
-			return
-		}
-		if seen[name] {
-			t.RemoveAttr(n, "open")
-		} else {
-			seen[name] = true
-		}
-	})
+	visit(t.RootOf(parent))
+	for _, inserted := range added {
+		Walk(inserted, func(n *Node) {
+			if n.tag != "details" {
+				return
+			}
+			name, _ := n.Attr("name")
+			_, open := n.Attr("open")
+			if name == "" || !open {
+				return
+			}
+			if seen[name] {
+				t.RemoveAttr(n, "open")
+			} else {
+				seen[name] = true
+			}
+		})
+	}
 }

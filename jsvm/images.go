@@ -109,7 +109,7 @@ func (s *Sandbox) installImages() {
 	s.images = map[dom.NodeID]*imageState{}
 	p := s.vm.NewObject()
 	s.imageProto = p
-	_ = p.SetPrototype(s.elemProto)
+	_ = p.SetPrototype(s.htmlProto)
 	illegal := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
 	_ = illegal.Set("prototype", p)
 	defineFrozen(p, "constructor", illegal)

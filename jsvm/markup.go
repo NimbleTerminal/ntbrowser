@@ -19,7 +19,11 @@ func (s *Sandbox) setInnerHTML(target, value goja.Value) {
 		}
 		source = str.String()
 	}
-	previous := n.Children()
+	targetNode := n
+	if n.TemplateContent() != nil {
+		targetNode = n.TemplateContent()
+	}
+	previous := targetNode.Children()
 	s.underPressure(func() error { return s.tree.SetInnerHTML(n, source) })
 	for _, old := range previous {
 		s.onDetach(old)

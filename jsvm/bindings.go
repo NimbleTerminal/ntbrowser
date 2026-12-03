@@ -50,6 +50,18 @@ func (s *Sandbox) wrap(n *dom.Node) goja.Value {
 	}
 	w := s.vm.NewObject()
 	_ = w.SetPrototype(s.elemProto)
+	switch {
+	case n.Kind() == dom.Comment || n.Kind() == dom.Text:
+		_ = w.SetPrototype(s.characterProto)
+	case n.Kind() == dom.Fragment:
+		_ = w.SetPrototype(s.fragmentProto)
+	case n.Kind() == dom.ShadowRoot:
+		_ = w.SetPrototype(s.shadowProto)
+	case n.TemplateContent() != nil:
+		_ = w.SetPrototype(s.templateProto)
+	case n.NamespaceURI() == dom.HTMLNamespace:
+		_ = w.SetPrototype(s.htmlProto)
+	}
 	if n.Tag() == "a" {
 		_ = w.SetPrototype(s.anchorProto)
 	}
@@ -155,7 +167,7 @@ func (s *Sandbox) onDetach(root *dom.Node) {
 
 func (s *Sandbox) onAttach(root *dom.Node) {
 	dom.WalkOwned(root, func(n *dom.Node) {
-		if len(s.listenCount[n.ID()]) > 0 {
+		if len(s.listenCount[n.ID()]) > 0 && s.tree.ComposedRoot(n) == s.tree.Root() {
 			if w := s.liveWrapper(n.ID()); w != nil {
 				s.strong[n.ID()] = w
 			}
@@ -254,6 +266,10 @@ func (s *Sandbox) accessorWith(obj *goja.Object, name string, get func(goja.Valu
 func (s *Sandbox) buildElementProto() *goja.Object {
 	vm := s.vm
 	p := vm.NewObject()
+	s.nodeProto = vm.NewObject()
+	_ = s.nodeProto.SetPrototype(s.eventTargetProto)
+	s.fragmentProto = vm.NewObject()
+	_ = s.fragmentProto.SetPrototype(s.nodeProto)
 	s.accessor(p, "tagName", func(t goja.Value) goja.Value {
 		n := s.node(t)
 		if n.Kind() != dom.Element {
@@ -290,14 +306,14 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 		}
 		return o
 	})
-	s.accessor(p, "nodeName", func(t goja.Value) goja.Value {
+	s.accessor(s.nodeProto, "nodeName", func(t goja.Value) goja.Value {
 		return vm.ToValue(s.node(t).NodeName())
 	}, nil)
-	s.accessor(p, "nextSibling", func(t goja.Value) goja.Value {
+	s.accessor(s.nodeProto, "nextSibling", func(t goja.Value) goja.Value {
 		_, next := s.node(t).Siblings()
 		return s.wrap(next)
 	}, nil)
-	s.accessor(p, "previousSibling", func(t goja.Value) goja.Value {
+	s.accessor(s.nodeProto, "previousSibling", func(t goja.Value) goja.Value {
 		prev, _ := s.node(t).Siblings()
 		return s.wrap(prev)
 	}, nil)
@@ -315,20 +331,20 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 		s.underPressure(func() (err error) { root, err = s.tree.AttachOpenShadow(n); return err })
 		return s.wrap(root)
 	})
-	s.method(p, "getRootNode", func(c goja.FunctionCall) goja.Value {
+	s.method(s.nodeProto, "getRootNode", func(c goja.FunctionCall) goja.Value {
 		n := s.node(c.This)
 		if opts, ok := c.Argument(0).(*goja.Object); ok && flag(opts, "composed") {
 			return s.wrap(s.tree.ComposedRoot(n))
 		}
 		return s.wrap(s.tree.RootOf(n))
 	})
-	s.accessor(p, "nodeType", func(t goja.Value) goja.Value {
+	s.accessor(s.nodeProto, "nodeType", func(t goja.Value) goja.Value {
 		return vm.ToValue(s.node(t).NodeType())
 	}, nil)
 	for _, key := range []string{"data", "nodeValue"} {
-		s.accessor(p, key, func(t goja.Value) goja.Value {
+		s.accessor(s.nodeProto, key, func(t goja.Value) goja.Value {
 			n := s.node(t)
-			if n.Kind() == dom.Element {
+			if n.Kind() != dom.Text && n.Kind() != dom.Comment {
 				if key == "nodeValue" {
 					return goja.Null()
 				}
@@ -336,7 +352,7 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 			}
 			return vm.ToValue(n.Text())
 		}, func(t, v goja.Value) {
-			if s.node(t).Kind() != dom.Element {
+			if n := s.node(t); n.Kind() == dom.Text || n.Kind() == dom.Comment {
 				if key == "nodeValue" && goja.IsNull(v) {
 					v = vm.ToValue("")
 				}
@@ -344,32 +360,46 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 			}
 		})
 	}
-	s.accessor(p, "ownerDocument", func(t goja.Value) goja.Value { s.node(t); return s.docObj }, nil)
-	s.accessor(p, "isConnected", func(t goja.Value) goja.Value { return vm.ToValue(s.tree.ComposedRoot(s.node(t)) == s.tree.Root()) }, nil)
+	s.accessor(s.nodeProto, "ownerDocument", func(t goja.Value) goja.Value {
+		if s.node(t).InertDocument() {
+			return s.templateDocument()
+		}
+		return s.docObj
+	}, nil)
+	s.accessor(s.nodeProto, "isConnected", func(t goja.Value) goja.Value { return vm.ToValue(s.tree.ComposedRoot(s.node(t)).NodeType() == 9) }, nil)
 	s.accessor(p, "id", func(t goja.Value) goja.Value { v, _ := s.node(t).Attr("id"); return vm.ToValue(v) },
 		func(t, v goja.Value) { s.must(s.tree.SetAttr(s.node(t), "id", v.String())) })
 	s.accessor(p, "className", func(t goja.Value) goja.Value { v, _ := s.node(t).Attr("class"); return vm.ToValue(v) },
 		func(t, v goja.Value) { s.must(s.tree.SetAttr(s.node(t), "class", v.String())) })
-	s.accessor(p, "textContent", func(t goja.Value) goja.Value { return vm.ToValue(dom.TextContent(s.node(t))) }, s.setText)
+	s.accessor(s.nodeProto, "textContent", func(t goja.Value) goja.Value {
+		if s.node(t).NodeType() == 9 {
+			return goja.Null()
+		}
+		return vm.ToValue(dom.TextContent(s.node(t)))
+	}, func(t, v goja.Value) {
+		if s.node(t).NodeType() != 9 {
+			s.setText(t, v)
+		}
+	})
 	s.accessor(p, "innerText", func(t goja.Value) goja.Value { return vm.ToValue(dom.TextContent(s.node(t))) }, s.setText)
 	s.accessor(p, "innerHTML", func(v goja.Value) goja.Value { return vm.ToValue(s.tree.InnerHTML(s.node(v))) }, s.setInnerHTML)
-	s.accessor(p, "parentElement", func(t goja.Value) goja.Value {
+	s.accessor(s.nodeProto, "parentElement", func(t goja.Value) goja.Value {
 		p := s.node(t).Parent()
-		if p == nil || p == s.tree.Root() {
+		if p == nil || p.NodeType() != 1 {
 			return goja.Null()
 		}
 		return s.wrap(p)
 	}, nil)
-	s.accessor(p, "parentNode", func(t goja.Value) goja.Value { return s.wrap(s.node(t).Parent()) }, nil)
-	s.accessor(p, "firstChild", func(t goja.Value) goja.Value {
+	s.accessor(s.nodeProto, "parentNode", func(t goja.Value) goja.Value { return s.wrap(s.node(t).Parent()) }, nil)
+	s.accessor(s.nodeProto, "firstChild", func(t goja.Value) goja.Value {
 		kids := s.node(t).Children()
 		if len(kids) == 0 {
 			return goja.Null()
 		}
 		return s.wrap(kids[0])
 	}, nil)
-	s.accessor(p, "childNodes", func(t goja.Value) goja.Value { return s.wrapAll(s.node(t).Children(), false) }, nil)
-	s.accessor(p, "children", func(t goja.Value) goja.Value { return s.wrapAll(s.node(t).Children(), true) }, nil)
+	s.accessor(s.nodeProto, "childNodes", func(t goja.Value) goja.Value { return s.childCollection(t, false) }, nil)
+
 	s.accessor(p, "classList", func(t goja.Value) goja.Value { return s.classList(s.node(t)) }, nil)
 
 	s.accessor(p, "dataset", s.dataset, nil)
@@ -427,12 +457,12 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 		s.imageAttributeChanged(n, name)
 		return goja.Undefined()
 	})
-	s.method(p, "appendChild", func(c goja.FunctionCall) goja.Value {
+	s.method(s.nodeProto, "appendChild", func(c goja.FunctionCall) goja.Value {
 		child := s.nodeArg(c.Argument(0))
 		s.insert(s.node(c.This), child, nil)
 		return s.wrap(child)
 	})
-	s.method(p, "insertBefore", func(c goja.FunctionCall) goja.Value {
+	s.method(s.nodeProto, "insertBefore", func(c goja.FunctionCall) goja.Value {
 		child := s.nodeArg(c.Argument(0))
 		var ref *dom.Node
 		if r := c.Argument(1); !goja.IsNull(r) && !goja.IsUndefined(r) {
@@ -441,7 +471,7 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 		s.insert(s.node(c.This), child, ref)
 		return s.wrap(child)
 	})
-	s.method(p, "removeChild", func(c goja.FunctionCall) goja.Value {
+	s.method(s.nodeProto, "removeChild", func(c goja.FunctionCall) goja.Value {
 		child := s.nodeArg(c.Argument(0))
 		if child.Parent() != s.node(c.This) {
 			panic(vm.NewTypeError("node is not a child of this element"))
@@ -482,13 +512,17 @@ func (s *Sandbox) buildElementProto() *goja.Object {
 	})
 	s.installFormBindings(p)
 	s.installDisclosureBindings(p)
-	_ = p.SetPrototype(s.eventTargetProto)
+	_ = p.SetPrototype(s.nodeProto)
 	s.bindEventHandlers(p)
 	return p
 }
 
 // insert/detach wrap Tree mutations with the wrapper bookkeeping.
 func (s *Sandbox) insert(parent, child, ref *dom.Node) {
+	if child.Kind() == dom.Fragment {
+		s.changeChildren(parent, []*dom.Node{child}, ref, nil, false)
+		return
+	}
 	wasAttached := s.tree.ComposedRoot(child) == s.tree.Root()
 	s.must(s.tree.InsertBefore(parent, child, ref))
 	if !wasAttached && s.tree.ComposedRoot(child) == s.tree.Root() {
@@ -548,7 +582,10 @@ func (s *Sandbox) wrapAll(nodes []*dom.Node, elementsOnly bool) goja.Value {
 func (s *Sandbox) query(from *dom.Node, sel string, all bool) goja.Value {
 	nodes, err := s.tree.Query(from, sel, all)
 	if err != nil {
-		panic(jsError(s.vm, err)) // SyntaxError in browsers; TypeError here
+		if errors.Is(err, dom.ErrLimit) {
+			s.throw(err)
+		}
+		panic(s.eventException("SyntaxError", err.Error()))
 	}
 	if !all {
 		if len(nodes) == 0 {
@@ -556,7 +593,12 @@ func (s *Sandbox) query(from *dom.Node, sel string, all bool) goja.Value {
 		}
 		return s.wrap(nodes[0])
 	}
-	return s.wrapAll(nodes, false)
+	var pins []goja.Value
+	for _, n := range nodes {
+		pins = append(pins, s.wrap(n))
+	}
+	c := &tagCollection{sandbox: s, snapshot: nodes, pins: pins}
+	return s.collectionObject(c, s.nodeListProto, false)
 }
 
 func (s *Sandbox) classList(n *dom.Node) goja.Value {
@@ -633,7 +675,7 @@ func (s *Sandbox) documentObject() *goja.Object {
 	defineFrozen(d, "ownerDocument", goja.Null())
 	s.documentReady = "loading"
 	s.accessor(d, "readyState", func(goja.Value) goja.Value { return vm.ToValue(s.documentReady) }, nil)
-	_ = d.SetPrototype(s.eventTargetProto)
+	_ = d.SetPrototype(s.documentProto)
 	s.method(d, "createEvent", func(c goja.FunctionCall) goja.Value {
 		if len(c.Arguments) == 0 {
 			panic(vm.NewTypeError("missing event interface"))
@@ -670,37 +712,6 @@ func (s *Sandbox) documentObject() *goja.Object {
 	s.method(d, "getElementById", func(c goja.FunctionCall) goja.Value { return s.wrap(s.tree.ByID(c.Argument(0).String())) })
 	s.method(d, "querySelector", func(c goja.FunctionCall) goja.Value { return s.query(s.tree.Root(), c.Argument(0).String(), false) })
 	s.method(d, "querySelectorAll", func(c goja.FunctionCall) goja.Value { return s.query(s.tree.Root(), c.Argument(0).String(), true) })
-	s.method(d, "createElement", func(c goja.FunctionCall) goja.Value {
-		var n *dom.Node
-		s.underPressure(func() (err error) { n, err = s.tree.NewElement(c.Argument(0).String()); return err })
-		return s.wrap(n)
-	})
-	s.method(d, "createElementNS", func(c goja.FunctionCall) goja.Value {
-		if len(c.Arguments) < 2 {
-			panic(vm.NewTypeError("createElementNS requires a namespace and name"))
-		}
-		ns, name := c.Argument(0).String(), c.Argument(1).String()
-		var n *dom.Node
-		switch ns {
-		case dom.HTMLNamespace:
-			s.underPressure(func() (err error) { n, err = s.tree.NewElement(name); return err })
-		case dom.SVGNamespace:
-			s.underPressure(func() (err error) { n, err = s.tree.NewSVGElement(name); return err })
-		default:
-			panic(s.eventException("NotSupportedError", "unsupported element namespace"))
-		}
-		return s.wrap(n)
-	})
-	s.method(d, "createTextNode", func(c goja.FunctionCall) goja.Value {
-		var n *dom.Node
-		s.underPressure(func() (err error) { n, err = s.tree.NewText(c.Argument(0).String()); return err })
-		return s.wrap(n)
-	})
-	s.method(d, "createComment", func(c goja.FunctionCall) goja.Value {
-		var n *dom.Node
-		s.underPressure(func() (err error) { n, err = s.tree.NewComment(c.Argument(0).String()); return err })
-		return s.wrap(n)
-	})
 	s.registerEventTarget(d, s.tree.Root().ID())
 	s.bindEventTarget(d)
 	s.bindEventHandlers(d)

@@ -11,6 +11,9 @@ import (
 func (n *Node) ShadowRoot() *Node { return n.shadowRoot }
 func (n *Node) ShadowHost() *Node { return n.shadowHost }
 func (n *Node) ownerParent() *Node {
+	if n.templateHost != nil {
+		return n.templateHost
+	}
 	if n.shadowHost != nil {
 		return n.shadowHost
 	}
@@ -20,7 +23,7 @@ func (n *Node) ownerParent() *Node {
 // ComposedRoot follows shadow hosts. Ordinary queries, mutations, script
 // discovery and serialization continue to walk only the node's own tree.
 func (t *Tree) ComposedRoot(n *Node) *Node {
-	for n.ownerParent() != nil {
+	for n.templateHost == nil && n.ownerParent() != nil {
 		n = n.ownerParent()
 	}
 	return n
@@ -29,6 +32,9 @@ func (t *Tree) ComposedRoot(n *Node) *Node {
 // WalkOwned includes shadow trees for memory and wrapper lifetime bookkeeping.
 func WalkOwned(n *Node, fn func(*Node)) {
 	fn(n)
+	if n.templateContent != nil {
+		WalkOwned(n.templateContent, fn)
+	}
 	if n.shadowRoot != nil {
 		WalkOwned(n.shadowRoot, fn)
 	}
@@ -58,6 +64,7 @@ func (t *Tree) AttachOpenShadow(host *Node) (*Node, error) {
 	}
 	t.live++
 	root := t.newNode(ShadowRoot, "#shadow-root")
+	root.inertDocument = host.inertDocument
 	root.shadowHost, host.shadowRoot = host, root
 	delete(t.detached, root.id)
 	return root, nil

@@ -1143,12 +1143,26 @@ timers and fetch requests do not delay completion. Each transition dispatches
 check readiness instead of waiting for an event that has already happened.
 This follows ntbrowser's existing serial script scheduling, not full browser
 parser/async/defer scheduling. Script-disabled profiles dispatch no lifecycle
-callbacks. Node `ownerDocument` points to the current document, whose
-`defaultView` points to the single window; document itself has no owner.
+callbacks. The page document's `defaultView` points to the window.
+Template contents share an inert owner document whose `defaultView` is null.
 
-These lifecycle bindings do not implement HTML template parsing via
-`innerHTML`, iframe browsing contexts, or POST form submission. Loading
-reCAPTCHA's scripts successfully therefore does not imply a usable challenge.
+### Templates, fragments and cloning
+
+A parsed or script-created HTML template has a stable `content` fragment.
+Reading or assigning `template.innerHTML` operates on that fragment, including
+nested templates. A page can build a separate fragment with
+`document.createDocumentFragment()` or `new DocumentFragment()`. Inserting a
+fragment transfers its children in order and empties it. Its `children` and
+`childNodes` collections reflect subsequent mutations.
+
+`cloneNode(true)` copies descendants, attributes, template contents and form
+state. Registered event listeners stay with their original nodes.
+`document.importNode(node, true)` copies into the receiving document, and
+`adoptNode(node)` transfers the original node within this realm. Copies and
+retained detached trees share the page's node, depth and byte limits.
+The template shadow-root attributes reflect their values. Declarative shadow
+tree construction, custom element registries, and copying whole documents or
+foreign frame handles are outside this implementation.
 
 ### Bounded HTML fragments
 

@@ -13,15 +13,34 @@ import (
 // The root wrapper keeps a detached subtree alive while its collection exists.
 // No matches or wrappers are cached: each lookup sees the current bounded DOM.
 type tagCollection struct {
-	sandbox         *Sandbox
-	root            *dom.Node
-	rootPin         goja.Value
-	match           func(*dom.Node) bool
-	namedProperties bool
-	item, namedItem goja.Value
+	snapshot             []*dom.Node
+	pins                 []goja.Value // Snapshot members stay reachable after removal from the DOM.
+	sandbox              *Sandbox
+	root                 *dom.Node
+	rootPin              goja.Value
+	match                func(*dom.Node) bool
+	direct, elementsOnly bool
+	namedProperties      bool
+	item, namedItem      goja.Value
 }
 
 func (c *tagCollection) nodes() []*dom.Node {
+	if c.root == nil {
+		return c.snapshot
+	}
+	if c.direct {
+		children := c.root.Children()
+		if !c.elementsOnly {
+			return children
+		}
+		out := children[:0]
+		for _, n := range children {
+			if n.Kind() == dom.Element {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
 	var nodes []*dom.Node
 	dom.Walk(c.root, func(n *dom.Node) {
 		if n != c.root && n.Kind() == dom.Element && c.match(n) {
@@ -104,6 +123,10 @@ func (s *Sandbox) installCollections() {
 	defineFrozen(s.vm.GlobalObject(), "NodeList", listCtor)
 	_ = s.nodeListProto.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue("NodeList"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
 	_ = s.nodeListProto.DefineDataPropertySymbol(goja.SymIterator, iterator, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	arrayProto := s.vm.Get("Array").ToObject(s.vm).Get("prototype").ToObject(s.vm)
+	for _, name := range []string{"forEach", "entries", "keys", "values"} {
+		defineFrozen(s.nodeListProto, name, arrayProto.Get(name))
+	}
 
 }
 func (s *Sandbox) tagCollection(pin goja.Value, root *dom.Node, tag string) goja.Value {
@@ -114,6 +137,9 @@ func (s *Sandbox) tagCollection(pin goja.Value, root *dom.Node, tag string) goja
 }
 func (s *Sandbox) liveCollection(pin goja.Value, root *dom.Node, proto *goja.Object, named bool, match func(*dom.Node) bool) goja.Value {
 	c := &tagCollection{sandbox: s, root: root, rootPin: pin, match: match, namedProperties: named}
+	return s.collectionObject(c, proto, named)
+}
+func (s *Sandbox) collectionObject(c *tagCollection, proto *goja.Object, named bool) *goja.Object {
 	object := s.vm.NewDynamicObject(c)
 	_ = object.SetPrototype(proto)
 	check := func(call goja.FunctionCall) {

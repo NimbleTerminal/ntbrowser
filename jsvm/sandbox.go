@@ -194,16 +194,20 @@ type bindingFields struct {
 	subtle       *subtleBinding
 	bufferSource func(goja.Value, bool) []byte
 
-	styleProto        *goja.Object
-	styleSym          *goja.Symbol
-	nodeListProto     *goja.Object
-	collectionProto   *goja.Object
-	mediaLists        []*mediaList
-	urlSym, paramsSym *goja.Symbol
-	anchorProto       *goja.Object
-	relListSym        *goja.Symbol
-	elemProto         *goja.Object
-	nodeSym           *goja.Symbol // wrapper -> NodeID
+	styleProto                                      *goja.Object
+	styleSym                                        *goja.Symbol
+	nodeListProto                                   *goja.Object
+	collectionProto                                 *goja.Object
+	mediaLists                                      []*mediaList
+	urlSym, paramsSym                               *goja.Symbol
+	anchorProto                                     *goja.Object
+	relListSym                                      *goja.Symbol
+	nodeProto, fragmentProto, templateProto         *goja.Object
+	htmlProto, shadowProto, inertDoc, documentProto *goja.Object
+	characterProto                                  *goja.Object
+	childrenSym, childNodesSym                      *goja.Symbol
+	elemProto                                       *goja.Object
+	nodeSym                                         *goja.Symbol // wrapper -> NodeID
 	// weakW holds every wrapper weakly; strong pins listener-bearing wrappers
 	// of attached nodes. See bindings.go for the lifetime rules.
 	weakW  map[dom.NodeID]weak.Pointer[goja.Object]
@@ -358,6 +362,7 @@ func New(cfg Config, tree *dom.Tree, host Host) *Sandbox {
 	s.nodeSym = goja.NewSymbol("ntbrowser.node")
 	s.installEventCore()
 	s.elemProto = s.buildElementProto()
+	s.installFragmentTypes()
 	s.installStyle()
 	s.installAnchors()
 	s.installImages()

@@ -77,6 +77,7 @@ func (t *Tree) SetInnerHTML(n *Node, source string) error {
 	if t.live+staged.live > t.limits.Nodes || t.contentBytes()+staged.bytes > t.limits.TotalBytes {
 		return fmt.Errorf("%w: fragment exceeds live DOM budget", ErrLimit)
 	}
+	n = n.markupTarget()
 	for _, c := range staged.root.children {
 		if depthOf(n)+height(c) > t.limits.Depth {
 			return fmt.Errorf("%w: fragment depth", ErrLimit)
@@ -96,7 +97,8 @@ func (t *Tree) SetInnerHTML(n *Node, source string) error {
 	n.children = staged.root.children
 	for _, c := range n.children {
 		c.parent = n
-		Walk(c, func(v *Node) { t.nextID++; v.id = t.nextID; t.nodes[v.id] = v })
+		c.setOwner(n.inertDocument)
+		WalkOwned(c, func(v *Node) { t.nextID++; v.id = t.nextID; t.nodes[v.id] = v })
 	}
 	t.live += staged.live
 	t.bytes += staged.bytes
@@ -125,7 +127,7 @@ func (t *Tree) InnerHTML(n *Node) string {
 		for _, a := range v.attrs {
 			h.Attr = append(h.Attr, html.Attribute{Key: svgName(svgAttrNames, a.Name, v.svg), Val: a.Value})
 		}
-		for _, c := range v.children {
+		for _, c := range v.markupTarget().children {
 			h.AppendChild(convert(c))
 		}
 		return h

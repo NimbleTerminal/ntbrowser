@@ -87,14 +87,18 @@ const (
 	Text
 	Comment
 	ShadowRoot
+	Fragment
 )
 
 type Node struct {
-	shadowRoot, shadowHost *Node
-	popoverOpen            bool
-	parserScript           bool
-	svg                    bool
-	mathML                 bool // parsed in the MathML namespace, including detached fragment nodes
+	templateContent, templateHost *Node
+	inertDocument                 bool
+	shadowRoot, shadowHost        *Node
+	popoverOpen                   bool
+	parserScript                  bool
+	scriptStarted                 bool
+	svg                           bool
+	mathML                        bool // parsed in the MathML namespace, including detached fragment nodes
 
 	id       NodeID
 	kind     Kind
@@ -113,6 +117,7 @@ type Node struct {
 
 type Attr struct{ Name, Value string }
 
+func (n *Node) MarkScriptStarted() { n.scriptStarted = true }
 func (n *Node) ParserScript() bool { return n.parserScript }
 
 func (n *Node) ID() NodeID    { return n.id }
@@ -126,7 +131,7 @@ func (n *Node) NodeType() int {
 		return 3
 	case n.kind == Comment:
 		return 8
-	case n.kind == ShadowRoot:
+	case n.kind == ShadowRoot || n.kind == Fragment:
 		return 11
 	case n.tag == "#document":
 		return 9
@@ -311,14 +316,14 @@ func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 		case html.ElementNode:
 			switch c.DataAtom {
 			case atom.Title:
-				if c.FirstChild != nil {
+				if !parent.inertDocument && c.FirstChild != nil {
 					t.title = c.FirstChild.Data
 				}
 			}
 			if depth+1 > t.limits.Depth {
 				return fmt.Errorf("%w: depth %d", ErrLimit, t.limits.Depth)
 			}
-			n, err := t.NewElement(c.Data)
+			n, err := t.newElement(c.Data, c.Namespace == "")
 			if err != nil {
 				if errors.Is(err, ErrLimit) {
 					return err
@@ -342,13 +347,13 @@ func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 				}
 			}
 			t.attach(parent, n)
-			if err := t.ingest(n, c, depth+1); err != nil {
+			if err := t.ingest(n.markupTarget(), c, depth+1); err != nil {
 				return err
 			}
 			if n.tag == "script" {
 				n.parserScript = true
 				typ, _ := n.Attr("type")
-				if !n.mathML && isJSType(typ) {
+				if !n.inertDocument && !n.mathML && isJSType(typ) {
 					src, _ := n.Attr("src")
 					integrity, _ := n.Attr("integrity")
 					cors, present := n.Attr("crossorigin")
@@ -406,7 +411,8 @@ func (t *Tree) Body() *Node {
 	return t.find(t.root, func(n *Node) bool { return n.tag == "body" })
 }
 
-func (t *Tree) NewElement(tag string) (*Node, error) {
+func (t *Tree) NewElement(tag string) (*Node, error) { return t.newElement(tag, true) }
+func (t *Tree) newElement(tag string, html bool) (*Node, error) {
 	tag = strings.ToLower(tag)
 	if tag == "" || tag == "#document" || !validName(tag) {
 		return nil, fmt.Errorf("ntbrowser/dom: invalid tag %q", tag)
@@ -418,7 +424,18 @@ func (t *Tree) NewElement(tag string) (*Node, error) {
 		return nil, err
 	}
 	t.live++
-	return t.newNode(Element, tag), nil
+	n := t.newNode(Element, tag)
+	if html && tag == "template" {
+		content, err := t.NewFragment()
+		if err != nil {
+			t.Release(n)
+			return nil, err
+		}
+		n.templateContent, content.templateHost = content, n
+		content.inertDocument = true
+		delete(t.detached, content.id)
+	}
+	return n, nil
 }
 
 // cleanText makes page text safe to carry: invalid UTF-8 becomes U+FFFD and
@@ -532,7 +549,7 @@ func (t *Tree) SetText(n *Node, s string) error {
 		m.OldValue = n.text
 		m.OldPresent = true
 		n.text = s
-	case Element, ShadowRoot: // textContent setter semantics: replace all children
+	case Element, ShadowRoot, Fragment: // textContent setter semantics: replace all children
 		// Allocate first so a failed write leaves the children in place
 		// (the bridge may retry after a GC). An empty string just clears, as
 		// in browsers, and costs no node.
@@ -591,7 +608,10 @@ func (t *Tree) Append(parent, child *Node) error {
 }
 
 func (t *Tree) InsertBefore(parent, child, ref *Node) error {
-	if (parent.kind != Element && parent.kind != ShadowRoot) || parent == child || child == t.root || child.kind == ShadowRoot {
+	if child.kind == Fragment || parent.NodeType() == 9 {
+		return t.ChangeChildren(parent, []*Node{child}, ref, nil, false)
+	}
+	if (parent.kind != Element && parent.kind != ShadowRoot && parent.kind != Fragment) || parent == child || child.NodeType() == 9 || child.kind == ShadowRoot {
 		return errors.New("ntbrowser/dom: invalid parent")
 	}
 	for a := parent; a != nil; a = a.ownerParent() {
@@ -622,6 +642,7 @@ func (t *Tree) InsertBefore(parent, child, ref *Node) error {
 	for i, c := range parent.children {
 		if c == ref {
 			parent.children = append(parent.children[:i], append([]*Node{child}, parent.children[i:]...)...)
+			child.setOwner(parent.inertDocument)
 			child.parent = parent
 			delete(t.detached, child.id)
 			t.dirty = true
@@ -707,7 +728,7 @@ func (t *Tree) RemoveListener(n *Node, typ string) { delete(n.listeners, typ) }
 // ByID resolves an id attribute (including synthetic ones from Serialize).
 func (t *Tree) ByID(id string) *Node {
 	if n, ok := parseSynthetic(id); ok {
-		if node := t.nodes[n]; node != nil && t.RootOf(node).kind != ShadowRoot {
+		if node := t.nodes[n]; node != nil && t.Attached(node) {
 			return node
 		}
 		return nil
@@ -1293,6 +1314,7 @@ func parseSynthetic(s string) (NodeID, bool) {
 // ---- internals ----
 
 func (t *Tree) attach(p, c *Node) {
+	c.setOwner(p.inertDocument)
 	c.parent = p
 	p.children = append(p.children, c)
 	delete(t.detached, c.id)
@@ -1310,6 +1332,9 @@ func (t *Tree) detach(c *Node) {
 }
 
 func (t *Tree) release(n *Node) {
+	if n.templateContent != nil {
+		t.release(n.templateContent)
+	}
 	delete(t.measurements, n.id)
 	delete(t.nodes, n.id)
 	delete(t.detached, n.id)
@@ -1348,8 +1373,11 @@ func depthOf(n *Node) int {
 
 func height(n *Node) int {
 	h := 0
+	if n.templateContent != nil {
+		h = height(n.templateContent)
+	}
 	if n.shadowRoot != nil {
-		h = height(n.shadowRoot)
+		h = max(h, height(n.shadowRoot))
 	}
 	for _, c := range n.children {
 		h = max(h, height(c))
