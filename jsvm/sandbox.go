@@ -16,6 +16,7 @@ package jsvm
 import (
 	"errors"
 	"fmt"
+	"image"
 	"runtime"
 	"runtime/metrics"
 	"strings"
@@ -32,6 +33,8 @@ import (
 
 // Config bounds one page's scripting. Zero fields use the defaults below.
 type Config struct {
+	ClientRect                       func(dom.NodeID) image.Rectangle
+	RootStyleProperty                func(tag, property string) string // last committed root/body renderer values
 	FrameDOM                         func(DOMRequest) (DOMReply, error)
 	CloseFrameDOM                    func()
 	ScrollPosition                   func() (float64, float64)
@@ -187,6 +190,7 @@ type resourceFields struct {
 type bindingFields struct {
 	styleProto        *goja.Object
 	styleSym          *goja.Symbol
+	nodeListProto     *goja.Object
 	collectionProto   *goja.Object
 	mediaLists        []*mediaList
 	urlSym, paramsSym *goja.Symbol
@@ -740,7 +744,7 @@ func (s *Sandbox) consoleObject() *goja.Object {
 // (spec §2 anti-goal; TestOnlyHardenedCompilePath forbids it statically,
 // TestErrorsNeverCarryGoValues checks what a page can see).
 func jsError(vm *goja.Runtime, err error) *goja.Object {
-	return vm.NewTypeError(safeString(vm.ToValue(err.Error())))
+	return vm.NewTypeError("%s", safeString(vm.ToValue(err.Error())))
 }
 
 func safeString(v goja.Value) string {

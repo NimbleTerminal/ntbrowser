@@ -198,7 +198,7 @@ func (s *Sandbox) addEventListener(w *goja.Object, typ string, callback, options
 	}
 	if n := s.tree.Node(id); n != nil {
 		s.tree.AddListener(n, typ)
-		if s.tree.Attached(n) {
+		if s.tree.ComposedRoot(n) == s.tree.Root() {
 			s.strong[id] = w
 		}
 	}

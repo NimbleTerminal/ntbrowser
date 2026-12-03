@@ -16,14 +16,15 @@ type tagCollection struct {
 	sandbox         *Sandbox
 	root            *dom.Node
 	rootPin         goja.Value
-	tag             string
+	match           func(*dom.Node) bool
+	namedProperties bool
 	item, namedItem goja.Value
 }
 
 func (c *tagCollection) nodes() []*dom.Node {
 	var nodes []*dom.Node
 	dom.Walk(c.root, func(n *dom.Node) {
-		if n != c.root && n.Kind() == dom.Element && (c.tag == "*" || n.Tag() == c.tag) {
+		if n != c.root && n.Kind() == dom.Element && c.match(n) {
 			nodes = append(nodes, n)
 		}
 	})
@@ -56,6 +57,9 @@ func (c *tagCollection) Get(key string) goja.Value {
 		if i < uint64(len(nodes)) {
 			return c.sandbox.wrap(nodes[i])
 		}
+		return nil
+	}
+	if !c.namedProperties {
 		return nil
 	}
 	// Prototype members take precedence over named properties.
@@ -93,14 +97,28 @@ func (s *Sandbox) installCollections() {
 	// Capture the pristine generic Array iterator before page code can replace it.
 	iterator := s.vm.Get("Array").ToObject(s.vm).Get("prototype").ToObject(s.vm).Get("values")
 	_ = p.DefineDataPropertySymbol(goja.SymIterator, iterator, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	s.nodeListProto = s.vm.NewObject()
+	listCtor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	_ = listCtor.Set("prototype", s.nodeListProto)
+	defineFrozen(s.nodeListProto, "constructor", listCtor)
+	defineFrozen(s.vm.GlobalObject(), "NodeList", listCtor)
+	_ = s.nodeListProto.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue("NodeList"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = s.nodeListProto.DefineDataPropertySymbol(goja.SymIterator, iterator, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+
 }
 func (s *Sandbox) tagCollection(pin goja.Value, root *dom.Node, tag string) goja.Value {
-	c := &tagCollection{sandbox: s, root: root, rootPin: pin, tag: strings.ToLower(tag)}
+	tag = strings.ToLower(tag)
+	return s.liveCollection(pin, root, s.collectionProto, true, func(n *dom.Node) bool {
+		return tag == "*" || n.Tag() == tag
+	})
+}
+func (s *Sandbox) liveCollection(pin goja.Value, root *dom.Node, proto *goja.Object, named bool, match func(*dom.Node) bool) goja.Value {
+	c := &tagCollection{sandbox: s, root: root, rootPin: pin, match: match, namedProperties: named}
 	object := s.vm.NewDynamicObject(c)
-	_ = object.SetPrototype(s.collectionProto)
+	_ = object.SetPrototype(proto)
 	check := func(call goja.FunctionCall) {
 		if call.This != object {
-			panic(s.vm.NewTypeError("not this HTMLCollection"))
+			panic(s.vm.NewTypeError("not this collection"))
 		}
 		if len(call.Arguments) == 0 {
 			panic(s.vm.NewTypeError("missing collection argument"))
@@ -115,6 +133,9 @@ func (s *Sandbox) tagCollection(pin goja.Value, root *dom.Node, tag string) goja
 		}
 		return s.wrap(nodes[i])
 	})
+	if !named {
+		return object
+	}
 	c.namedItem = s.vm.ToValue(func(call goja.FunctionCall) goja.Value {
 		check(call)
 		return s.wrap(c.named(call.Argument(0).String()))

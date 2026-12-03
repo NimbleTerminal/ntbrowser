@@ -154,6 +154,20 @@ A local trial combining the browser change and the nthtml selector and flex
 fixes restored the portrait, centered the hero copy and measured the hero at
 384px. The following section measured 400px in both engines. The header still
 differed and the terminal reported an unhandled `ReadableStream` reference.
+Next.js reads the inline React Server Component payload through a
+page-local ReadableStream. Following that path exposed missing hydration
+comment markers, attribute and layout reads, and the route announcer's open
+shadow root. The announcer can attach its hidden subtree and query its children.
+Shadow content painting, slots, and event retargeting are outside this implementation.
+
+With those browser changes and the local renderer, both the comparison and a
+15-second confined terminal capture showed the hero, portrait, navigation,
+Request Consultation, and Login. Under concurrent asset loading, scripts now
+wait for an existing slot within the request deadline. The comparison still
+logged React error 419, a Clerk cookie warning about crypto.subtle.digest, and
+two script time-slice strikes. Header layout and font wrapping still differ
+from Chrome. The captures verify the landing view only.
+
 The renderer fixes are local to nthtml. A standard build uses the version
 pinned in go.mod.
 

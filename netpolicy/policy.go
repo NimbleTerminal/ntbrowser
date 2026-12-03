@@ -288,10 +288,20 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 			return ""
 		}(), "method": r.Method, "kind": int(r.Kind), "resource": bodyResource(r.Kind), "status": status, "content_type": contentType, "final_url": finalURL, "error": e, "duration_ms": time.Since(started).Milliseconds()})
 	}()
-	select {
-	case f.sem <- struct{}{}:
-	default:
-		return nil, ErrBusy
+	if ctx.Value(scriptSlotKey{}) == true {
+		// Script preparation already bounds pending loads. A busy connection
+		// pool must not permanently fail a module required by the document.
+		select {
+		case f.sem <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	} else {
+		select {
+		case f.sem <- struct{}{}:
+		default:
+			return nil, ErrBusy
+		}
 	}
 	release := func() { <-f.sem }
 	u, err := f.Resolve(r.URL)

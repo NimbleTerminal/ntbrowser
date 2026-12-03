@@ -153,3 +153,32 @@ func TestDialTriesEveryVettedAddress(t *testing.T) {
 		t.Fatal("all addresses failed but no error")
 	}
 }
+
+func TestScriptWaitsForSharedSlot(t *testing.T) {
+	f, base := openFetcher(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		w.Write([]byte("loaded"))
+	}, Policy{MaxInFlight: 1})
+	held, err := f.Open(context.Background(), Request{URL: base, Kind: KindScript})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Body.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := f.Script(ctx, base, "", "none"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("script waiting on occupied slot: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		result, err := f.Script(context.Background(), base, "", "none")
+		if err == nil && result.Body != "loaded" {
+			err = errors.New("missing script body")
+		}
+		done <- err
+	}()
+	held.Body.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

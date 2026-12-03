@@ -475,6 +475,9 @@ func (t *Tree) Anchors() func(*Node) string {
 	})
 	return func(n *Node) string {
 		id, _ := n.Attr("id")
+		if _, measured := t.measurements[n.id]; measured && (id == "" || first[id] != n || strings.HasPrefix(id, syntheticPrefix)) {
+			return syntheticID(n.id)
+		}
 		if a := frameID(n, first[id] != nil && first[id] != n); a != "" {
 			return a
 		}

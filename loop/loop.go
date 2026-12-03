@@ -101,6 +101,7 @@ func (l *Loop) sched() *scheduled {
 }
 
 type Page struct {
+	clientRects map[dom.NodeID]image.Rectangle
 	scheduled
 	diagramsDisabled               bool
 	debugNavigation, debugRevision uint64
@@ -529,6 +530,32 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 		}
 		l.setupFrameRealm(page, &cfg)
 		l.installFrameScroll(page, &cfg)
+		cfg.ClientRect = func(id dom.NodeID) image.Rectangle {
+			n := tree.Node(id)
+			if n == nil || !tree.Attached(n) || l.cfg.Chunked {
+				return image.Rectangle{}
+			}
+			tree.MeasureElement(n)
+			if tree.Dirty() || l.renderInFlight {
+				return image.Rectangle{}
+			}
+			if rect, ok := page.clientRects[id]; ok {
+				origin := l.viewport().Origin
+				if l.cfg.FrameHeight > 0 {
+					origin = page.frameScroll
+				}
+				return rect.Sub(origin)
+			}
+			return image.Rectangle{}
+		}
+		cfg.RootStyleProperty = func(tag, property string) string {
+			if page.result != nil && !l.cfg.Chunked && !tree.Dirty() && !l.renderInFlight {
+				if snapshot, ok := any(page.result).(interface{ RootStyleProperty(string, string) string }); ok {
+					return snapshot.RootStyleProperty(tag, property)
+				}
+			}
+			return ""
+		}
 		cfg.Media = l.mediaState
 		page.Sandbox = jsvm.New(cfg, tree, (*host)(l))
 		page.Sandbox.SetFormHooks(l.formHooks(page))
@@ -1095,9 +1122,17 @@ func (l *Loop) startRender() {
 		viewport.Origin = image.Point{}
 		viewport.ZoomSteps = 0
 	}
-	f := &frameJob{page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
+	f := &frameJob{measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
 	l.renderJobs <- func(worker *paintWorker) {
 		l.renderFrame(f, worker)
+		if f.res != nil && len(f.measurements) > 0 {
+			f.clientRects = make(map[dom.NodeID]image.Rectangle)
+			for _, box := range f.res.Boxes {
+				if id, ok := f.measurements[box.Anchor]; ok && box.Tag != "anchor" {
+					f.clientRects[id] = f.clientRects[id].Union(box.Bounds)
+				}
+			}
+		}
 		l.post(func() { l.commitFrame(f) })
 	}
 }
@@ -1107,6 +1142,8 @@ func (l *Loop) startRender() {
 // render worker, and commitFrame applies the result back on the VM
 // goroutine. Between the first and the last step only the worker touches it.
 type frameJob struct {
+	measurements map[string]dom.NodeID
+	clientRects  map[dom.NodeID]image.Rectangle
 	// The snapshot: immutable copies of what the page looked like.
 	page            *Page
 	opts            document.Options
@@ -1280,6 +1317,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 	}
 	if f.res != nil && f.err == nil {
 		f.page.boxes, f.page.result = f.res.Boxes, f.res
+		f.page.clientRects = f.clientRects
 		f.page.displayedFrames = f.frameImages
 		if l.cfg.FrameHeight > 0 && f.page.frameScroll == f.requestedScroll {
 			if f.page.frameScroll != f.embeddedOrigin {

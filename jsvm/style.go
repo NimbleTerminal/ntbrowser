@@ -45,7 +45,48 @@ func (s *Sandbox) styleGet(v goja.Value, name string, priority bool) string {
 	}
 	return ""
 }
+
+// A computed declaration reads the last committed renderer snapshot lazily.
+// The renderer currently provides a small set of html/body properties.
+func (s *Sandbox) installComputedStyle() {
+	vm := s.vm
+	s.method(vm.GlobalObject(), "getComputedStyle", func(c goja.FunctionCall) goja.Value {
+		owner := c.Argument(0)
+		n := s.nodeArg(owner)
+		if n.Kind() != dom.Element || n == s.tree.Root() {
+			panic(vm.NewTypeError("expected an element"))
+		}
+		pseudo := c.Argument(1)
+		plain := goja.IsUndefined(pseudo) || goja.IsNull(pseudo) || pseudo.String() == ""
+		read := func(property string) string {
+			if !plain || s.cfg.RootStyleProperty == nil {
+				return ""
+			}
+			node := s.node(owner) // pin and recheck the element while the declaration lives
+			tag := node.Tag()
+			parent := node.Parent()
+			if tag == "html" && parent == s.tree.Root() || tag == "body" && parent != nil && parent.Tag() == "html" && parent.Parent() == s.tree.Root() {
+				return s.cfg.RootStyleProperty(tag, property)
+			}
+			return ""
+		}
+		obj := vm.NewObject()
+		s.method(obj, "getPropertyValue", func(call goja.FunctionCall) goja.Value {
+			return vm.ToValue(read(s.foreignText(call.Argument(0), 1024)))
+		})
+		for _, prop := range []string{"display", "direction", "font-size", "opacity"} {
+			key := prop
+			if prop == "font-size" {
+				key = "fontSize"
+			}
+			s.accessor(obj, key, func(goja.Value) goja.Value { return vm.ToValue(read(prop)) }, nil)
+		}
+		return obj
+	})
+}
+
 func (s *Sandbox) installStyle() {
+	s.installComputedStyle()
 	vm := s.vm
 	p := vm.NewObject()
 	s.styleProto = p

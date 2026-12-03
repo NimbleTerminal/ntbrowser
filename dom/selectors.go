@@ -100,12 +100,24 @@ func selectorParts(selector string) ([]string, error) {
 				return nil, errors.New("unmatched parenthesis")
 			}
 			paren--
+		case '>':
+			if !bracket && paren == 0 {
+				if start >= 0 {
+					parts = append(parts, selector[start:i])
+					start = -1
+				}
+				parts = append(parts, ">")
+				if len(parts) > 15 {
+					return nil, errors.New("too many selector parts")
+				}
+				continue
+			}
 		case ' ', '\t', '\r', '\n', '\f':
 			if !bracket && paren == 0 {
 				if start >= 0 {
 					parts = append(parts, selector[start:i])
 					start = -1
-					if len(parts) > 8 {
+					if len(parts) > 15 {
 						return nil, errors.New("too many selector parts")
 					}
 				}
@@ -133,7 +145,7 @@ func (t *Tree) Matches(n *Node, selector string) (bool, error) {
 		return false, err
 	}
 	q := &queryState{}
-	var chains [][]func(*Node) bool
+	var chains []selectorChain
 	for _, group := range groups {
 		chain, err := compoundChain(group, q, true)
 		if err != nil {
@@ -143,7 +155,7 @@ func (t *Tree) Matches(n *Node, selector string) (bool, error) {
 	}
 	matched := false
 	for _, chain := range chains {
-		if chain[len(chain)-1](n) && ancestorsMatch(n, chain[:len(chain)-1], nil) {
+		if chain.matches(n, nil, false) {
 			matched = true
 		}
 	}

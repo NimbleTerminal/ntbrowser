@@ -26,7 +26,7 @@ func (s *Sandbox) setInnerHTML(target, value goja.Value) {
 	}
 	for _, root := range s.tree.DetachedRoots() {
 		if !s.anyLiveWrapper(root) {
-			dom.Walk(root, func(n *dom.Node) { s.forgetCounts(n.ID()) })
+			dom.WalkOwned(root, func(n *dom.Node) { s.forgetCounts(n.ID()) })
 			s.tree.Release(root)
 		}
 	}

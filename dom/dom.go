@@ -64,7 +64,7 @@ func elementCost(tag string) int {
 func attrCost(name, value string) int { return len(name) + 4 + textCost(value) } // ' name="value"'
 
 func nodeCost(n *Node) int {
-	if n.kind == Text {
+	if n.kind == Text || n.kind == Comment {
 		return textCost(n.text)
 	}
 	c := elementCost(n.tag) + stateCost(n)
@@ -85,18 +85,21 @@ type Kind uint8
 const (
 	Element Kind = iota
 	Text
+	Comment
+	ShadowRoot
 )
 
 type Node struct {
-	popoverOpen  bool
-	parserScript bool
-	mathML       bool // parsed in the MathML namespace, including detached fragment nodes
+	shadowRoot, shadowHost *Node
+	popoverOpen            bool
+	parserScript           bool
+	mathML                 bool // parsed in the MathML namespace, including detached fragment nodes
 
 	id       NodeID
 	kind     Kind
-	tag      string // lower-case; empty for text nodes
-	text     string // text nodes only
-	attrs    []Attr // ordered, unique keys, lower-case names
+	tag      string  // lower-case; empty for text nodes
+	text     string  // text nodes only
+	attrs    []*Attr // ordered, unique keys, lower-case names
 	parent   *Node
 	children []*Node
 	// listeners is the set of event types JS registered on this node. The
@@ -111,12 +114,54 @@ type Attr struct{ Name, Value string }
 
 func (n *Node) ParserScript() bool { return n.parserScript }
 
-func (n *Node) ID() NodeID        { return n.id }
-func (n *Node) Kind() Kind        { return n.kind }
-func (n *Node) Tag() string       { return n.tag }
-func (n *Node) Text() string      { return n.text }
-func (n *Node) Parent() *Node     { return n.parent }
+func (n *Node) ID() NodeID    { return n.id }
+func (n *Node) Kind() Kind    { return n.kind }
+func (n *Node) Tag() string   { return n.tag }
+func (n *Node) Text() string  { return n.text }
+func (n *Node) Parent() *Node { return n.parent }
+func (n *Node) NodeType() int {
+	switch {
+	case n.kind == Text:
+		return 3
+	case n.kind == Comment:
+		return 8
+	case n.kind == ShadowRoot:
+		return 11
+	case n.tag == "#document":
+		return 9
+	default:
+		return 1
+	}
+}
+func (n *Node) NodeName() string {
+	switch n.NodeType() {
+	case 3:
+		return "#text"
+	case 8:
+		return "#comment"
+	case 9:
+		return "#document"
+	case 11:
+		return "#document-fragment"
+	default:
+		return strings.ToUpper(n.tag)
+	}
+}
 func (n *Node) Children() []*Node { return append([]*Node(nil), n.children...) }
+
+// Attributes returns the current order. Attribute identities survive value
+// changes; removing and re-adding a name creates a new identity.
+type AttributeHandle struct{ attr *Attr }
+
+func (h AttributeHandle) Name() string  { return h.attr.Name }
+func (h AttributeHandle) Value() string { return h.attr.Value }
+func (n *Node) Attributes() []AttributeHandle {
+	attrs := make([]AttributeHandle, len(n.attrs))
+	for i, a := range n.attrs {
+		attrs[i] = AttributeHandle{a}
+	}
+	return attrs
+}
 
 func (n *Node) Attr(name string) (string, bool) {
 	name = strings.ToLower(name)
@@ -137,6 +182,7 @@ func (n *Node) HasListener(typ string) bool {
 // Tree is single-owner: only the VM goroutine mutates it. Serialize produces
 // an immutable snapshot string that may be rendered on another goroutine.
 type Tree struct {
+	measurements map[NodeID]string
 	imageWidth   int
 	imageScale   float64
 	toggleHook   func(*Node, bool, bool)
@@ -218,8 +264,14 @@ func Parse(r io.Reader, l Limits) (*Tree, error) {
 func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 	for c := src.FirstChild; c != nil; c = c.NextSibling {
 		switch c.Type {
-		case html.DoctypeNode, html.CommentNode:
+		case html.DoctypeNode:
 			continue
+		case html.CommentNode:
+			n, err := t.NewComment(c.Data)
+			if err != nil {
+				return err
+			}
+			t.attach(parent, n)
 		case html.TextNode:
 			// Parsed scripts may exceed the per-text-node cap. Keep exact text in
 			// bounded chunks, charging every chunk to the ordinary node/byte budgets.
@@ -374,7 +426,10 @@ func cleanText(s string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 }
 
-func (t *Tree) NewText(s string) (*Node, error) {
+func (t *Tree) NewText(s string) (*Node, error)    { return t.newCharacterData(Text, s) }
+func (t *Tree) NewComment(s string) (*Node, error) { return t.newCharacterData(Comment, s) }
+
+func (t *Tree) newCharacterData(kind Kind, s string) (*Node, error) {
 	s = cleanText(s)
 	if len(s) > t.limits.TextBytes {
 		return nil, fmt.Errorf("%w: text over %d bytes", ErrLimit, t.limits.TextBytes)
@@ -386,7 +441,7 @@ func (t *Tree) NewText(s string) (*Node, error) {
 		return nil, err
 	}
 	t.live++
-	n := t.newNode(Text, "")
+	n := t.newNode(kind, "")
 	n.text = s
 	return n, nil
 }
@@ -427,7 +482,7 @@ func (t *Tree) SetAttr(n *Node, name, value string) error {
 	if err := t.charge(attrCost(name, value)); err != nil {
 		return err
 	}
-	n.attrs = append(n.attrs, Attr{name, value})
+	n.attrs = append(n.attrs, &Attr{name, value})
 	t.dirty = true
 	t.styleMediaDelta(n)
 	t.emitMutation(Mutation{Type: "attributes", Target: n, AttributeName: name})
@@ -464,7 +519,7 @@ func (t *Tree) SetText(n *Node, s string) error {
 	s = cleanText(s)
 	m := Mutation{Target: n}
 	switch n.kind {
-	case Text:
+	case Text, Comment:
 		if err := t.charge(textCost(s) - textCost(n.text)); err != nil {
 			return err
 		}
@@ -472,7 +527,7 @@ func (t *Tree) SetText(n *Node, s string) error {
 		m.OldValue = n.text
 		m.OldPresent = true
 		n.text = s
-	case Element: // textContent setter semantics: replace all children
+	case Element, ShadowRoot: // textContent setter semantics: replace all children
 		// Allocate first so a failed write leaves the children in place
 		// (the bridge may retry after a GC). An empty string just clears, as
 		// in browsers, and costs no node.
@@ -509,6 +564,9 @@ func (t *Tree) SetText(n *Node, s string) error {
 
 // TextContent concatenates descendant text, like the DOM getter.
 func TextContent(n *Node) string {
+	if n.kind == Text || n.kind == Comment {
+		return n.text
+	}
 	var b strings.Builder
 	var walk func(*Node)
 	walk = func(n *Node) {
@@ -528,10 +586,10 @@ func (t *Tree) Append(parent, child *Node) error {
 }
 
 func (t *Tree) InsertBefore(parent, child, ref *Node) error {
-	if parent.kind != Element || parent == child {
+	if (parent.kind != Element && parent.kind != ShadowRoot) || parent == child || child == t.root || child.kind == ShadowRoot {
 		return errors.New("ntbrowser/dom: invalid parent")
 	}
-	for a := parent; a != nil; a = a.parent {
+	for a := parent; a != nil; a = a.ownerParent() {
 		if a == child {
 			return errors.New("ntbrowser/dom: cycle")
 		}
@@ -551,7 +609,7 @@ func (t *Tree) InsertBefore(parent, child, ref *Node) error {
 	if ref == nil {
 		t.attach(parent, child)
 		t.dirty = true
-		previous, next := siblings(child)
+		previous, next := child.Siblings()
 		t.emitMutation(Mutation{Type: "childList", Target: parent, Added: []*Node{child}, PreviousSibling: previous, NextSibling: next})
 		t.normalizeInsertedDetails(child)
 		return nil
@@ -562,7 +620,7 @@ func (t *Tree) InsertBefore(parent, child, ref *Node) error {
 			child.parent = parent
 			delete(t.detached, child.id)
 			t.dirty = true
-			previous, next := siblings(child)
+			previous, next := child.Siblings()
 			t.emitMutation(Mutation{Type: "childList", Target: parent, Added: []*Node{child}, PreviousSibling: previous, NextSibling: next})
 			t.normalizeInsertedDetails(child)
 			return nil
@@ -582,7 +640,7 @@ func (t *Tree) Detach(n *Node) {
 		return
 	}
 	parent := n.parent
-	previous, next := siblings(n)
+	previous, next := n.Siblings()
 	Walk(n, func(c *Node) {
 		if c.popoverOpen {
 			t.SetPopoverOpen(c, false)
@@ -597,7 +655,7 @@ func (t *Tree) Detach(n *Node) {
 // Release frees a detached subtree. The bridge calls it when no JS wrapper
 // for any node in the subtree is alive any more (or never existed).
 func (t *Tree) Release(n *Node) {
-	if n.parent != nil || n == t.root {
+	if n.ownerParent() != nil || n == t.root {
 		return // attached nodes are never released
 	}
 	delete(t.detached, n.id)
@@ -644,7 +702,10 @@ func (t *Tree) RemoveListener(n *Node, typ string) { delete(n.listeners, typ) }
 // ByID resolves an id attribute (including synthetic ones from Serialize).
 func (t *Tree) ByID(id string) *Node {
 	if n, ok := parseSynthetic(id); ok {
-		return t.nodes[n]
+		if node := t.nodes[n]; node != nil && t.RootOf(node).kind != ShadowRoot {
+			return node
+		}
+		return nil
 	}
 	return t.find(t.root, func(n *Node) bool { v, ok := n.Attr("id"); return ok && v == id })
 }
@@ -671,7 +732,7 @@ func (t *Tree) Query(from *Node, selector string, all bool) ([]*Node, error) {
 		return nil, errors.New("ntbrowser/dom: unsupported selector")
 	}
 	q := &queryState{}
-	chains := make([][]func(*Node) bool, 0, len(groups))
+	chains := make([]selectorChain, 0, len(groups))
 	for _, group := range groups {
 		preds, err := compoundChain(group, q, true)
 		if err != nil {
@@ -681,7 +742,7 @@ func (t *Tree) Query(from *Node, selector string, all bool) ([]*Node, error) {
 	}
 	matches := func(c *Node) bool {
 		for _, preds := range chains {
-			if preds[len(preds)-1](c) && ancestorsMatch(c, preds[:len(preds)-1], from) {
+			if preds.matches(c, from, false) {
 				return true
 			}
 		}
@@ -710,32 +771,93 @@ func (t *Tree) Query(from *Node, selector string, all bool) ([]*Node, error) {
 	return out, nil
 }
 
-// compoundChain parses one whitespace-separated descendant chain of at most
-// eight compounds. allowHas admits :has() only at the top level.
-func compoundChain(group string, q *queryState, allowHas bool) ([]func(*Node) bool, error) {
-	parts, splitErr := selectorParts(group)
-	if splitErr != nil || len(parts) == 0 || len(parts) > 8 {
-		return nil, errors.New("ntbrowser/dom: unsupported selector")
+// A chain consists of groups of direct-child compounds separated by
+// descendant combinators. Both selectors and relative :has queries use it.
+type selectorChain [][]func(*Node) bool
+
+func compoundChain(group string, q *queryState, allowHas bool) (selectorChain, error) {
+	parts, err := selectorParts(group)
+	if err != nil {
+		return nil, err
 	}
-	preds := make([]func(*Node) bool, 0, len(parts))
+	var chain selectorChain
+	direct := false
+	count := 0
 	for _, p := range parts {
+		if p == ">" {
+			if direct || count == 0 {
+				return nil, errors.New("unexpected child combinator")
+			}
+			direct = true
+			continue
+		}
+		count++
+		if count > 8 {
+			return nil, errors.New("too many selector compounds")
+		}
 		pred, err := compoundPredicate(p, q, allowHas)
 		if err != nil {
 			return nil, err
 		}
-		preds = append(preds, pred)
+		if !direct {
+			chain = append(chain, nil)
+		}
+		chain[len(chain)-1] = append(chain[len(chain)-1], pred)
+		direct = false
 	}
-	return preds, nil
+	if direct || count == 0 {
+		return nil, errors.New("incomplete selector")
+	}
+	return chain, nil
+}
+
+func (chain selectorChain) matches(n, stop *Node, anchoredChild bool) bool {
+	for i := len(chain) - 1; i >= 0; i-- {
+		group := chain[i]
+		for {
+			if n == nil || n == stop {
+				return false
+			}
+			parent := n
+			matched := true
+			for j := len(group) - 1; j >= 0; j-- {
+				if parent == nil || parent == stop || !group[j](parent) {
+					matched = false
+					break
+				}
+				parent = parent.parent
+			}
+			if matched && (i != 0 || !anchoredChild || parent == stop) {
+				n = parent
+				break
+			}
+			if i == len(chain)-1 {
+				return false
+			}
+			n = n.parent
+		}
+	}
+	return true
 }
 
 // compoundPredicate handles an optional trailing :has(...) on a compound and
 // delegates the rest to simplePredicate.
 func compoundPredicate(p string, q *queryState, allowHas bool) (func(*Node) bool, error) {
-	at := strings.Index(p, ":has(")
-	if at < 0 {
-		if strings.Contains(p, "(") {
-			return nil, fmt.Errorf("ntbrowser/dom: unsupported selector %q", p)
+	// Parentheses inside a quoted attribute value are ordinary text.
+	at := -1
+	for i := 0; i < len(p); i++ {
+		if p[i] == '[' {
+			end := closingBracket(p[i:])
+			if end < 0 {
+				return nil, errors.New("unclosed attribute selector")
+			}
+			i += end
+		} else if strings.HasPrefix(p[i:], ":has(") {
+			at = i
+			break
 		}
+	}
+	if at < 0 {
 		return simplePredicate(p)
 	}
 	if !allowHas || !strings.HasSuffix(p, ")") || strings.Contains(p[at+5:], ":has(") {
@@ -769,13 +891,13 @@ func compoundPredicate(p string, q *queryState, allowHas bool) (func(*Node) bool
 // hasTest is a :has() argument: a descendant chain that must occur inside
 // the candidate, anchored on a direct child when the argument began with >.
 type hasTest struct {
-	preds []func(*Node) bool
+	preds selectorChain
 	child bool
 	q     *queryState
 }
 
 func (h hasTest) match(root *Node) bool {
-	last := h.preds[len(h.preds)-1]
+
 	var walk func(n *Node) bool
 	walk = func(n *Node) bool {
 		for _, c := range n.children {
@@ -784,7 +906,7 @@ func (h hasTest) match(root *Node) bool {
 				h.q.exceeded = true
 				return false
 			}
-			if c.kind == Element && last(c) && h.chainWithin(c, root) {
+			if c.kind == Element && h.preds.matches(c, root, h.child) {
 				return true
 			}
 			if walk(c) {
@@ -797,41 +919,6 @@ func (h hasTest) match(root *Node) bool {
 		return false
 	}
 	return walk(root)
-}
-
-// chainWithin checks the ancestors of c, strictly below root, against the
-// chain's earlier compounds. With a leading child combinator the first
-// compound must match root's direct child on that path.
-func (h hasTest) chainWithin(c, root *Node) bool {
-	earlier := h.preds[:len(h.preds)-1]
-	if !h.child {
-		return ancestorsMatch(c, earlier, root)
-	}
-	// Find root's direct child on the path to c.
-	top := c
-	for top.parent != nil && top.parent != root {
-		top = top.parent
-	}
-	if top.parent != root {
-		return false
-	}
-	if len(earlier) == 0 {
-		return c == top
-	}
-	if !earlier[0](top) || top == c {
-		return false
-	}
-	return ancestorsMatch(c, earlier[1:], top)
-}
-
-func ancestorsMatch(n *Node, preds []func(*Node) bool, stop *Node) bool {
-	i := len(preds) - 1
-	for a := n.parent; a != nil && a != stop && i >= 0; a = a.parent {
-		if preds[i](a) {
-			i--
-		}
-	}
-	return i < 0
 }
 
 func simplePredicate(p string) (func(*Node) bool, error) {
@@ -1109,6 +1196,12 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 			b.WriteString(tag)
 			own, _ := n.Attr("id")
 			id := frameID(n, t.ids[own])
+			if _, measure := t.measurements[n.id]; measure {
+				if id == "" || t.ids[own] || strings.HasPrefix(own, syntheticPrefix) {
+					id = syntheticID(n.id)
+				}
+				t.measurements[n.id] = id
+			}
 			if n.popoverOpen {
 				*openPopovers = append(*openPopovers, id)
 			}
@@ -1129,7 +1222,7 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 					case "src":
 						continue
 					case "srcset":
-						a = Attr{Name: "src", Value: selected}
+						a = &Attr{Name: "src", Value: selected}
 					}
 				}
 				if skipState(n, a.Name) || (a.Name == "id" && a.Value != id) {
@@ -1212,10 +1305,14 @@ func (t *Tree) detach(c *Node) {
 }
 
 func (t *Tree) release(n *Node) {
+	delete(t.measurements, n.id)
 	delete(t.nodes, n.id)
 	delete(t.detached, n.id)
 	t.live--
 	t.bytes -= nodeCost(n)
+	if n.shadowRoot != nil {
+		t.release(n.shadowRoot)
+	}
 	for _, c := range n.children {
 		t.release(c)
 	}
@@ -1238,7 +1335,7 @@ func (t *Tree) find(from *Node, pred func(*Node) bool) *Node {
 
 func depthOf(n *Node) int {
 	d := 0
-	for ; n != nil; n = n.parent {
+	for ; n != nil; n = n.ownerParent() {
 		d++
 	}
 	return d
@@ -1246,6 +1343,9 @@ func depthOf(n *Node) int {
 
 func height(n *Node) int {
 	h := 0
+	if n.shadowRoot != nil {
+		h = height(n.shadowRoot)
+	}
 	for _, c := range n.children {
 		h = max(h, height(c))
 	}

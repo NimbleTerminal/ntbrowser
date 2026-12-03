@@ -237,13 +237,7 @@ func (s *Sandbox) ApplySharedDOM(r DOMRequest) (reply DOMReply, err error) {
 		if n == nil {
 			return DOMRef{}
 		}
-		kind := 1
-		if n == tree.Root() {
-			kind = 9
-		} else if n.Kind() == dom.Text {
-			kind = 3
-		}
-		return DOMRef{r.Ref.Frame, r.Ref.Revision, n.ID(), tree.Root().ID(), kind}
+		return DOMRef{r.Ref.Frame, r.Ref.Revision, n.ID(), tree.Root().ID(), n.NodeType()}
 	}
 	node := func(n *dom.Node) (DOMReply, error) { return DOMReply{Ref: ref(n)}, nil }
 	if r.Op == "document" {
@@ -276,12 +270,7 @@ func (s *Sandbox) ApplySharedDOM(r DOMRequest) (reply DOMReply, err error) {
 	case "get":
 		switch r.Key {
 		case "nodeName":
-			reply.Text = strings.ToUpper(n.Tag())
-			if n == tree.Root() {
-				reply.Text = "#document"
-			} else if n.Kind() == dom.Text {
-				reply.Text = "#text"
-			}
+			reply.Text = n.NodeName()
 		case "tagName":
 			if n.Kind() == dom.Element && n != tree.Root() {
 				reply.Text = strings.ToUpper(n.Tag())

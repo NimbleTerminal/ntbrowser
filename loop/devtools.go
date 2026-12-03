@@ -109,6 +109,9 @@ func inspectNode(n *dom.Node) devtools.Node {
 			redacted = true
 		}
 	}
+	if n.Kind() == dom.Comment {
+		out.Tag = "#comment"
+	}
 	if n.Kind() == dom.Text {
 		out.Tag = "#text"
 		if redacted {

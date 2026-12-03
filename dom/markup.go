@@ -113,6 +113,9 @@ func (t *Tree) InnerHTML(n *Node) string {
 	var b strings.Builder
 	var convert func(*Node) *html.Node
 	convert = func(v *Node) *html.Node {
+		if v.kind == Comment {
+			return &html.Node{Type: html.CommentNode, Data: v.text}
+		}
 		if v.kind == Text {
 			return &html.Node{Type: html.TextNode, Data: v.text}
 		}

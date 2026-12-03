@@ -17,7 +17,9 @@ func (t *Tree) emitMutation(m Mutation) {
 		t.mutationHook(m)
 	}
 }
-func siblings(n *Node) (previous, next *Node) {
+
+// Siblings returns the immediate neighbors of n in DOM order.
+func (n *Node) Siblings() (previous, next *Node) {
 	if n.parent == nil {
 		return
 	}

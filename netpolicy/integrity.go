@@ -99,6 +99,7 @@ func (m integrityMetadata) verify(body string) error {
 	return fmt.Errorf("%w: script integrity mismatch", ErrDenied)
 }
 
+type scriptSlotKey struct{}
 type scriptIntegrityKey struct{}
 type scriptIntegrityContext struct {
 	origin *url.URL
@@ -142,6 +143,9 @@ func (f *Fetcher) Script(ctx context.Context, src, integrity, corsMode string) (
 		}
 		ctx = context.WithValue(ctx, scriptIntegrityKey{}, state)
 	}
+	ctx, cancel := context.WithTimeout(ctx, f.p.Timeout)
+	defer cancel()
+	ctx = context.WithValue(ctx, scriptSlotKey{}, true)
 	response, err := f.Do(ctx, Request{Method: "GET", URL: src, Kind: KindScript})
 	if err != nil {
 		return Response{}, err

@@ -101,7 +101,7 @@ func TestSelectorLists(t *testing.T) {
 func TestCompoundSelectors(t *testing.T) {
 	tr := mustParse(t, `<main><div id="a" class="box one"></div><div id="b" class="box"></div><span id="c" class="box one"></span><div id="d"></div></main>`, Limits{})
 	for _, tc := range []struct{ selector, want string }{
-		{"div.box", "ab"}, {".box.one", "ac"}, {"div.box.one", "a"}, {"div#b", "b"}, {"div#b.box", "b"}, {"#a.one", "a"}, {"span.one#c", "c"}, {"*.box", "abc"}, {"main div.box", "ab"}, {"div.box[id=b]", "b"}, {"div.missing", ""}, {"span#a", ""},
+		{"div.box", "ab"}, {".box.one", "ac"}, {"div.box.one", "a"}, {"div#b", "b"}, {"div#b.box", "b"}, {"#a.one", "a"}, {"span.one#c", "c"}, {"*.box", "abc"}, {"main > div.box", "ab"}, {"main>div.box", "ab"}, {"body > div.box", ""}, {"body > main div.box", "ab"}, {"main div.box", "ab"}, {"div.box[id=b]", "b"}, {"div.missing", ""}, {"span#a", ""},
 	} {
 		nodes, err := tr.Query(tr.Root(), tc.selector, true)
 		if err != nil {
@@ -116,7 +116,7 @@ func TestCompoundSelectors(t *testing.T) {
 			t.Fatalf("%s: %q want %q", tc.selector, got, tc.want)
 		}
 	}
-	for _, bad := range []string{"div.", ".", "#", "div..a", "div#", "a#b#", "div>p", "1div", "div.a>"} {
+	for _, bad := range []string{"div.", ".", "#", "div..a", "div#", "a#b#", "div>>p", "1div", "div.a>"} {
 		if _, err := tr.Query(tr.Root(), bad, true); err == nil {
 			t.Fatal("accepted", bad)
 		}
@@ -205,5 +205,13 @@ func TestLongParsedScriptUsesBoundedTextNodes(t *testing.T) {
 		if len(child.Text()) > DefaultLimits.TextBytes {
 			t.Fatal("oversize text node")
 		}
+	}
+}
+
+func TestQuotedAttributeFunctionText(t *testing.T) {
+	tree := mustParse(t, `<link imagesizes="(max-width: 768px) 100vw, 546px" data-query=":has(p)">`, Limits{})
+	got, err := tree.Query(tree.Root(), `link[imagesizes="(max-width: 768px) 100vw, 546px"][data-query=":has(p)"]`, false)
+	if err != nil || len(got) != 1 {
+		t.Fatal(got, err)
 	}
 }

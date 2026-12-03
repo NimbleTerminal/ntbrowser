@@ -287,3 +287,29 @@ func (t *Tree) chargeStyle(delta int) error {
 	t.styleBytes += delta
 	return nil
 }
+
+// MeasureElement requests a renderer anchor on the next frame. The returned
+// geometry belongs to the host snapshot and never becomes a DOM attribute.
+func (t *Tree) MeasureElement(n *Node) {
+	if t.measurements == nil {
+		t.measurements = make(map[NodeID]string)
+	}
+	if _, found := t.measurements[n.id]; !found && len(t.measurements) < 256 {
+		t.measurements[n.id] = ""
+		t.dirty = true
+	}
+}
+
+// MeasurementIDs snapshots the selected anchors after presentation serialization.
+func (t *Tree) MeasurementIDs() map[string]NodeID {
+	if len(t.measurements) == 0 {
+		return nil
+	}
+	m := make(map[string]NodeID, len(t.measurements))
+	for id, key := range t.measurements {
+		if key != "" && t.nodes[id] != nil && t.Attached(t.nodes[id]) {
+			m[key] = id
+		}
+	}
+	return m
+}
