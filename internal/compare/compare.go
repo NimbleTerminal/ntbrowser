@@ -235,7 +235,7 @@ func captureGlynxWithPaintDeadline(ctx context.Context, o Options, src Source, p
 	if p.LocalStorage == profile.LocalStorageOn {
 		localStore = sessionstorage.New(p.StorageBytes(), p.StorageTotalBytes())
 	}
-	l := loop.New(ctx, loop.Config{LocalStorage: localStore, PaintDeadline: paintDeadline, Profile: p, Width: o.Width, ColorScheme: o.Scheme, Trace: trace, MinFrame: 16 * time.Millisecond, Script: jsvm.Config{HeapBudget: b.HeapBudgetMiB << 20}, DOMLimits: dom.Limits{ExternalStyleBytes: b.StylesheetTotalBytes, TotalBytes: b.PageBytes}, RenderLimit: document.Limits{Rules: b.CSSRules}, Subresources: sc, SubresourceTransport: app.SubresourceTransport(policy, sc)}, sink)
+	l := loop.New(ctx, loop.Config{LocalStorage: localStore, PaintDeadline: paintDeadline, Profile: p, Width: o.Width, ColorScheme: o.Scheme, Trace: trace, MinFrame: 16 * time.Millisecond, Script: jsvm.Config{Slice: b.Slice, HeapBudget: b.HeapBudgetMiB << 20}, DOMLimits: dom.Limits{ExternalStyleBytes: b.StylesheetTotalBytes, TotalBytes: b.PageBytes}, RenderLimit: document.Limits{Rules: b.CSSRules}, Subresources: sc, SubresourceTransport: app.SubresourceTransport(policy, sc)}, sink)
 	// Exact CSS-pixel viewport; terminal cell geometry and Kitty transport are not compared.
 	l.SetViewport(nthtml.PaintViewport{Cols: o.Width, Rows: o.Height, CellWidth: 1, CellHeight: 1, MaxRasterPixels: o.Width * o.Height * 2})
 	go l.Run()

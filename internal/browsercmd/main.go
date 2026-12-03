@@ -72,6 +72,7 @@ type config struct {
 // and the defaults its flags start from. Explicit flags and profiles replace
 // the defaults; nothing else in the session depends on which binary it is.
 type Binary struct {
+	Slice                                              time.Duration
 	Name                                               string // the command, also the default state directory's name
 	Profile                                            string // built-in profile used without --profile
 	Browsing                                           bool   // browsing interface: glynx keys, and a bare start argument is an address or search
@@ -84,10 +85,10 @@ type Binary struct {
 }
 
 var (
-	NTBrowser = Binary{Name: "ntbrowser", Profile: "browse", HeapBudgetMiB: 256,
+	NTBrowser = Binary{Name: "ntbrowser", Profile: "browse", Slice: 50 * time.Millisecond, HeapBudgetMiB: 256,
 		StylesheetBytes: 256 << 10, StylesheetTotalBytes: 0, Stylesheets: 16, CSSRules: 4096,
 		ImageBytes: 1 << 20, PageBytes: 1 << 20, Images: 64}
-	Glynx = Binary{Name: "glynx", Profile: "glynx", Browsing: true, HeapBudgetMiB: 512,
+	Glynx = Binary{Name: "glynx", Profile: "glynx", Browsing: true, Slice: 250 * time.Millisecond, HeapBudgetMiB: 512,
 		StylesheetBytes: 1 << 20, StylesheetTotalBytes: 4 << 20, Stylesheets: 64, CSSRules: 32768,
 		ImageBytes: 8 << 20, // README demo GIFs
 		PageBytes:  4 << 20, // portal front pages (yahoo.com) exceed 1 MiB of HTML
@@ -150,7 +151,7 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	fs.IntVar(&c.Width, "width", 800, "document pixel width")
 	fs.StringVar(&c.ColorScheme, "color-scheme", "auto", "page color scheme for prefers-color-scheme and light-dark(): auto (follow the terminal background), light, dark")
 	fs.StringVar(&c.Scale, "scale", "auto", "device pixels per CSS pixel (window.devicePixelRatio): auto (from the terminal's cell height: 1x up to 23 px, 2x up to 39 px, then 3x and 4x) or a number from 1 to 4")
-	fs.DurationVar(&c.Slice, "slice", 50*time.Millisecond, "JS time slice per callback")
+	fs.DurationVar(&c.Slice, "slice", b.Slice, "JS time slice per callback")
 	fs.Uint64Var(&c.HeapBudgetMiB, "heap-budget-mib", b.HeapBudgetMiB, "process Go heap budget after GC in MiB (64..2048; includes rendering)")
 	fs.IntVar(&c.CSSRules, "css-rules", b.CSSRules, "maximum CSS rules (256..32768; matching-work budget still applies)")
 	fs.IntVar(&c.StylesheetBytes, "stylesheet-bytes", b.StylesheetBytes, "maximum bytes per stylesheet (1024..1048576)")

@@ -356,7 +356,7 @@ supported.
 | `--frame-ms n` | Minimum frame interval in ms (default 33, range 1–1000) |
 | `--frame-callbacks n` | Pending animation callbacks (default 256, range 1–1024) |
 | `--frame-budget-ms n` | Shared callback budget per frame in ms (default 8, range 1–50) |
-| `--slice d` | JavaScript time budget per entry (50ms); three overruns disable the page |
+| `--slice d` | JavaScript time budget per entry (250 ms for glynx, 50 ms for ntbrowser). Three overruns disable page scripting |
 | `--seed n` | Seed for `Math.random` and `crypto`, for reproducible runs (0 = a fresh unpredictable generator per page) |
 | `--image-bytes n` | Maximum encoded bytes per page image (1024..16777216; glynx defaults to 8 MiB, ntbrowser to 1 MiB) |
 | `--page-bytes n` | Maximum bytes of a page's HTML body and the DOM built from it (65536..8388608; glynx defaults to 4 MiB, ntbrowser to 1 MiB) |

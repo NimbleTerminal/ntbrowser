@@ -187,7 +187,7 @@ it does hold page content, so treat it as private. See
 - **No downloads, popups or new windows.** Links open in the current view;
   non-displayable responses report their type and size and stay put.
 - **Budgets.** A page's HTML is capped at 4 MiB, a page at 256 images, each page image at 8 MiB encoded, each script entry
-  at 50 ms of CPU, and the whole page at a bounded heap. A page that keeps
+  at 250 ms of elapsed time by default (set with `--slice`), and the whole page at a bounded heap. A page that keeps
   overrunning its slices has its scripts disabled, with a message.
 - **Google and reCAPTCHA** may still refuse the browser; permissive defaults
   remove setup friction but do not supply missing browser APIs.

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"nimbleterminal.dev/ntbrowser/profile"
 )
@@ -93,6 +94,24 @@ func TestDiagnosticShortFlagPreservesDashFilename(t *testing.T) {
 	c, err := parseCommandArgs(Glynx, []string{"-d", "-devtools"})
 	if err != nil || c.Diagnostics != "-devtools" || c.Profile.DevTools {
 		t.Fatal(c, err)
+	}
+}
+
+func TestScriptSliceDefaultsAndOverride(t *testing.T) {
+	for _, tc := range []struct {
+		binary Binary
+		want   time.Duration
+	}{
+		{Glynx, 250 * time.Millisecond}, {NTBrowser, 50 * time.Millisecond},
+	} {
+		c, err := parseCommandArgs(tc.binary, nil)
+		if err != nil || c.Slice != tc.want {
+			t.Fatalf("%s default slice: %s, %v", tc.binary.Name, c.Slice, err)
+		}
+		c, err = parseCommandArgs(tc.binary, []string{"--slice=75ms"})
+		if err != nil || c.Slice != 75*time.Millisecond {
+			t.Fatalf("%s explicit slice: %s, %v", tc.binary.Name, c.Slice, err)
+		}
 	}
 }
 
