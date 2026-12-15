@@ -3,8 +3,10 @@
 ## v0.5.0 (2026-12-15)
 
 This release runs more of a scripted page in glynx, and keeps the reader's
-place when a restyle or scripted scroll repaints the page. It builds on the
-unpublished v0.4.0 notes below. The last tagged release is still v0.3.1.
+place when a restyle or scripted scroll repaints the page. It is the first
+published release since v0.3.1, and it includes the unpublished v0.4.0 work:
+inline and display MathML, stylesheet UTF-8 handling, and media-query updates
+when a resize starts rendering.
 
 - **Web Crypto:** secure documents expose `crypto.subtle` and
   `crypto.randomUUID()`. `isSecureContext` follows the document URL and its
