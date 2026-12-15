@@ -1,27 +1,60 @@
 # CHANGELOG
 
-## Unreleased
+## v0.5.0 (2026-12-15)
 
-- Fuzz stylesheet `@import` scanning, `url()` absolutizing, and responsive
-  image selection, and benchmark those paths plus a bounded page render.
-  `task fuzz` also runs the innerHTML and URL-resolution fuzzers.
-- Adopt nthtml v0.10.0 and build both modules with Go 1.26.12. Same-page
-  host-painted updates still pass `keepView`, so a reflow keeps the viewer's
-  scroll origin and zoom; a new page passes `keepView` false and lets the
-  frame plan own them. v0.10.0 also adds host-intercepted fragment activation,
-  element `StyleProperty` inspection, content-type image decoders, `:active`
-  presentation state, and `@font-face` discovery; those stay unwired.
-- Adopt nthtml v0.9.0 (`Result.RootStyleProperty` wired directly for `html` and
-  `body` `getComputedStyle`, preserving `:host` in shared `:root, :host`
-  selector lists, nested flex cross-size alignment, linear-time deep MathML
-  layout, grapheme-cluster TTY wrapping and selection, and ntsvg v0.7.0
-  stroke/dash hardening), nttypeset v0.4.0, ntpicture v0.3.1, ntmediabox v0.3.0,
-  and ntconfine v0.4.0.
-- Upgrade both modules to upstream Bubble Tea v2.3.0 (removing the Bubble Tea
-  fork replacement for the WASM gate), pin the optimized `neomantra/ultraviolet`
-  terminal renderer fork, update the media helper to ntvideo v0.7.0, refresh
-  Goja, `charmbracelet/x/ansi` and `golang.org/x/*`, and regenerate third-party
-  notices.
+This release runs more of a scripted page in glynx, and keeps the reader's
+place when a restyle or scripted scroll repaints the page. It builds on the
+unpublished v0.4.0 notes below. The last tagged release is still v0.3.1.
+
+- **Web Crypto:** secure documents expose `crypto.subtle` and
+  `crypto.randomUUID()`. `isSecureContext` follows the document URL and its
+  frame ancestors. Supported algorithms are SHA-1/256/384/512, HMAC,
+  AES-CBC/CTR/GCM/KW, RSA-OAEP/PSS/PKCS1-v1_5, ECDSA and ECDH on
+  P-256/384/521, Ed25519, X25519, HKDF, and PBKDF2, with raw, JWK, SPKI, and
+  PKCS8 key formats. Glynx draws `crypto.getRandomValues()` from the operating
+  system, including runs with `--seed`. An explicit nonzero ntbrowser seed
+  still replays random fills and UUIDs.
+- **Streams and text:** a page can construct a bounded default `ReadableStream`.
+  `fetch` exposes the response body as `Uint8Array` chunks; `text()` and
+  `json()` share that consumption. `TextEncoder` encodes UTF-8.
+  `TextDecoder` decodes UTF-8, UTF-16LE, and UTF-16BE. `atob` and `btoa`
+  share the codec size limit.
+- **Templates and fragments:** `template.content`, `createDocumentFragment()`,
+  `cloneNode()`, `importNode()`, and `adoptNode()` stay inside the page's DOM
+  budgets. `innerHTML` replacement stays transactional. Fragment scripts and
+  handler attributes stay inert.
+- **Hydration:** HTML comments used as hydration markers remain visible to
+  script and are omitted from the rendered page. `element.dataset` reflects
+  `data-*` attributes. An element can attach one open shadow root, which is
+  enough for a `route-announcer`. `getSelection()` returns one empty selection
+  so a keyboard listener can read it; the terminal's own selection is unchanged.
+- **Computed style:** `getComputedStyle` on the document element and `body`
+  reads the last committed renderer snapshot, including a shared `:root, :host`
+  rule. Other elements still report no computed value.
+- **Images and SVG:** an `img` with `srcset` and `sizes` selects a width or
+  density candidate from the viewport and device scale, and the page presents
+  that URL. An unsupported list falls back to `src`. `<picture>` is not
+  selected. Inline SVG inserted by a script renders in form feedback.
+- **Clicks and scroll:** a link click survives a hover restyle, and a scripted
+  `scrollTo` moves the page. A button click stays on the element that was
+  pressed when a repaint arrives between press and release. A new page starts
+  at the top; a same-page repaint keeps scroll and zoom.
+- **Script budget:** glynx allows 250 ms per JavaScript entry. ntbrowser stays
+  at 50 ms. A watchdog interrupt names the script that was running.
+- **Navigation status and log:** `--program-status` reports OSC 7501 progress
+  and is on in glynx. `--log` records navigation starts, final URLs, POST
+  response status and content type, and browser and script errors, without
+  query strings or fragments.
+- **Renderer:** adopt nthtml v0.10.0, nttypeset v0.4.0, ntpicture v0.3.1,
+  ntsvg v0.7.0, ntmediabox v0.3.0, ntconfine v0.4.0, and ntvideo v0.7.0, on
+  Go 1.26.12. Both modules use upstream Bubble Tea v2.3.0 and the optimized
+  ultraviolet renderer. Deep MathML layout and grapheme-cluster TTY wrapping
+  come along with nthtml v0.9.0. Host-intercepted fragment activation,
+  computed style beyond `html` and `body`, content-type image decoders,
+  CSS `:active`, and `@font-face` loading are not wired.
+- **Development:** fuzz stylesheet `@import` scanning, `url()` absolutizing,
+  responsive image selection, bounded `innerHTML`, and URL resolution.
+  Benchmark stylesheet admission, image selection, and a bounded page render.
 
 ## v0.4.0 (2026-12-01)
 
