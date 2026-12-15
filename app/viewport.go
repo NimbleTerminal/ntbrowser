@@ -132,6 +132,9 @@ func (m *Model) installCSSFrame(v loop.FrameMsg) tea.Cmd {
 		m.viewerInitialized = false
 		m.viewer.SetBounds(0, 0, m.pictureCols(), m.viewRows())
 	}
+	// A new page (resetView) lets frame.Plan own scroll and zoom. Same-page
+	// updates keep the viewer's origin; nthtml v0.10.0 preserves it when
+	// keepView is true instead of resetting to frame.Plan.
 	cmd, err := m.viewer.SetPaintedResult(*v.Painted, !m.resetView)
 	if err != nil {
 		m.setStatus(statusRender, "render: "+err.Error())

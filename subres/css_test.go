@@ -28,6 +28,7 @@ func TestCountRulesAgreesWithNthtml(t *testing.T) {
 		"atrules.css":           fixture(t, "atrules.css"),
 		"imports.css":           fixture(t, "imports.css"),
 		"plain":                 "p{color:red} h1,h2 , h3{margin:0}",
+		"root-host":             ":root, :host { --fg: green; } p { color: var(--fg); }",
 		"media-ws":              "@media\n\t(min-width: 1px){a{color:red} b{color:blue}}",
 		"media-print":           "@media print{a,b{}} c{}",
 		"supports-invalid-utf8": "@supports (:\xff\xffvar()){a{}} b{}",

@@ -10,8 +10,8 @@ vars:
   EXE: '{{if eq OS "windows"}}.exe{{end}}'
   RACE: '{{if eq OS "darwin"}}-race{{end}}' # needs cgo on Linux
   WASM_PKGS: ./devtools ./dom ./jsvm ./loop ./netpolicy ./subres ./profile ./content
-  GOLANGCI_LINT: github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.9.0
+  GOLANGCI_LINT: github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 tasks:
   default:
@@ -78,17 +78,27 @@ tasks:
       DURATION: '{{default "15s" .DURATION}}'
       TARGETS: >-
         ./dom:FuzzParseSerializeRoundTrip
+        ./dom:FuzzInnerHTMLBounded
+        ./dom:FuzzImageSource
         ./cookies:FuzzSetCookie
         ./cookies:FuzzRestore
         ./profile:FuzzParse
         ./sessionstorage:FuzzRestore
         ./subres:FuzzCountRules
+        ./subres:FuzzImports
+        ./subres:FuzzAbsolutize
+        ./netpolicy:FuzzResolve
         ./internal/browsercmd:FuzzLoadState
     env:
       NTBROWSER_FUZZ_DURATION: '{{.DURATION}}'
     cmds:
       - for: { var: TARGETS }
         cmd: go test -mod=readonly -run='^$' -fuzz='^{{index (splitList ":" .ITEM) 1}}$' -fuzztime="$NTBROWSER_FUZZ_DURATION" -parallel=2 {{index (splitList ":" .ITEM) 0}}
+
+  bench:
+    desc: Benchmark stylesheet admission, image selection, and a page render
+    cmds:
+      - go test -bench='Benchmark(StylesheetAdmission|ImageSource|DocumentRender)' -benchmem -count=1 -run='^$' ./subres ./dom ./loop
 
   build:
     desc: Build everything and the binary into bin/

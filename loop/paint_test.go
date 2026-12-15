@@ -140,6 +140,30 @@ func TestViewportInputInvalidatedBeforeReflow(t *testing.T) {
 	}
 }
 
+func BenchmarkDocumentRender(b *testing.B) {
+	ctx := context.Background()
+	var html strings.Builder
+	html.WriteString(`<style>html{color:rgb(20,20,20)} body{font-size:16px} p{margin:0 0 8px}</style>`)
+	for range 80 {
+		html.WriteString(`<p class=n>A line of ordinary page text.</p>`)
+	}
+	page := html.String()
+	opts := document.Options{Width: 800, NoImage: true, Fonts: document.MinimalFonts}
+	var sink int
+	b.ReportAllocs()
+	for b.Loop() {
+		r, err := document.Render(ctx, strings.NewReader(page), opts)
+		if err != nil || len(r.Boxes) == 0 {
+			b.Fatal(err)
+		}
+		sink += len(r.RootStyleProperty("html", "color"))
+		sink += len(r.RootStyleProperty("body", "font-size"))
+	}
+	if sink < 0 {
+		b.Fatal(sink)
+	}
+}
+
 func BenchmarkCJKViewportPaint(b *testing.B) {
 	if len(fallbackFaces) == 0 {
 		b.Skip("nocjk build")

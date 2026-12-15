@@ -48,6 +48,17 @@ func TestWebCryptoKeysAndVectors(t *testing.T) {
    assert(hex(shared)===hex(await wc.deriveBits({name:"X25519",public:alice.publicKey},bob.privateKey,256)));
    const p=await wc.importKey("raw",utf("password"),"PBKDF2",false,["deriveBits"]);
    assert(hex(await wc.deriveBits({name:"PBKDF2",hash:"SHA-1",salt:utf("salt"),iterations:1},p,160))==="0c60c80f961f0e71f3a9b524af6012062fe037a6");
+   const ecAlg={name:"ECDSA",namedCurve:"P-256"};
+   const ec=await wc.generateKey(ecAlg,true,["sign","verify"]);
+   const ecRaw=new Uint8Array(await wc.exportKey("raw",ec.publicKey));
+   assert(ecRaw.length===65 && ecRaw[0]===4);
+   const ecCompressed=new Uint8Array(33);
+   ecCompressed[0]=(ecRaw[64]&1)?3:2;
+   ecCompressed.set(ecRaw.subarray(1,33),1);
+   const ecFromRaw=await wc.importKey("raw",ecRaw,ecAlg,true,["verify"]);
+   const ecFromComp=await wc.importKey("raw",ecCompressed,ecAlg,true,["verify"]);
+   assert(hex(await wc.exportKey("raw",ecFromRaw))===hex(ecRaw));
+   assert(hex(await wc.exportKey("raw",ecFromComp))===hex(ecRaw));
  }
  run().then(()=>globalThis.out="ok",e=>globalThis.out=String(e));
  `)
@@ -62,7 +73,8 @@ func TestGlynxSeedCannotReplayCrypto(t *testing.T) {
 		eventEval(t, s, `globalThis.out=Array.from(crypto.getRandomValues(new Uint8Array(32))).join(",")`)
 		return s.vm.Get("out").String()
 	}
-	if draw() == draw() {
+	first, second := draw(), draw()
+	if first == second {
 		t.Fatal("Math.random seed reproduced cryptographic bytes")
 	}
 }

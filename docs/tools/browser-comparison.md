@@ -175,8 +175,7 @@ reflection, the trial rendered the tool on the client without reporting React
 error 419. Clerk then used the secure-context Web Crypto digest binding. The
 updated homepage comparison completed with no console messages.
 
-The renderer fixes are local to nthtml. A standard build uses the version
-pinned in go.mod.
+The selector and flex fixes shipped in nthtml v0.9.0. go.mod now pins v0.10.0.
 
 ## First case: Rust 1.100.0 announcement
 

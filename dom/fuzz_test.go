@@ -39,3 +39,34 @@ func FuzzParseSerializeRoundTrip(f *testing.F) {
 		}
 	})
 }
+
+// A selected image URL is one the element already carried: src, or a
+// candidate copied out of srcset. Selection never invents a URL.
+func FuzzImageSource(f *testing.F) {
+	f.Add("large", "small 384w, medium 640w, large 1200w", "(max-width: 768px) 100vw, 546px", 1200, 1.0)
+	f.Add("one", "two 2x", "", 320, 2.0)
+	f.Add("", "only 1x", "100vw", 0, 1.0)
+	f.Fuzz(func(t *testing.T, src, srcset, sizes string, width int, scale float64) {
+		if len(src) > 2048 || len(srcset) > 4096 || len(sizes) > 2048 {
+			return
+		}
+		tree, err := Parse(strings.NewReader(`<img id=i>`), Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := tree.ByID("i")
+		if tree.SetAttr(n, "src", src) != nil || tree.SetAttr(n, "srcset", srcset) != nil || tree.SetAttr(n, "sizes", sizes) != nil {
+			return
+		}
+		tree.SetImageViewport(width, scale)
+		got, ok := tree.ImageSource(n)
+		storedSrc, _ := n.Attr("src")
+		storedSet, _ := n.Attr("srcset")
+		if !ok && got != "" {
+			t.Fatalf("empty selection returned %q", got)
+		}
+		if got != "" && got != storedSrc && !strings.Contains(storedSet, got) {
+			t.Fatalf("selected %q from src=%q srcset=%q", got, storedSrc, storedSet)
+		}
+	})
+}

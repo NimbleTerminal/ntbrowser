@@ -74,7 +74,7 @@ func (s *Sandbox) responseObject(r FetchResponse, method string) *goja.Object {
 		return goja.Null()
 	}))
 	defineFrozen(o, "headers", headers)
-	var buffer goja.Value = goja.Null()
+	buffer := goja.Null()
 	if toLowerASCII(method) != "head" && r.Status != 204 && r.Status != 205 && r.Status != 304 {
 		buffer = vm.ToValue(vm.NewArrayBuffer([]byte(r.Body)))
 	}

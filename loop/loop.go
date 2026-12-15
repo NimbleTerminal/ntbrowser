@@ -571,9 +571,7 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 		}
 		cfg.RootStyleProperty = func(tag, property string) string {
 			if page.result != nil && !l.cfg.Chunked && !tree.Dirty() && !l.renderInFlight {
-				if snapshot, ok := any(page.result).(interface{ RootStyleProperty(string, string) string }); ok {
-					return snapshot.RootStyleProperty(tag, property)
-				}
+				return page.result.RootStyleProperty(tag, property)
 			}
 			return ""
 		}

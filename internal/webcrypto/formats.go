@@ -201,14 +201,10 @@ func Import(format string, data []byte, j *JWK, a Algorithm, ext bool, usages []
 			if c == nil {
 				return nil, unsupported()
 			}
-			x, y := elliptic.Unmarshal(c, data)
-			if x == nil {
-				x, y = elliptic.UnmarshalCompressed(c, data)
+			m, err = ecdsa.ParseUncompressedPublicKey(c, data)
+			if err != nil {
+				m, err = parseCompressedECPublicKey(c, data)
 			}
-			if x == nil {
-				return nil, badData()
-			}
-			m = &ecdsa.PublicKey{Curve: c, X: x, Y: y}
 		default:
 			m = data
 		}
@@ -322,7 +318,11 @@ func Export(format string, k *Key) (any, error) {
 		case *ecdh.PublicKey:
 			return m.Bytes(), nil
 		case *ecdsa.PublicKey:
-			return elliptic.Marshal(m.Curve, m.X, m.Y), nil
+			b, e := m.Bytes()
+			if e != nil {
+				return nil, operation()
+			}
+			return b, nil
 		}
 	case "spki":
 		if k.Type == "public" {
@@ -368,11 +368,10 @@ func compressedECSPKI(data []byte, name string) (*ecdsa.PublicKey, error) {
 	if e != nil || len(rest) != 0 || c == nil || in.Public.BitLength != 8*len(in.Public.Bytes) {
 		return nil, badData()
 	}
-	x, y := elliptic.UnmarshalCompressed(c, in.Public.Bytes)
-	if x == nil {
+	pub, e := parseCompressedECPublicKey(c, in.Public.Bytes)
+	if e != nil {
 		return nil, badData()
 	}
-	pub := &ecdsa.PublicKey{Curve: c, X: x, Y: y}
 	der, e := x509.MarshalPKIXPublicKey(pub)
 	if e != nil {
 		return nil, badData()
@@ -386,6 +385,22 @@ func compressedECSPKI(data []byte, name string) (*ecdsa.PublicKey, error) {
 		return nil, badData()
 	}
 	return pub, nil
+}
+
+func parseCompressedECPublicKey(c elliptic.Curve, data []byte) (*ecdsa.PublicKey, error) {
+	x, y := elliptic.UnmarshalCompressed(c, data)
+	if x == nil {
+		return nil, badData()
+	}
+	n := (c.Params().BitSize + 7) / 8
+	if x.Sign() < 0 || y.Sign() < 0 || len(x.Bytes()) > n || len(y.Bytes()) > n {
+		return nil, badData()
+	}
+	raw := make([]byte, 1+2*n)
+	raw[0] = 4
+	x.FillBytes(raw[1 : 1+n])
+	y.FillBytes(raw[1+n:])
+	return ecdsa.ParseUncompressedPublicKey(c, raw)
 }
 
 // Check RSA integer sizes before x509 validates the private key. This keeps

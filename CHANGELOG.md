@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Fuzz stylesheet `@import` scanning, `url()` absolutizing, and responsive
+  image selection, and benchmark those paths plus a bounded page render.
+  `task fuzz` also runs the innerHTML and URL-resolution fuzzers.
+- Adopt nthtml v0.10.0 and build both modules with Go 1.26.12. Same-page
+  host-painted updates still pass `keepView`, so a reflow keeps the viewer's
+  scroll origin and zoom; a new page passes `keepView` false and lets the
+  frame plan own them. v0.10.0 also adds host-intercepted fragment activation,
+  element `StyleProperty` inspection, content-type image decoders, `:active`
+  presentation state, and `@font-face` discovery; those stay unwired.
+- Adopt nthtml v0.9.0 (`Result.RootStyleProperty` wired directly for `html` and
+  `body` `getComputedStyle`, preserving `:host` in shared `:root, :host`
+  selector lists, nested flex cross-size alignment, linear-time deep MathML
+  layout, grapheme-cluster TTY wrapping and selection, and ntsvg v0.7.0
+  stroke/dash hardening), nttypeset v0.4.0, ntpicture v0.3.1, ntmediabox v0.3.0,
+  and ntconfine v0.4.0.
+- Upgrade both modules to upstream Bubble Tea v2.3.0 (removing the Bubble Tea
+  fork replacement for the WASM gate), pin the optimized `neomantra/ultraviolet`
+  terminal renderer fork, update the media helper to ntvideo v0.7.0, refresh
+  Goja, `charmbracelet/x/ansi` and `golang.org/x/*`, and regenerate third-party
+  notices.
+
 ## v0.4.0 (2026-12-01)
 
 - Render inline and display MathML with nthtml v0.8.0 in ntbrowser and glynx, including stacked

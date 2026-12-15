@@ -19,7 +19,7 @@ import (
 // requested ones, so results do not depend on the terminal running the tests.
 func setTerminalEnv(t *testing.T, env map[string]string) {
 	t.Helper()
-	for _, k := range []string{"TERM", "TERM_PROGRAM", "KITTY_WINDOW_ID", "KITTY_INSTALLATION_DIR", "GHOSTTY_RESOURCES_DIR", "WEZTERM_EXECUTABLE", "WEZTERM_PANE", "KONSOLE_VERSION", "TMUX", "NTPICTURE_KITTY", "NTPICTURE_TMUX_PASSTHROUGH"} {
+	for _, k := range []string{"TERM", "TERM_PROGRAM", "KITTY_WINDOW_ID", "KITTY_INSTALLATION_DIR", "GHOSTTY_RESOURCES_DIR", "WEZTERM_EXECUTABLE", "WEZTERM_PANE", "KONSOLE_VERSION", "TMUX", "NT_KITTY", "NT_TMUX"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range env {
