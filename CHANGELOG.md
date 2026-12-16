@@ -1,12 +1,27 @@
 # CHANGELOG
 
+## v0.5.1 (2026-12-16)
+
+This is the first published release since v0.3.1. It includes the v0.5.0 work
+recorded in CHANGELOG.md: Web Crypto, streams and text, templates and
+fragments, hydration markers, dataset and an open shadow root, computed style
+on `html` and `body`, `srcset` and `sizes`, inline SVG, click and scroll
+retention, a 250 ms glynx script slice, OSC 7501 and `--log`, and the nthtml
+v0.10.0 renderer. It also includes the v0.4.0 work: inline and display MathML,
+stylesheet UTF-8 handling, and media-query updates when a resize starts
+rendering.
+
+- Keep a `)` inside a quoted `url()` when scanning an `@import`.
+  `@import url(")")` fetches `)`.
+- Adopt nthtml v0.10.1. A space after `@` is not an at-keyword, and a `;`
+  inside `[]` does not end an `@import`.
+
 ## v0.5.0 (2026-12-15)
 
 This release runs more of a scripted page in glynx, and keeps the reader's
-place when a restyle or scripted scroll repaints the page. It is the first
-published release since v0.3.1, and it includes the unpublished v0.4.0 work:
-inline and display MathML, stylesheet UTF-8 handling, and media-query updates
-when a resize starts rendering.
+place when a restyle or scripted scroll repaints the page. It includes the
+v0.4.0 work: inline and display MathML, stylesheet UTF-8 handling, and
+media-query updates when a resize starts rendering.
 
 - **Web Crypto:** secure documents expose `crypto.subtle` and
   `crypto.randomUUID()`. `isSecureContext` follows the document URL and its

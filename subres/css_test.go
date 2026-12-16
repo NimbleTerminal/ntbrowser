@@ -99,6 +99,20 @@ func TestImportsSkipBOMAndCharset(t *testing.T) {
 	}
 }
 
+func TestImportsURLParenInsideQuotes(t *testing.T) {
+	cases := map[string]string{
+		`@import url(")");`:          ")",
+		`@import url("00)");`:        "00)",
+		`@import url("00)") screen;`: "00)",
+	}
+	for css, want := range cases {
+		stmts, _ := Imports(css)
+		if len(stmts) != 1 || stmts[0].URL != want {
+			t.Fatalf("Imports(%q) = %+v, want URL %q", css, stmts, want)
+		}
+	}
+}
+
 func TestAbsolutizeBasic(t *testing.T) {
 	const sheet = "https://cdn.test/css/t.css"
 	cases := map[string]string{

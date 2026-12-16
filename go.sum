@@ -176,8 +176,8 @@ nimbleterminal.dev/ntfonts v0.3.1 h1:edPKRRMG3mJDGEEiqYNXRSakYnx9cSr2KpVLpmzPi5o
 nimbleterminal.dev/ntfonts v0.3.1/go.mod h1:G8a7vDkY3uYxrydtdTlJ7KbZpxtL4MTimyMhkwdPr2Q=
 nimbleterminal.dev/ntfonts/cjk v0.3.1 h1:sUXLRA7U7IQc8YKZzkJ8ks3jtMcbeeaaZA21Vfbv6Es=
 nimbleterminal.dev/ntfonts/cjk v0.3.1/go.mod h1:PZj1pWP7Bfk9k8PTLhX2UzRsjSVyt3MeI9x/NqFIGss=
-nimbleterminal.dev/nthtml v0.10.0 h1:m4O9Pf/yzcn1NHlQZEii9dZUCEU3IMgBs1DqHcKsbcc=
-nimbleterminal.dev/nthtml v0.10.0/go.mod h1:ELKRpglILSeqnDlnfA9rntgTDZhDlCYbjzFnsFKhrGQ=
+nimbleterminal.dev/nthtml v0.10.1 h1:5CC5Nh1Wf/vdPfCX58EBOqh0Q/lF0WLYS/qUk71obQs=
+nimbleterminal.dev/nthtml v0.10.1/go.mod h1:ELKRpglILSeqnDlnfA9rntgTDZhDlCYbjzFnsFKhrGQ=
 nimbleterminal.dev/ntmediabox v0.3.0 h1:8tnwgsW3m10RT4fnf1fabDY+MbEo8Af1qZNKwAC+Bfk=
 nimbleterminal.dev/ntmediabox v0.3.0/go.mod h1:8RIwZjT7xG8XRtAY/JhesWw1LerNBCwG9huCXM8c50A=
 nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0 h1:FuNrfjZ/o3Spkwada2xVsAOx77srSRk7cC8L+uxN6Io=

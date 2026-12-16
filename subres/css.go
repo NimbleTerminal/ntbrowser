@@ -154,12 +154,12 @@ func parseImport(arg string) Import {
 	var after string
 	switch {
 	case strings.HasPrefix(strings.ToLower(arg), "url("):
-		end := strings.IndexByte(arg, ')')
+		end := urlTokenEnd(arg)
 		if end < 0 {
 			return Import{Unsupported: true}
 		}
-		im.URL = unquote(strings.TrimSpace(arg[4:end]))
-		after = arg[end+1:]
+		im.URL = unquote(strings.TrimSpace(arg[4 : end-1]))
+		after = arg[end:]
 	case arg != "" && (arg[0] == '"' || arg[0] == '\''):
 		end := strings.IndexByte(arg[1:], arg[0])
 		if end < 0 {
@@ -178,6 +178,53 @@ func parseImport(arg string) Import {
 	}
 	im.Media = after
 	return im
+}
+
+// urlTokenEnd returns the index just after the closing ')' of a url() token
+// at the start of s, or -1. A ')' inside quotes does not close the token.
+func urlTokenEnd(s string) int {
+	if len(s) < 4 || !strings.EqualFold(s[:4], "url(") {
+		return -1
+	}
+	var quote byte
+	depth := 1
+	for i := 4; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == '\\' && i+1 < len(s) {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '/' && i+1 < len(s) && s[i+1] == '*' {
+			end := strings.Index(s[i+2:], "*/")
+			if end < 0 {
+				return -1
+			}
+			i += 2 + end + 1
+			continue
+		}
+		if c == '\\' && i+1 < len(s) {
+			i++
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return -1
 }
 
 func unquote(s string) string {

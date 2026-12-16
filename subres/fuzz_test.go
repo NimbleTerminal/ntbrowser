@@ -62,6 +62,12 @@ func FuzzImports(f *testing.F) {
 	f.Add(`@import url(a.css); @import "late.css";`)
 	f.Add(`@import0;@import"0";`)
 	f.Add(`@import" 0";`)
+	f.Add(`@import url(")");`)
+	f.Add(`@import url("00)")00000000"0";`)
+	f.Add(`@ import url(0);`)
+	f.Add(`@import"0"[;`)
+	f.Add(`@ChArset[;@import url(0);`)
+	f.Add(`@import[;@import"0";`)
 	f.Fuzz(func(t *testing.T, css string) {
 		if len(css) > 32<<10 {
 			return
