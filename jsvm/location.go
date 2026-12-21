@@ -3,7 +3,7 @@
 package jsvm
 
 import (
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	weburl "github.com/nlnwa/whatwg-url/url"
 )
 
@@ -46,17 +46,17 @@ func (s *Sandbox) installLocation() {
 	o := vm.NewObject()
 	p := vm.NewObject()
 	_ = o.SetPrototype(p)
-	ctor := vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(vm.GlobalObject(), "Location", ctor)
-	_ = o.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("Location"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
-	check := func(v goja.Value) {
+	_ = o.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("Location"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
+	check := func(v sobek.Value) {
 		if v != o {
 			panic(vm.NewTypeError("not a Location"))
 		}
 	}
-	s.accessor(o, "href", func(v goja.Value) goja.Value { check(v); return vm.ToValue(s.cfg.Location) }, func(t, v goja.Value) { check(t); s.requestLocation(v.String(), "assign") })
+	s.accessor(o, "href", func(v sobek.Value) sobek.Value { check(v); return vm.ToValue(s.cfg.Location) }, func(t, v sobek.Value) { check(t); s.requestLocation(v.String(), "assign") })
 	for _, part := range []struct {
 		name string
 		get  func(*weburl.Url) string
@@ -71,9 +71,9 @@ func (s *Sandbox) installLocation() {
 		{"hash", (*weburl.Url).Hash, (*weburl.Url).SetHash},
 		{"origin", anchorOrigin, nil},
 	} {
-		var setter func(goja.Value, goja.Value)
+		var setter func(sobek.Value, sobek.Value)
 		if part.set != nil {
-			setter = func(t, v goja.Value) {
+			setter = func(t, v sobek.Value) {
 				check(t)
 				value := v.String()
 				if len(value) > 2048 {
@@ -91,7 +91,7 @@ func (s *Sandbox) installLocation() {
 				s.requestLocation(u.Href(false), "assign")
 			}
 		}
-		s.accessor(o, part.name, func(t goja.Value) goja.Value {
+		s.accessor(o, part.name, func(t sobek.Value) sobek.Value {
 			check(t)
 			u := s.locationURL()
 			if u == nil {
@@ -101,7 +101,7 @@ func (s *Sandbox) installLocation() {
 		}, setter)
 	}
 	for _, mode := range []string{"assign", "replace", "reload"} {
-		defineFrozen(o, mode, vm.ToValue(func(c goja.FunctionCall) goja.Value {
+		defineFrozen(o, mode, vm.ToValue(func(c sobek.FunctionCall) sobek.Value {
 			check(c.This)
 			raw := s.cfg.Location
 			if mode != "reload" {
@@ -111,12 +111,12 @@ func (s *Sandbox) installLocation() {
 				raw = c.Argument(0).String()
 			}
 			s.requestLocation(raw, mode)
-			return goja.Undefined()
+			return sobek.Undefined()
 		}))
 	}
-	defineFrozen(o, "toString", vm.ToValue(func(c goja.FunctionCall) goja.Value { check(c.This); return vm.ToValue(s.cfg.Location) }))
-	for _, obj := range []*goja.Object{vm.GlobalObject(), s.docObj} {
-		s.accessor(obj, "location", func(goja.Value) goja.Value { return o }, func(_ goja.Value, v goja.Value) { s.requestLocation(v.String(), "assign") })
+	defineFrozen(o, "toString", vm.ToValue(func(c sobek.FunctionCall) sobek.Value { check(c.This); return vm.ToValue(s.cfg.Location) }))
+	for _, obj := range []*sobek.Object{vm.GlobalObject(), s.docObj} {
+		s.accessor(obj, "location", func(sobek.Value) sobek.Value { return o }, func(_ sobek.Value, v sobek.Value) { s.requestLocation(v.String(), "assign") })
 	}
 }
 

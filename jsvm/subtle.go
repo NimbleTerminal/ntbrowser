@@ -9,7 +9,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	wc "nimbleterminal.dev/ntbrowser/internal/webcrypto"
 )
 
@@ -19,12 +19,12 @@ type CryptoHost interface{ RunCrypto(work func() func()) bool }
 
 type subtleBinding struct {
 	s              *Sandbox
-	proto, handles *goja.Object
-	uint8          goja.Value
+	proto, handles *sobek.Object
+	uint8          sobek.Value
 	pending        int
 }
 
-func (s *Sandbox) installSubtle(crypto, cryptoProto *goja.Object, host CryptoHost) {
+func (s *Sandbox) installSubtle(crypto, cryptoProto *sobek.Object, host CryptoHost) {
 	vm := s.vm
 	proto := s.cryptoPrototype("SubtleCrypto")
 	obj := vm.NewObject()
@@ -35,14 +35,14 @@ func (s *Sandbox) installSubtle(crypto, cryptoProto *goja.Object, host CryptoHos
 	}
 	b := &subtleBinding{s: s, proto: s.cryptoPrototype("CryptoKey"), handles: handles, uint8: vm.Get("Uint8Array")}
 	s.subtle = b
-	s.accessor(cryptoProto, "subtle", func(v goja.Value) goja.Value {
+	s.accessor(cryptoProto, "subtle", func(v sobek.Value) sobek.Value {
 		if v != crypto {
 			panic(vm.NewTypeError("invalid Crypto receiver"))
 		}
 		return obj
 	}, nil)
 	for _, property := range []string{"type", "algorithm", "extractable", "usages"} {
-		s.accessor(b.proto, property, func(v goja.Value) goja.Value {
+		s.accessor(b.proto, property, func(v sobek.Value) sobek.Value {
 			k := b.key(v)
 			switch property {
 			case "type":
@@ -57,7 +57,7 @@ func (s *Sandbox) installSubtle(crypto, cryptoProto *goja.Object, host CryptoHos
 		}, nil)
 	}
 	for method, count := range map[string]int{"digest": 2, "generateKey": 3, "importKey": 5, "exportKey": 2, "sign": 3, "verify": 4, "encrypt": 3, "decrypt": 3, "deriveBits": 2, "deriveKey": 5, "wrapKey": 4, "unwrapKey": 7} {
-		s.cryptoMethod(proto, method, count, func(c goja.FunctionCall) goja.Value {
+		s.cryptoMethod(proto, method, count, func(c sobek.FunctionCall) sobek.Value {
 			promise, resolve, reject := vm.NewPromise()
 			var run func() (any, error)
 			if ex := vm.Try(func() {
@@ -94,7 +94,7 @@ func (s *Sandbox) installSubtle(crypto, cryptoProto *goja.Object, host CryptoHos
 						}
 						return
 					}
-					if e := s.Run(func(*goja.Runtime) error { return settle(value, err) }); e != nil {
+					if e := s.Run(func(*sobek.Runtime) error { return settle(value, err) }); e != nil {
 						s.host.Log("error", e.Error())
 					}
 				}
@@ -106,21 +106,21 @@ func (s *Sandbox) installSubtle(crypto, cryptoProto *goja.Object, host CryptoHos
 		})
 	}
 }
-func (b *subtleBinding) keyState(v goja.Value) *goja.Object {
+func (b *subtleBinding) keyState(v sobek.Value) *sobek.Object {
 	state, e := b.s.privateGet(b.handles, v)
 	if e != nil {
 		panic(e)
 	}
-	o, ok := state.(*goja.Object)
+	o, ok := state.(*sobek.Object)
 	if !ok {
 		panic(b.s.vm.NewTypeError("expected CryptoKey"))
 	}
 	return o
 }
-func (b *subtleBinding) key(v goja.Value) *wc.Key {
+func (b *subtleBinding) key(v sobek.Value) *wc.Key {
 	return b.keyState(v).Get("handle").Export().(*wc.Key)
 }
-func (b *subtleBinding) usesArray(uses []string) *goja.Object {
+func (b *subtleBinding) usesArray(uses []string) *sobek.Object {
 	vm := b.s.vm
 	items := make([]any, len(uses))
 	for i, v := range uses {
@@ -128,7 +128,7 @@ func (b *subtleBinding) usesArray(uses []string) *goja.Object {
 	}
 	return vm.NewArray(items...)
 }
-func (b *subtleBinding) keyAlgorithm(a wc.Algorithm) *goja.Object {
+func (b *subtleBinding) keyAlgorithm(a wc.Algorithm) *sobek.Object {
 	vm := b.s.vm
 	o := vm.NewObject()
 	defineFrozen(o, "name", vm.ToValue(a.Name))
@@ -153,7 +153,7 @@ func (b *subtleBinding) keyAlgorithm(a wc.Algorithm) *goja.Object {
 	}
 	return o
 }
-func (b *subtleBinding) result(v any) goja.Value {
+func (b *subtleBinding) result(v any) sobek.Value {
 	vm := b.s.vm
 	switch x := v.(type) {
 	case []byte:
@@ -179,7 +179,7 @@ func (b *subtleBinding) result(v any) goja.Value {
 		if e != nil {
 			panic(e)
 		}
-		o, e := b.s.jsonParse(goja.Undefined(), vm.ToValue(string(raw)))
+		o, e := b.s.jsonParse(sobek.Undefined(), vm.ToValue(string(raw)))
 		if e != nil {
 			panic(e)
 		}
@@ -191,29 +191,29 @@ func (b *subtleBinding) result(v any) goja.Value {
 		panic("unknown Web Crypto result")
 	}
 }
-func (b *subtleBinding) data(v goja.Value) []byte {
+func (b *subtleBinding) data(v sobek.Value) []byte {
 	data := b.s.bufferSource(v, false)
 	if len(data) > wc.MaxBytes {
 		panic(b.s.eventException("QuotaExceededError", "crypto input exceeds 4 MiB"))
 	}
 	return bytes.Clone(data)
 }
-func (b *subtleBinding) str(v goja.Value, max int) string {
+func (b *subtleBinding) str(v sobek.Value, max int) string {
 	if v == nil {
 		panic(b.s.vm.NewTypeError("missing required value"))
 	}
-	s, ok := v.ToString().(goja.String)
+	s, ok := v.ToString().(sobek.String)
 	if !ok || s.Length() > max {
 		panic(b.s.vm.NewTypeError("invalid crypto string"))
 	}
 	return s.String()
 }
-func (b *subtleBinding) strings(v goja.Value, usage bool) []string {
-	if _, ok := v.(*goja.Object); !ok {
+func (b *subtleBinding) strings(v sobek.Value, usage bool) []string {
+	if _, ok := v.(*sobek.Object); !ok {
 		panic(b.s.vm.NewTypeError("expected a sequence"))
 	}
 	out := []string{}
-	b.s.vm.ForOf(v, func(value goja.Value) bool {
+	b.s.vm.ForOf(v, func(value sobek.Value) bool {
 		u := b.str(value, 32)
 		if len(out) >= 32 {
 			panic(b.s.vm.NewTypeError("too many key usages"))
@@ -230,7 +230,7 @@ func (b *subtleBinding) strings(v goja.Value, usage bool) []string {
 	})
 	return out
 }
-func (b *subtleBinding) number(v goja.Value, max float64) int {
+func (b *subtleBinding) number(v sobek.Value, max float64) int {
 	if v == nil {
 		panic(b.s.vm.NewTypeError("missing algorithm parameter"))
 	}
@@ -240,8 +240,8 @@ func (b *subtleBinding) number(v goja.Value, max float64) int {
 	}
 	return int(n)
 }
-func (b *subtleBinding) algName(v goja.Value) string {
-	if obj, ok := v.(*goja.Object); ok {
+func (b *subtleBinding) algName(v sobek.Value) string {
+	if obj, ok := v.(*sobek.Object); ok {
 		v = obj.Get("name")
 	}
 	name := b.str(v, 128)
@@ -252,7 +252,7 @@ func (b *subtleBinding) algName(v goja.Value) string {
 	}
 	return strings.ToUpper(name)
 }
-func (b *subtleBinding) hashName(v goja.Value) string {
+func (b *subtleBinding) hashName(v sobek.Value) string {
 	name := b.algName(v)
 	switch name {
 	case "SHA-1", "SHA-256", "SHA-384", "SHA-512":
@@ -260,7 +260,7 @@ func (b *subtleBinding) hashName(v goja.Value) string {
 	}
 	panic(b.s.eventException("NotSupportedError", "unsupported digest"))
 }
-func (b *subtleBinding) algorithm(op string, v goja.Value) wc.Algorithm {
+func (b *subtleBinding) algorithm(op string, v sobek.Value) wc.Algorithm {
 	name := b.algName(v)
 	switch name {
 	case "ED25519":
@@ -271,16 +271,16 @@ func (b *subtleBinding) algorithm(op string, v goja.Value) wc.Algorithm {
 	if !wc.Supports(name, op) {
 		panic(b.s.eventException("NotSupportedError", "unsupported algorithm for "+op))
 	}
-	o, ok := v.(*goja.Object)
-	get := func(k string) goja.Value {
+	o, ok := v.(*sobek.Object)
+	get := func(k string) sobek.Value {
 		if ok {
 			return o.Get(k)
 		}
 		return nil
 	}
-	required := func(k string) goja.Value {
+	required := func(k string) sobek.Value {
 		x := get(k)
-		if x == nil || goja.IsUndefined(x) {
+		if x == nil || sobek.IsUndefined(x) {
 			panic(b.s.vm.NewTypeError("missing " + k))
 		}
 		return x
@@ -291,7 +291,7 @@ func (b *subtleBinding) algorithm(op string, v goja.Value) wc.Algorithm {
 	case "HMAC":
 		if setup {
 			a.Hash = b.hashName(required("hash"))
-			if n := get("length"); n != nil && !goja.IsUndefined(n) {
+			if n := get("length"); n != nil && !sobek.IsUndefined(n) {
 				a.Length = b.number(n, math.MaxUint32)
 			}
 		}
@@ -311,7 +311,7 @@ func (b *subtleBinding) algorithm(op string, v goja.Value) wc.Algorithm {
 			a.SaltLength = b.number(required("saltLength"), math.MaxUint32)
 		}
 		if !setup && name == "RSA-OAEP" {
-			if v := get("label"); v != nil && !goja.IsUndefined(v) {
+			if v := get("label"); v != nil && !sobek.IsUndefined(v) {
 				a.Label = b.data(v)
 			}
 		}
@@ -340,10 +340,10 @@ func (b *subtleBinding) algorithm(op string, v goja.Value) wc.Algorithm {
 			case "AES-GCM", "AES-CBC":
 				a.IV = b.data(required("iv"))
 				if name == "AES-GCM" {
-					if n := get("tagLength"); n != nil && !goja.IsUndefined(n) {
+					if n := get("tagLength"); n != nil && !sobek.IsUndefined(n) {
 						a.TagLength = b.number(n, 255)
 					}
-					if d := get("additionalData"); d != nil && !goja.IsUndefined(d) {
+					if d := get("additionalData"); d != nil && !sobek.IsUndefined(d) {
 						a.AdditionalData = b.data(d)
 					}
 				}
@@ -364,8 +364,8 @@ func (b *subtleBinding) algorithm(op string, v goja.Value) wc.Algorithm {
 	}
 	return a
 }
-func (b *subtleBinding) jwk(v goja.Value) *wc.JWK {
-	o, ok := v.(*goja.Object)
+func (b *subtleBinding) jwk(v sobek.Value) *wc.JWK {
+	o, ok := v.(*sobek.Object)
 	if !ok {
 		panic(b.s.vm.NewTypeError("expected JsonWebKey"))
 	}
@@ -374,7 +374,7 @@ func (b *subtleBinding) jwk(v goja.Value) *wc.JWK {
 		name string
 		p    *string
 	}{{"kty", &j.Kty}, {"k", &j.K}, {"alg", &j.Alg}, {"use", &j.Use}, {"crv", &j.Crv}, {"x", &j.X}, {"y", &j.Y}, {"d", &j.D}, {"n", &j.N}, {"e", &j.E}, {"p", &j.P}, {"q", &j.Q}, {"dp", &j.DP}, {"dq", &j.DQ}, {"qi", &j.QI}} {
-		if raw := o.Get(field.name); raw != nil && !goja.IsUndefined(raw) {
+		if raw := o.Get(field.name); raw != nil && !sobek.IsUndefined(raw) {
 			limit := 8192
 			if field.name == "k" {
 				limit = wc.MaxBytes
@@ -382,16 +382,16 @@ func (b *subtleBinding) jwk(v goja.Value) *wc.JWK {
 			*field.p = b.str(raw, limit)
 		}
 	}
-	if ext := o.Get("ext"); ext != nil && !goja.IsUndefined(ext) {
+	if ext := o.Get("ext"); ext != nil && !sobek.IsUndefined(ext) {
 		v := ext.ToBoolean()
 		j.Ext = &v
 	}
-	if ops := o.Get("key_ops"); ops != nil && !goja.IsUndefined(ops) {
+	if ops := o.Get("key_ops"); ops != nil && !sobek.IsUndefined(ops) {
 		j.Ops = b.strings(ops, false)
 	}
 	return j
 }
-func (b *subtleBinding) prepare(op string, c goja.FunctionCall) func() (any, error) {
+func (b *subtleBinding) prepare(op string, c sobek.FunctionCall) func() (any, error) {
 	arg := c.Argument
 	format := func() string {
 		f := b.str(arg(0), 16)
@@ -460,7 +460,7 @@ func (b *subtleBinding) prepare(op string, c goja.FunctionCall) func() (any, err
 		return func() (any, error) { return wc.Crypt(op, a, k, data) }
 	case "deriveBits":
 		bits := -1
-		if n := arg(2); !goja.IsUndefined(n) && !goja.IsNull(n) {
+		if n := arg(2); !sobek.IsUndefined(n) && !sobek.IsNull(n) {
 			bits = b.number(n, math.MaxUint32)
 		}
 		return func() (any, error) { return wc.Derive(op, a, k, bits) }

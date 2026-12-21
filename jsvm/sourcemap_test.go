@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 
 	"nimbleterminal.dev/ntbrowser/dom"
 )
@@ -20,7 +20,7 @@ import (
 // file:// path; errors are swallowed, data only remaps stack positions) and
 // proves the sandbox's compile path does not exhibit it.
 //
-// Control: compiling the same script with goja.Compile *does* read the map
+// Control: compiling the same script with sobek.Compile *does* read the map
 // (the thrown error's frame is remapped to SECRET_SOURCE.js). If the control
 // ever stops observing the remap, this test fails so it cannot silently turn
 // into a no-op.
@@ -36,7 +36,7 @@ func TestSourceMapCommentNeverTouchesFilesystem(t *testing.T) {
 	src := "\nthrow new Error('boom')\n//# sourceMappingURL=file://" + mapPath + "\n"
 
 	srcName := func(err error) string {
-		var ex *goja.Exception
+		var ex *sobek.Exception
 		if !errors.As(err, &ex) || len(ex.Stack()) == 0 {
 			t.Fatalf("expected a JS exception with a stack, got %v", err)
 		}
@@ -44,28 +44,28 @@ func TestSourceMapCommentNeverTouchesFilesystem(t *testing.T) {
 	}
 
 	// Control: the unhardened path reads the map file.
-	prg, err := goja.Compile("page.js", src, false)
+	prg, err := sobek.Compile("page.js", src, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = goja.New().RunProgram(prg)
+	_, err = sobek.New().RunProgram(prg)
 	if got := srcName(err); !strings.Contains(got, "SECRET_SOURCE.js") {
-		t.Fatalf("control failed: goja.Compile did not apply the source map (src=%q); the oracle is broken", got)
+		t.Fatalf("control failed: sobek.Compile did not apply the source map (src=%q); the oracle is broken", got)
 	}
 
 	// Sandbox path: same script, map must be ignored.
 	tree, _ := dom.Parse(strings.NewReader(""), dom.Limits{})
 	s := New(Config{}, tree, &nopHost{})
 	err = s.Eval("page.js", src)
-	var ex *goja.Exception
+	var ex *sobek.Exception
 	if !errors.As(err, &ex) {
 		// Sandbox.Run wraps exceptions; unwrap by re-running through the raw path
 		// of the sandbox's own program to inspect the frame.
-		ast, perr := goja.Parse("page.js", src, sandboxParserOptions()...)
+		ast, perr := sobek.Parse("page.js", src, sandboxParserOptions()...)
 		if perr != nil {
 			t.Fatal(perr)
 		}
-		prg, cerr := goja.CompileAST(ast, false)
+		prg, cerr := sobek.CompileAST(ast, false)
 		if cerr != nil {
 			t.Fatal(cerr)
 		}

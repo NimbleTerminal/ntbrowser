@@ -6,7 +6,7 @@ package jsvm
 import (
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 // prepareClocks gives Date and performance the same quantization phase, so
@@ -53,17 +53,17 @@ func (s *Sandbox) installPerformance() {
 	p := vm.NewObject()
 	object := vm.NewObject()
 	_ = object.SetPrototype(p)
-	brand := func(this goja.Value) {
+	brand := func(this sobek.Value) {
 		if !this.StrictEquals(object) {
 			panic(vm.NewTypeError("Illegal invocation"))
 		}
 	}
-	ctor := vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(vm.GlobalObject(), "Performance", ctor)
-	s.method(p, "now", func(c goja.FunctionCall) goja.Value { brand(c.This); return vm.ToValue(s.PerformanceNow()) })
-	s.accessor(p, "timeOrigin", func(this goja.Value) goja.Value { brand(this); return vm.ToValue(s.performanceOrigin) }, nil)
+	s.method(p, "now", func(c sobek.FunctionCall) sobek.Value { brand(c.This); return vm.ToValue(s.PerformanceNow()) })
+	s.accessor(p, "timeOrigin", func(this sobek.Value) sobek.Value { brand(this); return vm.ToValue(s.performanceOrigin) }, nil)
 	// Legacy Navigation Timing: the document's fetch and response share the
 	// coarse time origin, nothing finer is exposed, and the load milestones
 	// read 0 ("not available") since the sandbox has no load lifecycle.
@@ -78,14 +78,14 @@ func (s *Sandbox) installPerformance() {
 	for name, v := range map[string]int{"type": 0, "redirectCount": 0, "TYPE_NAVIGATE": 0, "TYPE_RELOAD": 1, "TYPE_BACK_FORWARD": 2, "TYPE_RESERVED": 255} {
 		defineFrozen(navigation, name, vm.ToValue(v))
 	}
-	s.accessor(p, "timing", func(this goja.Value) goja.Value { brand(this); return timing }, nil)
-	s.accessor(p, "navigation", func(this goja.Value) goja.Value { brand(this); return navigation }, nil)
+	s.accessor(p, "timing", func(this sobek.Value) sobek.Value { brand(this); return timing }, nil)
+	s.accessor(p, "navigation", func(this sobek.Value) sobek.Value { brand(this); return navigation }, nil)
 	// No entries are recorded, so the Performance Timeline getters return
 	// fresh empty arrays; pages take that path rather than a missing method.
 	for _, name := range []string{"getEntries", "getEntriesByType", "getEntriesByName"} {
-		s.method(p, name, func(c goja.FunctionCall) goja.Value { brand(c.This); return vm.NewArray() })
+		s.method(p, name, func(c sobek.FunctionCall) sobek.Value { brand(c.This); return vm.NewArray() })
 	}
-	s.method(p, "toJSON", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "toJSON", func(c sobek.FunctionCall) sobek.Value {
 		brand(c.This)
 		out := vm.NewObject()
 		_ = out.Set("timeOrigin", s.performanceOrigin)

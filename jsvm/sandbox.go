@@ -24,8 +24,8 @@ import (
 	"time"
 	"weak"
 
-	"github.com/dop251/goja"
-	"github.com/dop251/goja/parser"
+	"github.com/grafana/sobek"
+	"github.com/grafana/sobek/parser"
 
 	"nimbleterminal.dev/ntbrowser/dom"
 	"nimbleterminal.dev/ntbrowser/sessionstorage"
@@ -81,11 +81,11 @@ type Config struct {
 type Host interface {
 	// QueueTask schedules one future task under the normal watchdog/timer cap.
 	// ClearTimer must not cancel these private task handles.
-	QueueTask(goja.Callable) (int, bool)
+	QueueTask(sobek.Callable) (int, bool)
 	ClearTask(int)
-	SetTimer(delay time.Duration, repeat bool, fn goja.Callable, args []goja.Value) (id int, ok bool)
+	SetTimer(delay time.Duration, repeat bool, fn sobek.Callable, args []sobek.Value) (id int, ok bool)
 	ClearTimer(id int)
-	RequestFrame(fn goja.Callable) int
+	RequestFrame(fn sobek.Callable) int
 	CancelFrame(id int)
 	// Fetch starts a request and later calls done exactly once on the VM goroutine.
 	Fetch(req FetchRequest, done func(FetchResponse, error)) error
@@ -117,9 +117,9 @@ type FetchResponse struct {
 
 // mutationFields is MutationObserver state (mutations.go).
 type mutationFields struct {
-	mutationProto, mutationPromise                                                                *goja.Object
-	mutationNotify                                                                                goja.Value
-	mutationThen                                                                                  goja.Callable
+	mutationProto, mutationPromise                                                                *sobek.Object
+	mutationNotify                                                                                sobek.Value
+	mutationThen                                                                                  sobek.Callable
 	mutationNext                                                                                  uint64
 	mutationObservers                                                                             map[uint64]*mutationObserver
 	mutationOrder, mutationPending                                                                []uint64
@@ -130,11 +130,11 @@ type mutationFields struct {
 
 // frameFields is child frames and shared frame DOM handles.
 type frameFields struct {
-	foreignNodes    map[DOMRef]*goja.Object
-	foreignRefs     map[*goja.Object]DOMRef
+	foreignNodes    map[DOMRef]*sobek.Object
+	foreignRefs     map[*sobek.Object]DOMRef
 	foreignPins     map[dom.NodeID]int
-	iframeProto     *goja.Object
-	frameWindows    map[uint64]*goja.Object
+	iframeProto     *sobek.Object
+	frameWindows    map[uint64]*sobek.Object
 	frameChildCount int
 }
 
@@ -145,24 +145,24 @@ type messageFields struct {
 	portMessages              []portMessage
 	messageBytes, messageTask int
 	messageTaskPending        bool
-	cloneMessage              func(goja.Value) (goja.Value, int)
-	emptyMessagePorts         *goja.Object
+	cloneMessage              func(sobek.Value) (sobek.Value, int)
+	emptyMessagePorts         *sobek.Object
 }
 
 // eventFields is event targets, dispatch, abort signals and rejection
 // reporting. The listener counts are in bindingFields with the wrappers
 // they mirror.
 type eventFields struct {
-	signalPins             map[dom.NodeID]*goja.Object
-	specialEventProtos     map[string]*goja.Object
-	specialEventDefaults   map[*goja.Object]map[string]any
-	domExceptionProto      *goja.Object
-	eventTargetProto       *goja.Object
-	eventProto             *goja.Object
-	customEventProto       *goja.Object
-	signalProto            *goja.Object
-	eventPrivate           *goja.Object
-	privateGet, privateSet goja.Callable
+	signalPins             map[dom.NodeID]*sobek.Object
+	specialEventProtos     map[string]*sobek.Object
+	specialEventDefaults   map[*sobek.Object]map[string]any
+	domExceptionProto      *sobek.Object
+	eventTargetProto       *sobek.Object
+	eventProto             *sobek.Object
+	customEventProto       *sobek.Object
+	signalProto            *sobek.Object
+	eventPrivate           *sobek.Object
+	privateGet, privateSet sobek.Callable
 	extraTargetNext        dom.NodeID
 	extraTargets           map[dom.NodeID]bool
 	abortTimers            map[dom.NodeID]int
@@ -178,11 +178,11 @@ type resourceFields struct {
 	writeScriptWarned bool
 	writeScript       dom.NodeID // script whose document.write insertion point writeCursor follows
 	writeCursor       dom.NodeID
-	scriptProto       *goja.Object
+	scriptProto       *sobek.Object
 	scripts           map[dom.NodeID]*scriptState
 	scriptCount       int
 	currentScript     dom.NodeID
-	imageProto        *goja.Object
+	imageProto        *sobek.Object
 	images            map[dom.NodeID]*imageState
 	imageDecodes      int
 	imageSequence     uint64
@@ -192,26 +192,26 @@ type resourceFields struct {
 // the listener counts that mirror them.
 type bindingFields struct {
 	subtle       *subtleBinding
-	bufferSource func(goja.Value, bool) []byte
+	bufferSource func(sobek.Value, bool) []byte
 
-	styleProto                                      *goja.Object
-	styleSym                                        *goja.Symbol
-	nodeListProto                                   *goja.Object
-	collectionProto                                 *goja.Object
+	styleProto                                      *sobek.Object
+	styleSym                                        *sobek.Symbol
+	nodeListProto                                   *sobek.Object
+	collectionProto                                 *sobek.Object
 	mediaLists                                      []*mediaList
-	urlSym, paramsSym                               *goja.Symbol
-	anchorProto                                     *goja.Object
-	relListSym                                      *goja.Symbol
-	nodeProto, fragmentProto, templateProto         *goja.Object
-	htmlProto, shadowProto, inertDoc, documentProto *goja.Object
-	characterProto                                  *goja.Object
-	childrenSym, childNodesSym                      *goja.Symbol
-	elemProto                                       *goja.Object
-	nodeSym                                         *goja.Symbol // wrapper -> NodeID
+	urlSym, paramsSym                               *sobek.Symbol
+	anchorProto                                     *sobek.Object
+	relListSym                                      *sobek.Symbol
+	nodeProto, fragmentProto, templateProto         *sobek.Object
+	htmlProto, shadowProto, inertDoc, documentProto *sobek.Object
+	characterProto                                  *sobek.Object
+	childrenSym, childNodesSym                      *sobek.Symbol
+	elemProto                                       *sobek.Object
+	nodeSym                                         *sobek.Symbol // wrapper -> NodeID
 	// weakW holds every wrapper weakly; strong pins listener-bearing wrappers
 	// of attached nodes. See bindings.go for the lifetime rules.
-	weakW  map[dom.NodeID]weak.Pointer[goja.Object]
-	strong map[dom.NodeID]*goja.Object
+	weakW  map[dom.NodeID]weak.Pointer[sobek.Object]
+	strong map[dom.NodeID]*sobek.Object
 	// listenCount[node][type] mirrors the callbacks stored on wrappers, as
 	// plain integers, so budgets survive wrapper collection.
 	listenCount  map[dom.NodeID]map[string]int
@@ -219,18 +219,18 @@ type bindingFields struct {
 	nListen      int
 	active       dom.NodeID // focused element, 0 = none
 	forms        FormHooks  // host hooks for submit/reset/value writes (forms.go)
-	docObj       *goja.Object
-	responseBody goja.Callable
-	jsonParse    goja.Callable
-	promiseCtor  *goja.Object
+	docObj       *sobek.Object
+	responseBody sobek.Callable
+	jsonParse    sobek.Callable
+	promiseCtor  *sobek.Object
 }
 
 // newBindingFields is the empty state: the maps exist because wrapper
 // finalizers and late host calls may still write after Close.
 func newBindingFields() bindingFields {
 	return bindingFields{
-		weakW:       map[dom.NodeID]weak.Pointer[goja.Object]{},
-		strong:      map[dom.NodeID]*goja.Object{},
+		weakW:       map[dom.NodeID]weak.Pointer[sobek.Object]{},
+		strong:      map[dom.NodeID]*sobek.Object{},
 		listenCount: map[dom.NodeID]map[string]int{},
 		typeCount:   map[string]int{},
 	}
@@ -253,7 +253,7 @@ type Sandbox struct {
 	documentReady     string
 	performanceOrigin float64
 	performanceNow    func() float64
-	vm                *goja.Runtime
+	vm                *sobek.Runtime
 	cfg               Config
 	host              Host
 	tree              *dom.Tree
@@ -271,7 +271,7 @@ type Sandbox struct {
 // while the bridge does Go-side work on the page's behalf (forced GC under
 // budget pressure) so that work is not billed to the script.
 type watchdog struct {
-	vm       *goja.Runtime
+	vm       *sobek.Runtime
 	timer    *time.Timer
 	fired    chan struct{}
 	deadline time.Time
@@ -356,10 +356,10 @@ func New(cfg Config, tree *dom.Tree, host Host) *Sandbox {
 	}
 	s := &Sandbox{cfg: cfg, host: host, tree: tree, performanceOrigin: origin, performanceNow: now,
 		bindingFields: newBindingFields()}
-	s.vm = goja.New()
+	s.vm = sobek.New()
 	s.wd.vm = s.vm
 	s.harden()
-	s.nodeSym = goja.NewSymbol("ntbrowser.node")
+	s.nodeSym = sobek.NewSymbol("ntbrowser.node")
 	s.installEventCore()
 	s.elemProto = s.buildElementProto()
 	s.installFragmentTypes()
@@ -398,12 +398,12 @@ func (s *Sandbox) harden() {
 	// multi-gigabyte Go stack.
 	vm.SetMaxCallStackSize(s.cfg.MaxCallStack)
 	// Deterministic, coarse, host-controlled time and randomness.
-	vm.SetTimeSource(goja.Now(s.cfg.Clock))
-	vm.SetRandSource(goja.RandSource(s.cfg.Rand))
+	vm.SetTimeSource(sobek.Now(s.cfg.Clock))
+	vm.SetRandSource(sobek.RandSource(s.cfg.Rand))
 	// Unhandled rejections surface in the terminal log instead of vanishing.
 	vm.SetPromiseRejectionTracker(s.trackPromiseRejection)
 	// Capture pristine built-ins before any script can monkey-patch them.
-	s.jsonParse, _ = goja.AssertFunction(vm.Get("JSON").ToObject(vm).Get("parse"))
+	s.jsonParse, _ = sobek.AssertFunction(vm.Get("JSON").ToObject(vm).Get("parse"))
 	s.promiseCtor = vm.Get("Promise").ToObject(vm)
 	s.configureDynamicCode()
 }
@@ -411,8 +411,8 @@ func (s *Sandbox) harden() {
 // defineFrozen installs a host API as non-writable, non-configurable. Scripts
 // cannot shadow fetch or document with their own implementations, and a
 // Proxy-wrapped replacement cannot be swapped in later.
-func defineFrozen(obj *goja.Object, name string, v goja.Value) {
-	_ = obj.DefineDataProperty(name, v, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_TRUE)
+func defineFrozen(obj *sobek.Object, name string, v sobek.Value) {
+	_ = obj.DefineDataProperty(name, v, sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_TRUE)
 }
 
 func (s *Sandbox) installGlobals() {
@@ -433,12 +433,12 @@ func (s *Sandbox) installGlobals() {
 		if name == "parent" {
 			v = s.frameWindow(s.cfg.FrameParent)
 		}
-		_ = global.DefineDataProperty(name, v, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
+		_ = global.DefineDataProperty(name, v, sobek.FLAG_TRUE, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
 	}
-	_ = global.DefineDataProperty("length", vm.ToValue(0), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
-	_ = global.DefineDataProperty("opener", goja.Null(), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
-	_ = global.DefineAccessorProperty("frameElement", vm.ToValue(func(goja.FunctionCall) goja.Value { return goja.Null() }), nil, goja.FLAG_TRUE, goja.FLAG_TRUE)
-	_ = global.DefineAccessorProperty("closed", vm.ToValue(func(goja.FunctionCall) goja.Value { return vm.ToValue(false) }), nil, goja.FLAG_TRUE, goja.FLAG_TRUE)
+	_ = global.DefineDataProperty("length", vm.ToValue(0), sobek.FLAG_TRUE, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
+	_ = global.DefineDataProperty("opener", sobek.Null(), sobek.FLAG_TRUE, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
+	_ = global.DefineAccessorProperty("frameElement", vm.ToValue(func(sobek.FunctionCall) sobek.Value { return sobek.Null() }), nil, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
+	_ = global.DefineAccessorProperty("closed", vm.ToValue(func(sobek.FunctionCall) sobek.Value { return vm.ToValue(false) }), nil, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
 	defineFrozen(global, "console", s.consoleObject())
 	doc := s.documentObject()
 	defineFrozen(doc, "defaultView", global)
@@ -450,10 +450,10 @@ func (s *Sandbox) installGlobals() {
 		defineFrozen(selection, name, vm.ToValue(v))
 	}
 	for _, name := range []string{"anchorNode", "focusNode"} {
-		defineFrozen(selection, name, goja.Null())
+		defineFrozen(selection, name, sobek.Null())
 	}
-	defineFrozen(selection, "toString", vm.ToValue(func(goja.FunctionCall) goja.Value { return vm.ToValue("") }))
-	getSelection := vm.ToValue(func(goja.FunctionCall) goja.Value { return selection })
+	defineFrozen(selection, "toString", vm.ToValue(func(sobek.FunctionCall) sobek.Value { return vm.ToValue("") }))
+	getSelection := vm.ToValue(func(sobek.FunctionCall) sobek.Value { return selection })
 	defineFrozen(global, "getSelection", getSelection)
 	defineFrozen(doc, "getSelection", getSelection)
 	defineFrozen(global, "fetch", vm.ToValue(s.fetch))
@@ -477,7 +477,7 @@ func (s *Sandbox) installGlobals() {
 // fn, and converts every failure mode into an error the loop can log.
 // Goja drains the promise job queue when the outermost call returns, so
 // microtasks are included in the slice.
-func (s *Sandbox) Run(fn func(vm *goja.Runtime) error) (err error) {
+func (s *Sandbox) Run(fn func(vm *sobek.Runtime) error) (err error) {
 	if s.disabled {
 		return ErrDisabled
 	}
@@ -520,9 +520,9 @@ func (s *Sandbox) Run(fn func(vm *goja.Runtime) error) (err error) {
 	if err == nil {
 		s.scheduleMutations()
 	}
-	var interrupted *goja.InterruptedError
-	var overflow *goja.StackOverflowError
-	var exception *goja.Exception
+	var interrupted *sobek.InterruptedError
+	var overflow *sobek.StackOverflowError
+	var exception *sobek.Exception
 	// Goja has drained the microtask queue when fn returns. Report only promises
 	// still unhandled, while retaining this turn's active watchdog.
 	if !errors.As(err, &interrupted) && !errors.As(err, &overflow) {
@@ -550,7 +550,7 @@ func (s *Sandbox) Run(fn func(vm *goja.Runtime) error) (err error) {
 	return err
 }
 
-func scriptLocation(stack []goja.StackFrame) string {
+func scriptLocation(stack []sobek.StackFrame) string {
 	for _, frame := range stack {
 		pos := frame.Position()
 		if pos.Line > 0 {
@@ -571,8 +571,8 @@ var excludedGlobals = map[string]bool{"XMLHttpRequest": true, "WebSocket": true,
 // excludedGlobal names the design-excluded global behind a native
 // ReferenceError, or "" for any other exception. The check reads the engine's
 // own error class and message shape; a page can only influence the log level.
-func excludedGlobal(v goja.Value) string {
-	obj, ok := v.(*goja.Object)
+func excludedGlobal(v sobek.Value) string {
+	obj, ok := v.(*sobek.Object)
 	if !ok || obj.ClassName() != "Error" || obj.Get("name").String() != "ReferenceError" {
 		return ""
 	}
@@ -640,7 +640,7 @@ func (s *Sandbox) Close() {
 // Eval compiles and runs page script source in sloppy mode with a stable
 // name for stack traces. Compile errors are returned, not thrown.
 //
-// It must NOT use goja.Compile: that package-level function parses with no
+// It must NOT use sobek.Compile: that package-level function parses with no
 // parser options (runtime.go: compile(name, src, strict, true, nil)), so the
 // WithDisableSourceMaps set on the runtime would be ignored and a
 // "//# sourceMappingURL=/etc/passwd" comment would reach os.ReadFile.
@@ -668,28 +668,28 @@ func (s *Sandbox) Eval(name, src string) error {
 	if len(src) > maxScriptBytes {
 		return fmt.Errorf("ntbrowser/jsvm: script %s over %d bytes", name, maxScriptBytes)
 	}
-	ast, err := goja.Parse(name, src, sandboxParserOptions()...)
+	ast, err := sobek.Parse(name, src, sandboxParserOptions()...)
 	if err != nil {
 		if usesDynamicImport(src, err) {
 			return fmt.Errorf("%w: the script uses import()", ErrModuleSyntax)
 		}
 		return classifyCompileError(err)
 	}
-	prg, err := goja.CompileAST(ast, false)
+	prg, err := sobek.CompileAST(ast, false)
 	if err != nil {
 		return classifyCompileError(err)
 	}
-	return s.Run(func(vm *goja.Runtime) error { _, err := vm.RunProgram(prg); return err })
+	return s.Run(func(vm *sobek.Runtime) error { _, err := vm.RunProgram(prg); return err })
 }
 
 // Call invokes a stored callback under the watchdog.
-func (s *Sandbox) Call(fn goja.Callable, this goja.Value, args ...goja.Value) error {
-	return s.Run(func(vm *goja.Runtime) error { _, err := fn(this, args...); return err })
+func (s *Sandbox) Call(fn sobek.Callable, this sobek.Value, args ...sobek.Value) error {
+	return s.Run(func(vm *sobek.Runtime) error { _, err := fn(this, args...); return err })
 }
 
 // CallWithinBudget preserves the per-entry watchdog while shortening it to
 // the remaining host batch budget. Only the VM owner may call this method.
-func (s *Sandbox) CallWithinBudget(budget time.Duration, fn goja.Callable, this goja.Value, args ...goja.Value) error {
+func (s *Sandbox) CallWithinBudget(budget time.Duration, fn sobek.Callable, this sobek.Value, args ...sobek.Value) error {
 	if budget <= 0 {
 		return errors.New("animation frame budget exhausted")
 	}
@@ -701,9 +701,9 @@ func (s *Sandbox) CallWithinBudget(budget time.Duration, fn goja.Callable, this 
 
 // ---- timers and frames: thin shims over Host ----
 
-func (s *Sandbox) timerFunc(repeat bool) func(goja.FunctionCall) goja.Value {
-	return func(call goja.FunctionCall) goja.Value {
-		fn, ok := goja.AssertFunction(call.Argument(0))
+func (s *Sandbox) timerFunc(repeat bool) func(sobek.FunctionCall) sobek.Value {
+	return func(call sobek.FunctionCall) sobek.Value {
+		fn, ok := sobek.AssertFunction(call.Argument(0))
 		if !ok {
 			panic(s.vm.NewTypeError("callback must be a function; string callbacks are not supported"))
 		}
@@ -714,7 +714,7 @@ func (s *Sandbox) timerFunc(repeat bool) func(goja.FunctionCall) goja.Value {
 		if delay < 0 {
 			delay = 0
 		}
-		var args []goja.Value
+		var args []sobek.Value
 		if len(call.Arguments) > 2 {
 			args = append(args, call.Arguments[2:]...)
 		}
@@ -726,37 +726,37 @@ func (s *Sandbox) timerFunc(repeat bool) func(goja.FunctionCall) goja.Value {
 	}
 }
 
-func (s *Sandbox) clearTimer(call goja.FunctionCall) goja.Value {
+func (s *Sandbox) clearTimer(call sobek.FunctionCall) sobek.Value {
 	s.host.ClearTimer(int(call.Argument(0).ToInteger()))
-	return goja.Undefined()
+	return sobek.Undefined()
 }
 
-func (s *Sandbox) requestFrame(call goja.FunctionCall) goja.Value {
-	fn, ok := goja.AssertFunction(call.Argument(0))
+func (s *Sandbox) requestFrame(call sobek.FunctionCall) sobek.Value {
+	fn, ok := sobek.AssertFunction(call.Argument(0))
 	if !ok {
 		panic(s.vm.NewTypeError("callback must be a function"))
 	}
 	return s.vm.ToValue(s.host.RequestFrame(fn))
 }
 
-func (s *Sandbox) cancelFrame(call goja.FunctionCall) goja.Value {
+func (s *Sandbox) cancelFrame(call sobek.FunctionCall) sobek.Value {
 	s.host.CancelFrame(int(call.Argument(0).ToInteger()))
-	return goja.Undefined()
+	return sobek.Undefined()
 }
 
 // ---- console: terminal-safe logging ----
 
-func (s *Sandbox) consoleObject() *goja.Object {
+func (s *Sandbox) consoleObject() *sobek.Object {
 	c := s.vm.NewObject()
 	for _, level := range []string{"log", "info", "warn", "error", "debug"} {
 		level := level
-		defineFrozen(c, level, s.vm.ToValue(func(call goja.FunctionCall) goja.Value {
+		defineFrozen(c, level, s.vm.ToValue(func(call sobek.FunctionCall) sobek.Value {
 			parts := make([]string, 0, len(call.Arguments))
 			for _, a := range call.Arguments {
 				parts = append(parts, safeString(a))
 			}
 			s.host.Log(level, strings.Join(parts, " "))
-			return goja.Undefined()
+			return sobek.Undefined()
 		}))
 	}
 	return c
@@ -767,20 +767,20 @@ func (s *Sandbox) consoleObject() *goja.Object {
 // cursor moves, Kitty graphics commands) into the host's status line or log.
 // jsError is the only way the sandbox turns a Go error into something the
 // page can catch: a plain TypeError whose message is control-stripped and
-// capped. Never goja.NewGoError, which attaches the Go error itself as a
+// capped. Never sobek.NewGoError, which attaches the Go error itself as a
 // reflected `value` property with readable, callable and writable Go fields
 // (spec §2 anti-goal; TestOnlyHardenedCompilePath forbids it statically,
 // TestErrorsNeverCarryGoValues checks what a page can see).
-func jsError(vm *goja.Runtime, err error) *goja.Object {
+func jsError(vm *sobek.Runtime, err error) *sobek.Object {
 	return vm.NewTypeError("%s", safeString(vm.ToValue(err.Error())))
 }
 
-func safeString(v goja.Value) string {
+func safeString(v sobek.Value) string {
 	if v == nil {
 		return "undefined"
 	}
 	var str string
-	if obj, ok := v.(*goja.Object); ok && obj.ClassName() != "Error" {
+	if obj, ok := v.(*sobek.Object); ok && obj.ClassName() != "Error" {
 		if b, err := obj.MarshalJSON(); err == nil {
 			str = string(b)
 		} else {
@@ -807,7 +807,7 @@ func safeString(v goja.Value) string {
 // ToValue converts plain Go scalars/strings for the loop (e.g. rAF
 // timestamps). It must never be handed a struct or pointer: goja would
 // reflect over it and expose Go fields to scripts.
-func (s *Sandbox) ToValue(v any) goja.Value {
+func (s *Sandbox) ToValue(v any) sobek.Value {
 	switch v.(type) {
 	case nil, bool, string, int, int64, float64:
 		return s.vm.ToValue(v)
@@ -894,7 +894,7 @@ func classifyCompileError(err error) error {
 // unsupportedFeature reports a parse or compile failure that names an
 // unimplemented language feature, with the feature's description.
 func unsupportedFeature(err error) (string, bool) {
-	var syntax *goja.CompilerSyntaxError
+	var syntax *sobek.CompilerSyntaxError
 	if !errors.As(err, &syntax) {
 		return "", false
 	}
@@ -913,7 +913,7 @@ func unsupportedFeature(err error) (string, bool) {
 // The parser reports the reserved word's own byte offset, so the check reads a
 // few bytes there and never rescans the source.
 func usesDynamicImport(src string, err error) bool {
-	var syntax *goja.CompilerSyntaxError
+	var syntax *sobek.CompilerSyntaxError
 	if !errors.As(err, &syntax) || syntax.Message != "Unexpected reserved word" || syntax.Offset < 0 || syntax.Offset >= len(src) {
 		return false
 	}

@@ -8,19 +8,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
 type messageHost struct {
 	nopHost
-	tasks map[int]goja.Callable
+	tasks map[int]sobek.Callable
 	order []int
 	next  int
 	deny  bool
 }
 
-func (h *messageHost) QueueTask(fn goja.Callable) (int, bool) {
+func (h *messageHost) QueueTask(fn sobek.Callable) (int, bool) {
 	if h.deny {
 		return 0, false
 	}
@@ -33,7 +33,7 @@ func (h *messageHost) ClearTask(id int) { delete(h.tasks, id) }
 func messageSandbox(t *testing.T, cfg Config) (*Sandbox, *messageHost) {
 	t.Helper()
 	tree, _ := dom.Parse(strings.NewReader("<p id=x>x</p>"), dom.Limits{})
-	h := &messageHost{tasks: map[int]goja.Callable{}}
+	h := &messageHost{tasks: map[int]sobek.Callable{}}
 	s := New(cfg, tree, h)
 	t.Cleanup(s.Close)
 	return s, h
@@ -44,7 +44,7 @@ func (h *messageHost) step(s *Sandbox) error {
 		h.order = h.order[1:]
 		if fn := h.tasks[id]; fn != nil {
 			delete(h.tasks, id)
-			return s.Call(fn, goja.Undefined())
+			return s.Call(fn, sobek.Undefined())
 		}
 	}
 	return nil

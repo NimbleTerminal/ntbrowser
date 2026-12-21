@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/jsvm"
 )
 
@@ -15,7 +15,7 @@ func TestMessageTaskBudgetAndCancellationBoundary(t *testing.T) {
 	l := New(context.Background(), Config{Script: jsvm.Config{MaxTimers: 1}}, make(chanSink, 8))
 	l.page = &Page{} // scheduled work belongs to a page
 	h := (*host)(l)
-	fn := func(goja.Value, ...goja.Value) (goja.Value, error) { return goja.Undefined(), nil }
+	fn := func(sobek.Value, ...sobek.Value) (sobek.Value, error) { return sobek.Undefined(), nil }
 	id, ok := h.QueueTask(fn)
 	if !ok {
 		t.Fatal("queue task")

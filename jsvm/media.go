@@ -8,7 +8,7 @@ import (
 	"strings"
 	"weak"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 // MediaState is what window.matchMedia evaluates against: the layout width
@@ -38,7 +38,7 @@ func defaultMedia() MediaState { return MediaState{Width: 800, Height: 600, Colo
 const maxMediaLists = 256
 
 type mediaList struct {
-	ref     weak.Pointer[goja.Object]
+	ref     weak.Pointer[sobek.Object]
 	query   string
 	matches bool
 }
@@ -67,46 +67,46 @@ func (s *Sandbox) installMatchMedia() {
 	vm := s.vm
 	proto := vm.NewObject()
 	_ = proto.SetPrototype(s.eventTargetProto)
-	ctor := vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", proto)
-	_ = ctor.SetPrototype(vm.Get("EventTarget").(*goja.Object))
+	_ = ctor.SetPrototype(vm.Get("EventTarget").(*sobek.Object))
 	defineFrozen(proto, "constructor", ctor)
 	defineFrozen(vm.GlobalObject(), "MediaQueryList", ctor)
-	state := func(t goja.Value) *goja.Object {
+	state := func(t sobek.Value) *sobek.Object {
 		st := s.brand(t, "EventTarget")
 		if !flag(st, "mediaList") {
 			panic(vm.NewTypeError("not a MediaQueryList"))
 		}
 		return st
 	}
-	s.accessor(proto, "media", func(t goja.Value) goja.Value { return value(state(t), "media") }, nil)
-	s.accessor(proto, "matches", func(t goja.Value) goja.Value {
+	s.accessor(proto, "media", func(t sobek.Value) sobek.Value { return value(state(t), "media") }, nil)
+	s.accessor(proto, "matches", func(t sobek.Value) sobek.Value {
 		return vm.ToValue(evalMediaQuery(value(state(t), "media").String(), s.media()))
 	}, nil)
 	s.bindEventHandlers(proto)
-	listenerAlias := func(add bool) func(c goja.FunctionCall) goja.Value {
-		return func(c goja.FunctionCall) goja.Value {
+	listenerAlias := func(add bool) func(c sobek.FunctionCall) sobek.Value {
+		return func(c sobek.FunctionCall) sobek.Value {
 			state(c.This)
 			name := "removeEventListener"
 			if add {
 				name = "addEventListener"
 			}
-			fn, ok := goja.AssertFunction(proto.Get(name))
+			fn, ok := sobek.AssertFunction(proto.Get(name))
 			if !ok {
 				panic(vm.NewTypeError(name + " missing"))
 			}
 			if _, err := fn(c.This, vm.ToValue("change"), c.Argument(0)); err != nil {
 				panic(err)
 			}
-			return goja.Undefined()
+			return sobek.Undefined()
 		}
 	}
 	s.method(proto, "addListener", listenerAlias(true))
 	s.method(proto, "removeListener", listenerAlias(false))
 	// devicePixelRatio is the same host state the resolution queries see:
 	// a layout fact the page already observes, not authority.
-	s.accessor(vm.GlobalObject(), "devicePixelRatio", func(goja.Value) goja.Value { return vm.ToValue(s.media().scale()) }, nil)
-	s.method(vm.GlobalObject(), "matchMedia", func(c goja.FunctionCall) goja.Value {
+	s.accessor(vm.GlobalObject(), "devicePixelRatio", func(sobek.Value) sobek.Value { return vm.ToValue(s.media().scale()) }, nil)
+	s.method(vm.GlobalObject(), "matchMedia", func(c sobek.FunctionCall) sobek.Value {
 		if len(c.Arguments) == 0 {
 			panic(vm.NewTypeError("matchMedia requires a query"))
 		}
@@ -161,7 +161,7 @@ func (s *Sandbox) MediaChanged() error {
 	if len(flipped) == 0 {
 		return nil
 	}
-	return s.Run(func(vm *goja.Runtime) error {
+	return s.Run(func(vm *sobek.Runtime) error {
 		for _, l := range flipped {
 			target := l.ref.Value()
 			if target == nil {

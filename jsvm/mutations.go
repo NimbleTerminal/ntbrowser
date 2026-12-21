@@ -4,7 +4,7 @@ package jsvm
 
 import (
 	"errors"
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"strconv"
 )
@@ -32,20 +32,20 @@ type queuedMutation struct {
 	bytes    int
 }
 type mutationObserver struct {
-	object                    *goja.Object
-	callback                  goja.Callable
+	object                    *sobek.Object
+	callback                  sobek.Callable
 	registrations, transients []mutationRegistration
 	records                   []queuedMutation
 	pending                   bool
 }
 
-func (s *Sandbox) observer(v goja.Value) (uint64, *mutationObserver) {
+func (s *Sandbox) observer(v sobek.Value) (uint64, *mutationObserver) {
 	st := s.brand(v, "MutationObserver")
 	id := uint64(st.Get("id").ToInteger())
 	return id, s.mutationObservers[id]
 }
-func (s *Sandbox) mutationOptions(v goja.Value) mutationOptions {
-	o, ok := v.(*goja.Object)
+func (s *Sandbox) mutationOptions(v sobek.Value) mutationOptions {
+	o, ok := v.(*sobek.Object)
 	if !ok {
 		panic(s.vm.NewTypeError("observer options required"))
 	}
@@ -58,16 +58,16 @@ func (s *Sandbox) mutationOptions(v goja.Value) mutationOptions {
 	ch := value(o, "childList")
 	sub := value(o, "subtree")
 	out := mutationOptions{attributes: a.ToBoolean(), characters: c.ToBoolean(), children: ch.ToBoolean(), subtree: sub.ToBoolean(), attributeOld: ao.ToBoolean(), characterOld: co.ToBoolean()}
-	if goja.IsUndefined(a) && (!goja.IsUndefined(ao) || !goja.IsUndefined(filter)) {
+	if sobek.IsUndefined(a) && (!sobek.IsUndefined(ao) || !sobek.IsUndefined(filter)) {
 		out.attributes = true
 	}
-	if goja.IsUndefined(c) && !goja.IsUndefined(co) {
+	if sobek.IsUndefined(c) && !sobek.IsUndefined(co) {
 		out.characters = true
 	}
-	if !goja.IsUndefined(filter) {
+	if !sobek.IsUndefined(filter) {
 		out.filter = map[string]bool{}
 		count := 0
-		s.vm.ForOf(filter, func(v goja.Value) bool {
+		s.vm.ForOf(filter, func(v sobek.Value) bool {
 			count++
 			if count > 64 {
 				panic(s.eventException("QuotaExceededError", "attribute filter limit reached"))
@@ -87,8 +87,8 @@ func (s *Sandbox) installMutations() {
 	s.mutationPins = map[dom.NodeID]int{}
 	proto := vm.NewObject()
 	s.mutationProto = proto
-	ctor := vm.ToValue(func(c goja.ConstructorCall) *goja.Object {
-		_, ok := goja.AssertFunction(c.Argument(0))
+	ctor := vm.ToValue(func(c sobek.ConstructorCall) *sobek.Object {
+		_, ok := sobek.AssertFunction(c.Argument(0))
 		if !ok {
 			panic(vm.NewTypeError("MutationObserver callback must be callable"))
 		}
@@ -101,11 +101,11 @@ func (s *Sandbox) installMutations() {
 		_ = st.Set("callback", c.Argument(0))
 		s.putPrivate(o, st)
 		return o
-	}).(*goja.Object)
+	}).(*sobek.Object)
 	_ = ctor.Set("prototype", proto)
 	defineFrozen(proto, "constructor", ctor)
 	defineFrozen(vm.GlobalObject(), "MutationObserver", ctor)
-	s.method(proto, "observe", func(c goja.FunctionCall) goja.Value {
+	s.method(proto, "observe", func(c sobek.FunctionCall) sobek.Value {
 		id, _ := s.observer(c.This)
 		node := s.node(c.Argument(0))
 		options := s.mutationOptions(c.Argument(1))
@@ -118,8 +118,8 @@ func (s *Sandbox) installMutations() {
 			if len(s.mutationObservers) >= maxMutationObservers {
 				panic(s.eventException("QuotaExceededError", "too many mutation observers"))
 			}
-			fn, _ := goja.AssertFunction(s.brand(c.This, "MutationObserver").Get("callback"))
-			observer = &mutationObserver{object: c.This.(*goja.Object), callback: fn}
+			fn, _ := sobek.AssertFunction(s.brand(c.This, "MutationObserver").Get("callback"))
+			observer = &mutationObserver{object: c.This.(*sobek.Object), callback: fn}
 		}
 		found := -1
 		for i, r := range observer.registrations {
@@ -144,14 +144,14 @@ func (s *Sandbox) installMutations() {
 			s.mutationRegistrations++
 			s.pinMutation(node, 1)
 		}
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(proto, "disconnect", func(c goja.FunctionCall) goja.Value {
+	s.method(proto, "disconnect", func(c sobek.FunctionCall) sobek.Value {
 		id, _ := s.observer(c.This)
 		s.disconnectObserver(id)
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(proto, "takeRecords", func(c goja.FunctionCall) goja.Value {
+	s.method(proto, "takeRecords", func(c sobek.FunctionCall) sobek.Value {
 		_, o := s.observer(c.This)
 		if o == nil {
 			return vm.NewArray()
@@ -161,11 +161,11 @@ func (s *Sandbox) installMutations() {
 	// Capture the native Promise reaction mechanism, with a private promise whose
 	// constructor cannot be redirected through page-controlled species getters.
 	promise, resolve, _ := vm.NewPromise()
-	_ = resolve(goja.Undefined())
-	s.mutationPromise = vm.ToValue(promise).(*goja.Object)
-	defineFrozen(s.mutationPromise, "constructor", goja.Undefined())
-	s.mutationThen, _ = goja.AssertFunction(s.promiseCtor.Get("prototype").(*goja.Object).Get("then"))
-	s.mutationNotify = vm.ToValue(func(goja.FunctionCall) goja.Value { s.notifyMutations(); return goja.Undefined() })
+	_ = resolve(sobek.Undefined())
+	s.mutationPromise = vm.ToValue(promise).(*sobek.Object)
+	defineFrozen(s.mutationPromise, "constructor", sobek.Undefined())
+	s.mutationThen, _ = sobek.AssertFunction(s.promiseCtor.Get("prototype").(*sobek.Object).Get("then"))
+	s.mutationNotify = vm.ToValue(func(sobek.FunctionCall) sobek.Value { s.notifyMutations(); return sobek.Undefined() })
 	s.tree.SetMutationHook(s.queueMutation)
 }
 func (s *Sandbox) pinMutation(n *dom.Node, delta int) {
@@ -347,23 +347,23 @@ func (s *Sandbox) scheduleMutations() {
 		panic(err)
 	}
 }
-func (s *Sandbox) mutationNodeList(nodes []*dom.Node) *goja.Object {
+func (s *Sandbox) mutationNodeList(nodes []*dom.Node) *sobek.Object {
 	out := s.vm.NewObject()
 	for i, n := range nodes {
 		defineFrozen(out, strconv.Itoa(i), s.wrap(n))
 	}
 	defineFrozen(out, "length", s.vm.ToValue(len(nodes)))
-	s.method(out, "item", func(c goja.FunctionCall) goja.Value {
+	s.method(out, "item", func(c sobek.FunctionCall) sobek.Value {
 		i := webIDLUint32(c.Argument(0))
 		if uint64(i) >= uint64(len(nodes)) {
-			return goja.Null()
+			return sobek.Null()
 		}
 		return out.Get(strconv.Itoa(int(i)))
 	})
-	_ = out.SetSymbol(goja.SymIterator, s.vm.ToValue(func(goja.FunctionCall) goja.Value {
+	_ = out.SetSymbol(sobek.SymIterator, s.vm.ToValue(func(sobek.FunctionCall) sobek.Value {
 		i := 0
 		it := s.vm.NewObject()
-		s.method(it, "next", func(goja.FunctionCall) goja.Value {
+		s.method(it, "next", func(sobek.FunctionCall) sobek.Value {
 			r := s.vm.NewObject()
 			_ = r.Set("done", i >= len(nodes))
 			if i < len(nodes) {
@@ -376,7 +376,7 @@ func (s *Sandbox) mutationNodeList(nodes []*dom.Node) *goja.Object {
 	}))
 	return out
 }
-func (s *Sandbox) takeMutationRecords(o *mutationObserver) *goja.Object {
+func (s *Sandbox) takeMutationRecords(o *mutationObserver) *sobek.Object {
 	records := o.records
 	out := s.vm.NewArray()
 	for i, r := range records {
@@ -388,7 +388,7 @@ func (s *Sandbox) takeMutationRecords(o *mutationObserver) *goja.Object {
 		defineFrozen(record, "type", s.vm.ToValue(m.Type))
 		defineFrozen(record, "addedNodes", s.mutationNodeList(m.Added))
 		defineFrozen(record, "removedNodes", s.mutationNodeList(m.Removed))
-		name, old := goja.Value(goja.Null()), goja.Value(goja.Null())
+		name, old := sobek.Value(sobek.Null()), sobek.Value(sobek.Null())
 		if m.Type == "attributes" {
 			name = s.vm.ToValue(m.AttributeName)
 		}
@@ -396,7 +396,7 @@ func (s *Sandbox) takeMutationRecords(o *mutationObserver) *goja.Object {
 			old = s.vm.ToValue(m.OldValue)
 		}
 		defineFrozen(record, "attributeName", name)
-		defineFrozen(record, "attributeNamespace", goja.Null())
+		defineFrozen(record, "attributeNamespace", sobek.Null())
 		defineFrozen(record, "oldValue", old)
 		_ = out.Set(strconv.Itoa(i), record)
 	}
@@ -424,8 +424,8 @@ func (s *Sandbox) notifyMutations() {
 		}
 		records := s.takeMutationRecords(o)
 		if _, err := o.callback(o.object, records, o.object); err != nil {
-			var interrupted *goja.InterruptedError
-			var overflow *goja.StackOverflowError
+			var interrupted *sobek.InterruptedError
+			var overflow *sobek.StackOverflowError
 			if errors.As(err, &interrupted) || errors.As(err, &overflow) {
 				panic(err)
 			}
@@ -442,5 +442,5 @@ func (s *Sandbox) FlushMutations() error {
 	if s.disabled || len(s.mutationPending) == 0 && len(s.disclosureOrder) == 0 {
 		return nil
 	}
-	return s.Run(func(*goja.Runtime) error { return nil })
+	return s.Run(func(*sobek.Runtime) error { return nil })
 }

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dop251/goja"
-	"github.com/dop251/goja/parser"
+	"github.com/grafana/sobek"
+	"github.com/grafana/sobek/parser"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
@@ -88,13 +88,13 @@ func TestNativeDynamicCompilationDisablesSourceMaps(t *testing.T) {
 		t.Run(expr, func(t *testing.T) {
 			calls := 0
 			loader := func(string) ([]byte, error) { calls++; return []byte(mapJSON), nil }
-			run := func(vm *goja.Runtime) {
+			run := func(vm *sobek.Runtime) {
 				_ = vm.Set("payload", "1;\n//# sourceMappingURL=file:///not-readable-by-page.map\n")
-				ast, err := goja.Parse("test.js", expr, parser.WithDisableSourceMaps)
+				ast, err := sobek.Parse("test.js", expr, parser.WithDisableSourceMaps)
 				if err != nil {
 					t.Fatal(err)
 				}
-				program, err := goja.CompileAST(ast, false)
+				program, err := sobek.CompileAST(ast, false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -102,7 +102,7 @@ func TestNativeDynamicCompilationDisablesSourceMaps(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			control := goja.New()
+			control := sobek.New()
 			control.SetParserOptions(parser.WithSourceMapLoader(loader))
 			run(control)
 			if calls == 0 {

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	weburl "github.com/nlnwa/whatwg-url/url"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
@@ -16,7 +16,7 @@ import (
 // In particular href/target/download/ping assignments cannot navigate, create
 // a window, write a file, or issue a request. Reader activation stays in loop
 // and app, where navigation and network policies are enforced.
-func (s *Sandbox) anchorNode(v goja.Value) *dom.Node {
+func (s *Sandbox) anchorNode(v sobek.Value) *dom.Node {
 	n := s.node(v)
 	if n.Tag() != "a" {
 		panic(s.vm.NewTypeError("not an HTMLAnchorElement"))
@@ -66,13 +66,13 @@ func (s *Sandbox) installAnchors() {
 	p := s.vm.NewObject()
 	s.anchorProto = p
 	_ = p.SetPrototype(s.htmlProto)
-	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := s.vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(s.vm.GlobalObject(), "HTMLAnchorElement", ctor)
-	s.relListSym = goja.NewSymbol("ntbrowser.relList")
-	s.accessor(p, "href", func(t goja.Value) goja.Value { return s.vm.ToValue(s.anchorHref(s.anchorNode(t))) }, func(t, v goja.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), "href", v.String())) })
-	s.method(p, "toString", func(c goja.FunctionCall) goja.Value { return s.vm.ToValue(s.anchorHref(s.anchorNode(c.This))) })
+	s.relListSym = sobek.NewSymbol("ntbrowser.relList")
+	s.accessor(p, "href", func(t sobek.Value) sobek.Value { return s.vm.ToValue(s.anchorHref(s.anchorNode(t))) }, func(t, v sobek.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), "href", v.String())) })
+	s.method(p, "toString", func(c sobek.FunctionCall) sobek.Value { return s.vm.ToValue(s.anchorHref(s.anchorNode(c.This))) })
 	for _, part := range []struct {
 		name string
 		get  func(*weburl.Url) string
@@ -89,9 +89,9 @@ func (s *Sandbox) installAnchors() {
 		{"hash", (*weburl.Url).Hash, (*weburl.Url).SetHash},
 		{"origin", anchorOrigin, nil},
 	} {
-		var setter func(goja.Value, goja.Value)
+		var setter func(sobek.Value, sobek.Value)
 		if part.set != nil {
-			setter = func(t, v goja.Value) {
+			setter = func(t, v sobek.Value) {
 				n := s.anchorNode(t)
 				value := v.String()
 				if len(value) > dom.DefaultLimits.TextBytes {
@@ -105,7 +105,7 @@ func (s *Sandbox) installAnchors() {
 				s.must(s.tree.SetAttr(n, "href", u.Href(false)))
 			}
 		}
-		s.accessor(p, part.name, func(t goja.Value) goja.Value {
+		s.accessor(p, part.name, func(t sobek.Value) sobek.Value {
 			u := s.anchorURL(s.anchorNode(t))
 			if u == nil {
 				if part.name == "protocol" {
@@ -117,9 +117,9 @@ func (s *Sandbox) installAnchors() {
 		}, setter)
 	}
 	for _, name := range []string{"target", "download", "ping", "rel", "hreflang", "type"} {
-		s.accessor(p, name, func(t goja.Value) goja.Value { v, _ := s.anchorNode(t).Attr(name); return s.vm.ToValue(v) }, func(t, v goja.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), name, v.String())) })
+		s.accessor(p, name, func(t sobek.Value) sobek.Value { v, _ := s.anchorNode(t).Attr(name); return s.vm.ToValue(v) }, func(t, v sobek.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), name, v.String())) })
 	}
-	s.accessor(p, "referrerPolicy", func(t goja.Value) goja.Value {
+	s.accessor(p, "referrerPolicy", func(t sobek.Value) sobek.Value {
 		v, _ := s.anchorNode(t).Attr("referrerpolicy")
 		v = strings.ToLower(v)
 		switch v {
@@ -127,16 +127,16 @@ func (s *Sandbox) installAnchors() {
 			return s.vm.ToValue(v)
 		}
 		return s.vm.ToValue("")
-	}, func(t, v goja.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), "referrerpolicy", v.String())) })
-	s.accessor(p, "text", func(t goja.Value) goja.Value { return s.vm.ToValue(dom.TextContent(s.anchorNode(t))) }, func(t, v goja.Value) { s.anchorNode(t); s.setText(t, v) })
-	s.accessor(p, "relList", func(t goja.Value) goja.Value {
+	}, func(t, v sobek.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), "referrerpolicy", v.String())) })
+	s.accessor(p, "text", func(t sobek.Value) sobek.Value { return s.vm.ToValue(dom.TextContent(s.anchorNode(t))) }, func(t, v sobek.Value) { s.anchorNode(t); s.setText(t, v) })
+	s.accessor(p, "relList", func(t sobek.Value) sobek.Value {
 		s.anchorNode(t)
-		w := t.(*goja.Object)
+		w := t.(*sobek.Object)
 		if list := w.GetSymbol(s.relListSym); list != nil {
 			return list
 		}
 		list := s.anchorRelList(w)
-		_ = w.DefineDataPropertySymbol(s.relListSym, list, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+		_ = w.DefineDataPropertySymbol(s.relListSym, list, sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 		return list
-	}, func(t, v goja.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), "rel", v.String())) })
+	}, func(t, v sobek.Value) { s.must(s.tree.SetAttr(s.anchorNode(t), "rel", v.String())) })
 }

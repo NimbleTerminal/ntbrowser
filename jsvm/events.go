@@ -9,43 +9,43 @@ import (
 	"strconv"
 	"weak"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
-func value(o *goja.Object, key string) goja.Value {
+func value(o *sobek.Object, key string) sobek.Value {
 	if o == nil {
-		return goja.Undefined()
+		return sobek.Undefined()
 	}
 	v := o.Get(key)
 	if v == nil {
-		return goja.Undefined()
+		return sobek.Undefined()
 	}
 	return v
 }
-func flag(o *goja.Object, key string) bool { return value(o, key).ToBoolean() }
-func (s *Sandbox) record() *goja.Object    { o := s.vm.NewObject(); _ = o.SetPrototype(nil); return o }
-func (s *Sandbox) private(v goja.Value) *goja.Object {
+func flag(o *sobek.Object, key string) bool { return value(o, key).ToBoolean() }
+func (s *Sandbox) record() *sobek.Object    { o := s.vm.NewObject(); _ = o.SetPrototype(nil); return o }
+func (s *Sandbox) private(v sobek.Value) *sobek.Object {
 	r, err := s.privateGet(s.eventPrivate, v)
 	if err != nil {
 		panic(err)
 	}
-	o, _ := r.(*goja.Object)
+	o, _ := r.(*sobek.Object)
 	return o
 }
-func (s *Sandbox) putPrivate(key goja.Value, state *goja.Object) {
+func (s *Sandbox) putPrivate(key sobek.Value, state *sobek.Object) {
 	if _, err := s.privateSet(s.eventPrivate, key, state); err != nil {
 		panic(err)
 	}
 }
-func (s *Sandbox) brand(v goja.Value, kind string) *goja.Object {
+func (s *Sandbox) brand(v sobek.Value, kind string) *sobek.Object {
 	state := s.private(v)
 	if state == nil || value(state, "kind").String() != kind {
 		panic(s.vm.NewTypeError("not a " + kind))
 	}
 	return state
 }
-func (s *Sandbox) registerEventTarget(w *goja.Object, id dom.NodeID) {
+func (s *Sandbox) registerEventTarget(w *sobek.Object, id dom.NodeID) {
 	if s.private(w) != nil {
 		return
 	}
@@ -69,10 +69,10 @@ func (s *Sandbox) registerEventTarget(w *goja.Object, id dom.NodeID) {
 	_ = state.Set("handlers", s.record())
 	s.putPrivate(w, state)
 }
-func (s *Sandbox) listenerList(w *goja.Object, typ string, create bool) *goja.Object {
+func (s *Sandbox) listenerList(w *sobek.Object, typ string, create bool) *sobek.Object {
 	state := s.brand(w, "EventTarget")
-	bag := state.Get("listeners").(*goja.Object)
-	arr, _ := bag.Get(typ).(*goja.Object)
+	bag := state.Get("listeners").(*sobek.Object)
+	arr, _ := bag.Get(typ).(*sobek.Object)
 	if arr == nil && create {
 		arr = s.vm.NewArray()
 		_ = arr.SetPrototype(nil)
@@ -80,74 +80,74 @@ func (s *Sandbox) listenerList(w *goja.Object, typ string, create bool) *goja.Ob
 	}
 	return arr
 }
-func arrayValues(arr *goja.Object) []goja.Value {
+func arrayValues(arr *sobek.Object) []sobek.Value {
 	if arr == nil {
 		return nil
 	}
 	n := int(arr.Get("length").ToInteger())
-	out := make([]goja.Value, 0, n)
+	out := make([]sobek.Value, 0, n)
 	for i := 0; i < n; i++ {
 		out = append(out, arr.Get(strconv.Itoa(i)))
 	}
 	return out
 }
-func (s *Sandbox) eventTargetThis(v goja.Value) *goja.Object {
-	if goja.IsNull(v) || goja.IsUndefined(v) {
+func (s *Sandbox) eventTargetThis(v sobek.Value) *sobek.Object {
+	if sobek.IsNull(v) || sobek.IsUndefined(v) {
 		v = s.vm.GlobalObject()
 	}
 	s.brand(v, "EventTarget")
-	return v.(*goja.Object)
+	return v.(*sobek.Object)
 }
-func (s *Sandbox) bindEventTarget(p *goja.Object) {
-	s.method(p, "addEventListener", func(c goja.FunctionCall) goja.Value {
+func (s *Sandbox) bindEventTarget(p *sobek.Object) {
+	s.method(p, "addEventListener", func(c sobek.FunctionCall) sobek.Value {
 		target := s.eventTargetThis(c.This)
 		if len(c.Arguments) < 2 {
 			panic(s.vm.NewTypeError("missing event listener arguments"))
 		}
 		s.addEventListener(target, c.Argument(0).String(), c.Argument(1), c.Argument(2))
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(p, "removeEventListener", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "removeEventListener", func(c sobek.FunctionCall) sobek.Value {
 		target := s.eventTargetThis(c.This)
 		if len(c.Arguments) < 2 {
 			panic(s.vm.NewTypeError("missing event listener arguments"))
 		}
 		capture := false
-		if o, ok := c.Argument(2).(*goja.Object); ok {
+		if o, ok := c.Argument(2).(*sobek.Object); ok {
 			capture = flag(o, "capture")
 		} else {
 			capture = c.Argument(2).ToBoolean()
 		}
 		s.removeEventListener(target, c.Argument(0).String(), c.Argument(1), capture)
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(p, "dispatchEvent", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "dispatchEvent", func(c sobek.FunctionCall) sobek.Value {
 		target := s.eventTargetThis(c.This)
 		state := s.brand(c.Argument(0), "Event")
 		if flag(state, "dispatching") || !flag(state, "initialized") {
 			panic(s.eventException("InvalidStateError", "event is already dispatching or uninitialized"))
 		}
 		_ = state.Set("trusted", false)
-		canceled, err := s.dispatchEvent(target, c.Argument(0).(*goja.Object))
+		canceled, err := s.dispatchEvent(target, c.Argument(0).(*sobek.Object))
 		if err != nil {
 			panic(err)
 		}
 		return s.vm.ToValue(!canceled)
 	})
 }
-func (s *Sandbox) addEventListener(w *goja.Object, typ string, callback, options goja.Value) {
-	if goja.IsNull(callback) || goja.IsUndefined(callback) {
+func (s *Sandbox) addEventListener(w *sobek.Object, typ string, callback, options sobek.Value) {
+	if sobek.IsNull(callback) || sobek.IsUndefined(callback) {
 		return
 	}
-	if _, ok := callback.(*goja.Object); !ok {
+	if _, ok := callback.(*sobek.Object); !ok {
 		panic(s.vm.NewTypeError("listener must be an object or function"))
 	}
 	capture, once, passive := false, false, false
-	signal := goja.Undefined()
-	if o, ok := options.(*goja.Object); ok {
+	signal := sobek.Undefined()
+	if o, ok := options.(*sobek.Object); ok {
 		capture = flag(o, "capture")
 		once = flag(o, "once")
-		if v := value(o, "passive"); !goja.IsUndefined(v) {
+		if v := value(o, "passive"); !sobek.IsUndefined(v) {
 			passive = v.ToBoolean()
 		} else {
 			passive = s.defaultPassive(w, typ)
@@ -157,7 +157,7 @@ func (s *Sandbox) addEventListener(w *goja.Object, typ string, callback, options
 		capture = options.ToBoolean()
 		passive = s.defaultPassive(w, typ)
 	}
-	if !goja.IsUndefined(signal) && !goja.IsNull(signal) {
+	if !sobek.IsUndefined(signal) && !sobek.IsNull(signal) {
 		st := s.brand(signal, "EventTarget")
 		if !flag(st, "signal") {
 			panic(s.vm.NewTypeError("signal must be AbortSignal"))
@@ -167,7 +167,7 @@ func (s *Sandbox) addEventListener(w *goja.Object, typ string, callback, options
 		}
 	}
 	for _, v := range arrayValues(s.listenerList(w, typ, false)) {
-		r := v.(*goja.Object)
+		r := v.(*sobek.Object)
 		if flag(r, "capture") == capture && value(r, "callback").StrictEquals(callback) {
 			return
 		}
@@ -203,7 +203,7 @@ func (s *Sandbox) addEventListener(w *goja.Object, typ string, callback, options
 		}
 	}
 }
-func (s *Sandbox) removeRecord(w *goja.Object, typ string, record *goja.Object) {
+func (s *Sandbox) removeRecord(w *sobek.Object, typ string, record *sobek.Object) {
 	if flag(record, "removed") {
 		return
 	}
@@ -216,7 +216,7 @@ func (s *Sandbox) removeRecord(w *goja.Object, typ string, record *goja.Object) 
 			_ = kept.Set(strconv.Itoa(int(kept.Get("length").ToInteger())), v)
 		}
 	}
-	bag := s.brand(w, "EventTarget").Get("listeners").(*goja.Object)
+	bag := s.brand(w, "EventTarget").Get("listeners").(*sobek.Object)
 	if kept.Get("length").ToInteger() == 0 {
 		_ = bag.Delete(typ)
 	} else {
@@ -245,9 +245,9 @@ func (s *Sandbox) removeRecord(w *goja.Object, typ string, record *goja.Object) 
 		s.refreshSignalPin(w)
 	}
 }
-func (s *Sandbox) removeEventListener(w *goja.Object, typ string, callback goja.Value, capture bool) {
+func (s *Sandbox) removeEventListener(w *sobek.Object, typ string, callback sobek.Value, capture bool) {
 	for _, v := range arrayValues(s.listenerList(w, typ, false)) {
-		r := v.(*goja.Object)
+		r := v.(*sobek.Object)
 		if flag(r, "capture") == capture && value(r, "callback").StrictEquals(callback) {
 			s.removeRecord(w, typ, r)
 			return
@@ -301,7 +301,7 @@ func (s *Sandbox) Dispatch(ev Event) (prevented bool, err error) {
 			target = n
 		}
 	}
-	run := func(*goja.Runtime) error {
+	run := func(*sobek.Runtime) error {
 		proto := s.eventProto
 		switch ev.Type {
 		case "keydown", "keyup", "keypress":
@@ -317,7 +317,7 @@ func (s *Sandbox) Dispatch(ev Event) (prevented bool, err error) {
 		_ = state.Set("trusted", true)
 		_ = state.Set("key", ev.Key)
 		_ = state.Set("href", ev.Href)
-		prevented, err = s.dispatchEvent(s.wrap(target).(*goja.Object), event)
+		prevented, err = s.dispatchEvent(s.wrap(target).(*sobek.Object), event)
 		return err
 	}
 	if s.running {
@@ -327,7 +327,7 @@ func (s *Sandbox) Dispatch(ev Event) (prevented bool, err error) {
 	}
 	return
 }
-func (s *Sandbox) dispatchEvent(target, event *goja.Object) (bool, error) {
+func (s *Sandbox) dispatchEvent(target, event *sobek.Object) (bool, error) {
 	state := s.brand(event, "Event")
 	if flag(state, "dispatching") || !flag(state, "initialized") {
 		panic(s.eventException("InvalidStateError", "event is already dispatching or uninitialized"))
@@ -338,11 +338,11 @@ func (s *Sandbox) dispatchEvent(target, event *goja.Object) (bool, error) {
 	s.eventDepth++
 	defer func() { s.eventDepth-- }()
 	typ := value(state, "type").String()
-	path := []*goja.Object{target}
+	path := []*sobek.Object{target}
 	id := dom.NodeID(s.brand(target, "EventTarget").Get("id").ToInteger())
 	if n := s.tree.Node(id); n != nil {
 		for parent := n.Parent(); parent != nil; parent = parent.Parent() {
-			path = append(path, s.wrap(parent).(*goja.Object))
+			path = append(path, s.wrap(parent).(*sobek.Object))
 		}
 		if s.tree.Attached(n) && typ != "load" {
 			path = append(path, s.vm.GlobalObject())
@@ -360,18 +360,18 @@ func (s *Sandbox) dispatchEvent(target, event *goja.Object) (bool, error) {
 	}
 	defer func() {
 		_ = state.Set("dispatching", false)
-		_ = state.Set("currentTarget", goja.Null())
+		_ = state.Set("currentTarget", sobek.Null())
 		_ = state.Set("phase", 0)
 		_ = state.Set("stop", false)
 		_ = state.Set("immediate", false)
 		_ = state.Set("passive", false)
 		_ = state.Set("path", s.vm.NewArray())
 	}()
-	invoke := func(w *goja.Object, capture bool, phase int) error {
+	invoke := func(w *sobek.Object, capture bool, phase int) error {
 		_ = state.Set("currentTarget", w)
 		_ = state.Set("phase", phase)
 		for _, v := range arrayValues(s.listenerList(w, typ, false)) {
-			r := v.(*goja.Object)
+			r := v.(*sobek.Object)
 			if flag(state, "immediate") {
 				break
 			}
@@ -385,8 +385,8 @@ func (s *Sandbox) dispatchEvent(target, event *goja.Object) (bool, error) {
 			err := s.invokeEventListener(value(r, "callback"), w, event)
 			_ = state.Set("passive", false)
 			if err != nil {
-				var interrupted *goja.InterruptedError
-				var overflow *goja.StackOverflowError
+				var interrupted *sobek.InterruptedError
+				var overflow *sobek.StackOverflowError
 				if errors.As(err, &interrupted) || errors.As(err, &overflow) {
 					return err
 				}
@@ -419,13 +419,13 @@ func (s *Sandbox) dispatchEvent(target, event *goja.Object) (bool, error) {
 	}
 	return flag(state, "canceled"), nil
 }
-func (s *Sandbox) invokeEventListener(callback goja.Value, target, event *goja.Object) (err error) {
+func (s *Sandbox) invokeEventListener(callback sobek.Value, target, event *sobek.Object) (err error) {
 	exception := s.vm.Try(func() {
-		fn, ok := goja.AssertFunction(callback)
-		this := goja.Value(target)
+		fn, ok := sobek.AssertFunction(callback)
+		this := sobek.Value(target)
 		if !ok {
-			object := callback.(*goja.Object)
-			fn, ok = goja.AssertFunction(object.Get("handleEvent"))
+			object := callback.(*sobek.Object)
+			fn, ok = sobek.AssertFunction(object.Get("handleEvent"))
 			this = object
 		}
 		if !ok {
@@ -442,8 +442,8 @@ func (s *Sandbox) reportEventError(err error, typ string) error {
 	message := err.Error()
 	filename := ""
 	line, column := 0, 0
-	thrown := goja.Value(goja.Null())
-	var exception *goja.Exception
+	thrown := sobek.Value(sobek.Null())
+	var exception *sobek.Exception
 	if errors.As(err, &exception) {
 		thrown = exception.Value()
 		message = safeString(thrown)
@@ -480,7 +480,7 @@ func (s *Sandbox) reportEventError(err error, typ string) error {
 	return nil
 }
 
-func (s *Sandbox) defaultPassive(w *goja.Object, typ string) bool {
+func (s *Sandbox) defaultPassive(w *sobek.Object, typ string) bool {
 	if typ != "touchstart" && typ != "touchmove" && typ != "wheel" && typ != "mousewheel" {
 		return false
 	}

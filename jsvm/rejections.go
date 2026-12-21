@@ -7,18 +7,18 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 const maxPendingRejections = 256
 
 type pendingRejection struct {
-	promise *goja.Promise
-	frames  []goja.StackFrame
+	promise *sobek.Promise
+	frames  []sobek.StackFrame
 }
 
-func (s *Sandbox) trackPromiseRejection(p *goja.Promise, op goja.PromiseRejectionOperation) {
-	if op == goja.PromiseRejectionHandle {
+func (s *Sandbox) trackPromiseRejection(p *sobek.Promise, op sobek.PromiseRejectionOperation) {
+	if op == sobek.PromiseRejectionHandle {
 		for i, r := range s.pendingRejections {
 			if r.promise == p {
 				copy(s.pendingRejections[i:], s.pendingRejections[i+1:])
@@ -39,7 +39,7 @@ func (s *Sandbox) trackPromiseRejection(p *goja.Promise, op goja.PromiseRejectio
 	// Preserve native Error creation frames, or the rejection site for other
 	// values, before the stack unwinds. Never access a page's stack property.
 	ex := s.vm.Try(func() { panic(p.Result()) })
-	var frames []goja.StackFrame
+	var frames []sobek.StackFrame
 	if ex != nil {
 		stack := ex.Stack()
 		frames = append(frames, stack[:min(len(stack), 16)]...)
@@ -55,7 +55,7 @@ func (s *Sandbox) flushPromiseRejections() error {
 	defer func() { s.rejectionReporting = false }()
 	// Use a runtime call so hostile formatting still returns interrupts through
 	// Run's normal watchdog/strike handling. No function is exposed to the page.
-	report, _ := goja.AssertFunction(s.vm.ToValue(func(goja.FunctionCall) goja.Value {
+	report, _ := sobek.AssertFunction(s.vm.ToValue(func(sobek.FunctionCall) sobek.Value {
 		for len(s.pendingRejections) > 0 {
 			r := s.pendingRejections[0]
 			s.pendingRejections[0] = pendingRejection{}
@@ -65,13 +65,13 @@ func (s *Sandbox) flushPromiseRejections() error {
 		if s.rejectionsDropped {
 			s.host.Log("warn", "Promise rejection diagnostic limit reached; some rejections were not tracked")
 		}
-		return goja.Undefined()
+		return sobek.Undefined()
 	}))
-	_, err := report(goja.Undefined())
+	_, err := report(sobek.Undefined())
 	return err
 }
 
-func (s *Sandbox) logPromiseRejection(reason goja.Value, frames []goja.StackFrame) {
+func (s *Sandbox) logPromiseRejection(reason sobek.Value, frames []sobek.StackFrame) {
 	message := "<unprintable rejection>"
 	if ex := s.vm.Try(func() { message = safeString(reason) }); ex != nil {
 		message = "<unprintable rejection>"

@@ -3,7 +3,7 @@
 
 package jsvm
 
-import "github.com/dop251/goja"
+import "github.com/grafana/sobek"
 
 // configureDynamicCode runs before any page code. Enabled mode keeps the real
 // eval intrinsic: wrapping it would turn direct eval into global-scope eval.
@@ -22,16 +22,16 @@ func (s *Sandbox) configureDynamicCode() {
 		_ = e.SetPrototype(errorProto)
 		panic(e)
 	}
-	defineFrozen(vm.GlobalObject(), "eval", vm.ToValue(func(goja.FunctionCall) goja.Value { deny(); return goja.Undefined() }))
+	defineFrozen(vm.GlobalObject(), "eval", vm.ToValue(func(sobek.FunctionCall) sobek.Value { deny(); return sobek.Undefined() }))
 	// This fixed bootstrap contains no page text. It materializes lazy engine
 	// prototypes using the same explicit hardened parse/CompileAST route as
 	// Sandbox.Eval. Never discover prototypes through page-controlled code.
 	const source = `[Object.getPrototypeOf(function(){}),Object.getPrototypeOf(async function(){}),Object.getPrototypeOf(function*(){})]`
-	ast, err := goja.Parse("ntbrowser:dynamic-code-prototypes", source, sandboxParserOptions()...)
+	ast, err := sobek.Parse("ntbrowser:dynamic-code-prototypes", source, sandboxParserOptions()...)
 	if err != nil {
 		panic(err)
 	}
-	program, err := goja.CompileAST(ast, false)
+	program, err := sobek.CompileAST(ast, false)
 	if err != nil {
 		panic(err)
 	}
@@ -42,7 +42,7 @@ func (s *Sandbox) configureDynamicCode() {
 	prototypes := value.ToObject(vm)
 	for _, key := range []string{"0", "1", "2"} {
 		proto := prototypes.Get(key).ToObject(vm)
-		blocked := vm.ToValue(func(goja.ConstructorCall) *goja.Object { deny(); return nil }).(*goja.Object)
+		blocked := vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { deny(); return nil }).(*sobek.Object)
 		_ = blocked.Set("prototype", proto)
 		defineFrozen(proto, "constructor", blocked)
 		if key == "0" {

@@ -4,7 +4,7 @@ package jsvm
 
 import (
 	"fmt"
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"strings"
 )
@@ -36,9 +36,9 @@ func domError(name, message string) error { return &DOMError{name, message} }
 
 const MaxForeignNodes = 256
 
-func (s *Sandbox) foreignText(v goja.Value, limit int) string {
+func (s *Sandbox) foreignText(v sobek.Value, limit int) string {
 	str := v.ToString()
-	if text, ok := str.(goja.String); ok && text.Length() > limit {
+	if text, ok := str.(sobek.String); ok && text.Length() > limit {
 		panic(s.eventException("QuotaExceededError", "shared DOM input too large"))
 	}
 	text := str.String()
@@ -61,17 +61,17 @@ func (s *Sandbox) domRequest(r DOMRequest) DOMReply {
 	}
 	return reply
 }
-func (s *Sandbox) frameDocument(id uint64, nullable bool) goja.Value {
+func (s *Sandbox) frameDocument(id uint64, nullable bool) sobek.Value {
 	if s.cfg.FrameDOM == nil {
 		if nullable {
-			return goja.Null()
+			return sobek.Null()
 		}
 		panic(s.eventException("SecurityError", "shared frame DOM disabled"))
 	}
 	reply, err := s.cfg.FrameDOM(DOMRequest{Ref: DOMRef{Frame: id}, Op: "document"})
 	if err != nil {
 		if e, ok := err.(*DOMError); ok && e.Name == "SecurityError" && nullable {
-			return goja.Null()
+			return sobek.Null()
 		}
 		if e, ok := err.(*DOMError); ok {
 			panic(s.eventException(e.Name, e.Message))
@@ -80,9 +80,9 @@ func (s *Sandbox) frameDocument(id uint64, nullable bool) goja.Value {
 	}
 	return s.wrapForeign(reply.Ref)
 }
-func (s *Sandbox) wrapForeign(ref DOMRef) goja.Value {
+func (s *Sandbox) wrapForeign(ref DOMRef) sobek.Value {
 	if ref.Node == 0 {
-		return goja.Null()
+		return sobek.Null()
 	}
 	if w := s.foreignNodes[ref]; w != nil {
 		return w
@@ -93,26 +93,26 @@ func (s *Sandbox) wrapForeign(ref DOMRef) goja.Value {
 	s.domRequest(DOMRequest{Ref: ref, Op: "retain"})
 	w := s.vm.NewObject()
 	if s.foreignNodes == nil {
-		s.foreignNodes = map[DOMRef]*goja.Object{}
-		s.foreignRefs = map[*goja.Object]DOMRef{}
+		s.foreignNodes = map[DOMRef]*sobek.Object{}
+		s.foreignRefs = map[*sobek.Object]DOMRef{}
 	}
 	s.foreignNodes[ref] = w
 	s.foreignRefs[w] = ref
 	if ref.Kind == 1 {
-		s.accessor(w, "style", func(goja.Value) goja.Value { return s.elementStyle(w) }, func(_, v goja.Value) {
+		s.accessor(w, "style", func(sobek.Value) sobek.Value { return s.elementStyle(w) }, func(_, v sobek.Value) {
 			s.styleWrite(s.elementStyle(w), dom.SerializeInlineStyle(dom.ParseInlineStyle(s.styleString(v))))
 		})
 	}
 	call := func(op, key, text string) DOMReply {
 		return s.domRequest(DOMRequest{Ref: ref, Op: op, Key: key, Text: text})
 	}
-	valid := func(c goja.FunctionCall) {
+	valid := func(c sobek.FunctionCall) {
 		if c.This != w {
 			panic(s.vm.NewTypeError("illegal shared DOM receiver"))
 		}
 	}
-	other := func(v goja.Value) DOMRef {
-		o, ok := v.(*goja.Object)
+	other := func(v sobek.Value) DOMRef {
+		o, ok := v.(*sobek.Object)
 		if !ok {
 			panic(s.vm.NewTypeError("shared DOM node required"))
 		}
@@ -123,33 +123,33 @@ func (s *Sandbox) wrapForeign(ref DOMRef) goja.Value {
 		return r
 	}
 	for _, key := range []string{"nodeName", "tagName", "textContent", "innerHTML", "id", "className", "value"} {
-		s.accessor(w, key, func(goja.Value) goja.Value { return s.vm.ToValue(call("get", key, "").Text) }, func(_, v goja.Value) {
+		s.accessor(w, key, func(sobek.Value) sobek.Value { return s.vm.ToValue(call("get", key, "").Text) }, func(_, v sobek.Value) {
 			if key == "nodeName" || key == "tagName" {
 				panic(s.vm.NewTypeError("read-only property"))
 			}
 			text := ""
-			if !goja.IsNull(v) {
+			if !sobek.IsNull(v) {
 				text = s.foreignText(v, dom.MaxFragmentBytes)
 			}
 			call("set", key, text)
 		})
 	}
-	s.accessor(w, "nodeType", func(goja.Value) goja.Value { call("check", "", ""); return s.vm.ToValue(ref.Kind) }, nil)
-	s.accessor(w, "isConnected", func(goja.Value) goja.Value { return s.vm.ToValue(call("connected", "", "").Bool) }, nil)
+	s.accessor(w, "nodeType", func(sobek.Value) sobek.Value { call("check", "", ""); return s.vm.ToValue(ref.Kind) }, nil)
+	s.accessor(w, "isConnected", func(sobek.Value) sobek.Value { return s.vm.ToValue(call("connected", "", "").Bool) }, nil)
 	for _, key := range []string{"parentNode", "parentElement", "firstChild", "lastChild", "firstElementChild", "lastElementChild", "body", "head", "documentElement", "ownerDocument"} {
-		s.accessor(w, key, func(goja.Value) goja.Value { return s.wrapForeign(call("node", key, "").Ref) }, nil)
+		s.accessor(w, key, func(sobek.Value) sobek.Value { return s.wrapForeign(call("node", key, "").Ref) }, nil)
 	}
 	for _, key := range []string{"children", "childNodes"} {
-		s.accessor(w, key, func(goja.Value) goja.Value {
+		s.accessor(w, key, func(sobek.Value) sobek.Value {
 			refs := call("children", key, "").Refs
 			out := s.vm.NewArray()
 			for i, r := range refs {
 				_ = out.Set(fmt.Sprint(i), s.wrapForeign(r))
 			}
-			s.method(out, "item", func(c goja.FunctionCall) goja.Value {
+			s.method(out, "item", func(c sobek.FunctionCall) sobek.Value {
 				i := c.Argument(0).ToInteger()
 				if i < 0 || i >= int64(len(refs)) {
-					return goja.Null()
+					return sobek.Null()
 				}
 				return s.wrapForeign(refs[i])
 			})
@@ -157,19 +157,19 @@ func (s *Sandbox) wrapForeign(ref DOMRef) goja.Value {
 		}, nil)
 	}
 	if ref.Kind == 9 {
-		s.accessor(w, "defaultView", func(goja.Value) goja.Value { call("check", "", ""); return s.frameWindow(ref.Frame) }, nil)
+		s.accessor(w, "defaultView", func(sobek.Value) sobek.Value { call("check", "", ""); return s.frameWindow(ref.Frame) }, nil)
 		for _, method := range []string{"createElement", "createTextNode", "getElementById"} {
-			s.method(w, method, func(c goja.FunctionCall) goja.Value {
+			s.method(w, method, func(c sobek.FunctionCall) sobek.Value {
 				valid(c)
 				return s.wrapForeign(call(method, "", s.foreignText(c.Argument(0), dom.MaxFragmentBytes)).Ref)
 			})
 		}
 	}
-	s.method(w, "querySelector", func(c goja.FunctionCall) goja.Value {
+	s.method(w, "querySelector", func(c sobek.FunctionCall) sobek.Value {
 		valid(c)
 		return s.wrapForeign(call("query", "", s.foreignText(c.Argument(0), dom.MaxFragmentBytes)).Ref)
 	})
-	s.method(w, "querySelectorAll", func(c goja.FunctionCall) goja.Value {
+	s.method(w, "querySelectorAll", func(c sobek.FunctionCall) sobek.Value {
 		valid(c)
 		refs := call("queryAll", "", s.foreignText(c.Argument(0), dom.MaxFragmentBytes)).Refs
 		out := s.vm.NewArray()
@@ -179,7 +179,7 @@ func (s *Sandbox) wrapForeign(ref DOMRef) goja.Value {
 		return out
 	})
 	for _, method := range []string{"getAttribute", "hasAttribute", "setAttribute", "removeAttribute"} {
-		s.method(w, method, func(c goja.FunctionCall) goja.Value {
+		s.method(w, method, func(c sobek.FunctionCall) sobek.Value {
 			valid(c)
 			key := s.foreignText(c.Argument(0), dom.MaxFragmentBytes)
 			text := ""
@@ -189,32 +189,32 @@ func (s *Sandbox) wrapForeign(ref DOMRef) goja.Value {
 			r := call(method, key, text)
 			if method == "getAttribute" {
 				if !r.Bool {
-					return goja.Null()
+					return sobek.Null()
 				}
 				return s.vm.ToValue(r.Text)
 			}
 			if method == "hasAttribute" {
 				return s.vm.ToValue(r.Bool)
 			}
-			return goja.Undefined()
+			return sobek.Undefined()
 		})
 	}
 	for _, method := range []string{"appendChild", "insertBefore", "removeChild"} {
-		s.method(w, method, func(c goja.FunctionCall) goja.Value {
+		s.method(w, method, func(c sobek.FunctionCall) sobek.Value {
 			valid(c)
 			r := DOMRequest{Ref: ref, Op: method, Other: other(c.Argument(0))}
-			if method == "insertBefore" && !goja.IsNull(c.Argument(1)) && !goja.IsUndefined(c.Argument(1)) {
+			if method == "insertBefore" && !sobek.IsNull(c.Argument(1)) && !sobek.IsUndefined(c.Argument(1)) {
 				r.Before = other(c.Argument(1))
 			}
 			s.domRequest(r)
 			return c.Argument(0)
 		})
 	}
-	s.method(w, "remove", func(c goja.FunctionCall) goja.Value { valid(c); call("remove", "", ""); return goja.Undefined() })
+	s.method(w, "remove", func(c sobek.FunctionCall) sobek.Value { valid(c); call("remove", "", ""); return sobek.Undefined() })
 	// Fail explicitly instead of borrowing local node/event machinery with IDs
 	// from another tree. Event callbacks and executable objects never cross.
 	for _, method := range []string{"addEventListener", "removeEventListener", "dispatchEvent", "click", "focus", "blur", "cloneNode"} {
-		s.method(w, method, func(goja.FunctionCall) goja.Value {
+		s.method(w, method, func(sobek.FunctionCall) sobek.Value {
 			panic(s.eventException("NotSupportedError", "shared DOM callbacks and activation are unsupported"))
 		})
 	}

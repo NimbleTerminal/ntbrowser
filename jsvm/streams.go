@@ -7,7 +7,7 @@ import (
 	_ "embed"
 	"sync"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 //go:embed streams.js
@@ -15,12 +15,12 @@ var streamSource string
 
 // Programs are immutable. Each page runs the bootstrap in its own realm,
 // before page code, with fresh prototypes, private state and promises.
-var streamProgram = sync.OnceValue(func() *goja.Program {
-	ast, err := goja.Parse("ntbrowser:streams", streamSource, sandboxParserOptions()...)
+var streamProgram = sync.OnceValue(func() *sobek.Program {
+	ast, err := sobek.Parse("ntbrowser:streams", streamSource, sandboxParserOptions()...)
 	if err != nil {
 		panic(err)
 	}
-	program, err := goja.CompileAST(ast, true)
+	program, err := sobek.CompileAST(ast, true)
 	if err != nil {
 		panic(err)
 	}
@@ -32,5 +32,5 @@ func (s *Sandbox) installStreams() {
 	if err != nil {
 		panic(err)
 	}
-	s.responseBody, _ = goja.AssertFunction(v)
+	s.responseBody, _ = sobek.AssertFunction(v)
 }

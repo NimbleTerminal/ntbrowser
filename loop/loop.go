@@ -34,7 +34,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/nthtml"
 	"nimbleterminal.dev/nthtml/document"
 
@@ -1497,7 +1497,7 @@ func (l *Loop) injectStyles(page *Page) (warnings, injected []string) {
 
 type frameCB struct {
 	id int
-	fn goja.Callable
+	fn sobek.Callable
 }
 
 // runFrameCallbacks snapshots the batch before rendering. Newly registered
@@ -1523,7 +1523,7 @@ func (l *Loop) runFrameCallbacks() {
 			break
 		}
 		page.animating[i].fn = nil
-		l.report(sb.CallWithinBudget(remaining, cb.fn, goja.Undefined(), sb.ToValue(ts)))
+		l.report(sb.CallWithinBudget(remaining, cb.fn, sobek.Undefined(), sb.ToValue(ts)))
 		if sb.Disabled() {
 			break
 		}
@@ -1549,8 +1549,8 @@ type timer struct {
 	when     time.Time
 	interval time.Duration
 	repeat   bool
-	fn       goja.Callable
-	args     []goja.Value
+	fn       sobek.Callable
+	args     []sobek.Value
 	index    int
 }
 
@@ -1584,7 +1584,7 @@ func (l *Loop) fireTimers() {
 			t.when = now.Add(t.interval)
 			heap.Push(&page.timers, t)
 		}
-		err := page.Sandbox.Call(t.fn, goja.Undefined(), t.args...)
+		err := page.Sandbox.Call(t.fn, sobek.Undefined(), t.args...)
 		if errors.Is(err, jsvm.ErrDisabled) {
 			page.timers = nil
 			return
@@ -1597,7 +1597,7 @@ func (l *Loop) fireTimers() {
 
 type host Loop
 
-func (h *host) SetTimer(delay time.Duration, repeat bool, fn goja.Callable, args []goja.Value) (int, bool) {
+func (h *host) SetTimer(delay time.Duration, repeat bool, fn sobek.Callable, args []sobek.Value) (int, bool) {
 	l := (*Loop)(h)
 	limit := l.cfg.Script.MaxTimers
 	if limit <= 0 {
@@ -1622,7 +1622,7 @@ func (h *host) ClearTimer(id int) {
 
 // QueueTask uses the bounded timer scheduler without exposing its cancellation
 // handle to clearTimeout/clearInterval. Navigation clears both task classes.
-func (h *host) QueueTask(fn goja.Callable) (int, bool) {
+func (h *host) QueueTask(fn sobek.Callable) (int, bool) {
 	id, ok := h.SetTimer(0, false, fn, nil)
 	if ok {
 		(*Loop)(h).sched().timers.find(id).internal = true
@@ -1660,7 +1660,7 @@ func (h *host) Later(delay time.Duration, fn func()) {
 // RequestFrame schedules a frame even when the tree is clean, so a page that
 // only animates through rAF (reading state, drawing later) still gets its
 // callback at the frame cadence.
-func (h *host) RequestFrame(fn goja.Callable) int {
+func (h *host) RequestFrame(fn sobek.Callable) int {
 	l := (*Loop)(h)
 	sc := l.sched()
 	if sc == nil {

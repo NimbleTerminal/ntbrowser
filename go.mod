@@ -8,8 +8,8 @@ require (
 	filippo.io/edwards25519 v1.2.0
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/cloudflare/circl v1.6.5
-	github.com/dop251/goja v0.0.0-20261213222414-9017140e7b25
 	github.com/go-jose/go-jose/v4 v4.1.9
+	github.com/grafana/sobek v0.0.0-20261214135830-32fe722227d3
 	github.com/nlnwa/whatwg-url v0.6.2
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/image v0.49.0

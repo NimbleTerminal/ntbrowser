@@ -9,7 +9,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 // Native conversion loops cannot be interrupted by Goja. Bound input before
@@ -19,22 +19,22 @@ const defaultCodecLimit = 2 << 20
 func (s *Sandbox) installEncoding() {
 	vm := s.vm
 	uint8Ctor := vm.Get("Uint8Array")
-	typedProto := uint8Ctor.(*goja.Object).Get("prototype").(*goja.Object).Prototype()
-	dataProto := vm.Get("DataView").(*goja.Object).Get("prototype").(*goja.Object)
-	bufferProto := vm.Get("ArrayBuffer").(*goja.Object).Get("prototype").(*goja.Object)
-	descriptor, _ := goja.AssertFunction(vm.Get("Object").(*goja.Object).Get("getOwnPropertyDescriptor"))
-	getter := func(proto *goja.Object, key goja.Value) goja.Callable {
-		d, err := descriptor(goja.Undefined(), proto, key)
+	typedProto := uint8Ctor.(*sobek.Object).Get("prototype").(*sobek.Object).Prototype()
+	dataProto := vm.Get("DataView").(*sobek.Object).Get("prototype").(*sobek.Object)
+	bufferProto := vm.Get("ArrayBuffer").(*sobek.Object).Get("prototype").(*sobek.Object)
+	descriptor, _ := sobek.AssertFunction(vm.Get("Object").(*sobek.Object).Get("getOwnPropertyDescriptor"))
+	getter := func(proto *sobek.Object, key sobek.Value) sobek.Callable {
+		d, err := descriptor(sobek.Undefined(), proto, key)
 		if err != nil {
 			panic(err)
 		}
-		f, _ := goja.AssertFunction(d.(*goja.Object).Get("get"))
+		f, _ := sobek.AssertFunction(d.(*sobek.Object).Get("get"))
 		return f
 	}
 	typedBuffer := getter(typedProto, vm.ToValue("buffer"))
 	typedOffset := getter(typedProto, vm.ToValue("byteOffset"))
 	typedLength := getter(typedProto, vm.ToValue("byteLength"))
-	typedTag := getter(typedProto, goja.SymToStringTag)
+	typedTag := getter(typedProto, sobek.SymToStringTag)
 	dataBuffer := getter(dataProto, vm.ToValue("buffer"))
 	dataOffset := getter(dataProto, vm.ToValue("byteOffset"))
 	dataLength := getter(dataProto, vm.ToValue("byteLength"))
@@ -47,7 +47,7 @@ func (s *Sandbox) installEncoding() {
 		}
 		panic(e)
 	}
-	call := func(f goja.Callable, v goja.Value) goja.Value {
+	call := func(f sobek.Callable, v sobek.Value) sobek.Value {
 		r, err := f(v)
 		if err != nil {
 			panic(err)
@@ -56,8 +56,8 @@ func (s *Sandbox) installEncoding() {
 	}
 	// Call captured intrinsic getters, never page-controlled buffer/offset fields
 	// or Export on an unvalidated object. Subviews expose precisely their bytes.
-	readBuffer := func(v goja.Value, uint8Only, allowDetached bool) []byte {
-		var buffer goja.Value
+	readBuffer := func(v sobek.Value, uint8Only, allowDetached bool) []byte {
+		var buffer sobek.Value
 		offset, length := 0, 0
 		if uint8Only {
 			if call(typedTag, v).String() != "Uint8Array" {
@@ -77,7 +77,7 @@ func (s *Sandbox) installEncoding() {
 				panic(vm.NewTypeError("input must be ArrayBuffer or ArrayBufferView"))
 			}
 			buffer = b
-			if allowDetached && b.Export().(goja.ArrayBuffer).Detached() {
+			if allowDetached && b.Export().(sobek.ArrayBuffer).Detached() {
 				return nil
 			}
 			offset = int(call(dataOffset, v).ToInteger())
@@ -85,7 +85,7 @@ func (s *Sandbox) installEncoding() {
 		} else {
 			panic(vm.NewTypeError("destination must be Uint8Array"))
 		}
-		ab, ok := buffer.Export().(goja.ArrayBuffer)
+		ab, ok := buffer.Export().(sobek.ArrayBuffer)
 		if ok && allowDetached && ab.Detached() {
 			return nil
 		}
@@ -94,19 +94,19 @@ func (s *Sandbox) installEncoding() {
 		}
 		return ab.Bytes()[offset : offset+length]
 	}
-	bytesOf := func(v goja.Value, uint8Only bool) []byte { return readBuffer(v, uint8Only, false) }
-	s.bufferSource = func(v goja.Value, uint8Only bool) []byte { return readBuffer(v, uint8Only, true) }
-	stringOf := func(v goja.Value, optional bool) goja.String {
-		if optional && goja.IsUndefined(v) {
+	bytesOf := func(v sobek.Value, uint8Only bool) []byte { return readBuffer(v, uint8Only, false) }
+	s.bufferSource = func(v sobek.Value, uint8Only bool) []byte { return readBuffer(v, uint8Only, true) }
+	stringOf := func(v sobek.Value, optional bool) sobek.String {
+		if optional && sobek.IsUndefined(v) {
 			v = vm.ToValue("")
 		}
 		converted := v.ToString()
-		if _, ok := converted.(*goja.Symbol); ok {
+		if _, ok := converted.(*sobek.Symbol); ok {
 			panic(vm.NewTypeError("cannot convert Symbol to string"))
 		}
-		str, ok := converted.(goja.String)
+		str, ok := converted.(sobek.String)
 		if !ok {
-			str = vm.ToValue(converted.String()).(goja.String)
+			str = vm.ToValue(converted.String()).(sobek.String)
 		}
 		if str.Length() > s.cfg.MaxCodecBytes {
 			failLimit()
@@ -114,13 +114,13 @@ func (s *Sandbox) installEncoding() {
 		return str
 	}
 	// HTML binary strings map each UTF-16 code unit directly to one byte.
-	binaryInput := func(c goja.FunctionCall) goja.String {
+	binaryInput := func(c sobek.FunctionCall) sobek.String {
 		if len(c.Arguments) == 0 {
 			panic(vm.NewTypeError("expected a string argument"))
 		}
 		return stringOf(c.Argument(0), false)
 	}
-	s.method(vm.GlobalObject(), "btoa", func(c goja.FunctionCall) goja.Value {
+	s.method(vm.GlobalObject(), "btoa", func(c sobek.FunctionCall) sobek.Value {
 		str := binaryInput(c)
 		if base64.StdEncoding.EncodedLen(str.Length()) > s.cfg.MaxCodecBytes {
 			failLimit()
@@ -135,7 +135,7 @@ func (s *Sandbox) installEncoding() {
 		}
 		return vm.ToValue(base64.StdEncoding.EncodeToString(buf))
 	})
-	s.method(vm.GlobalObject(), "atob", func(c goja.FunctionCall) goja.Value {
+	s.method(vm.GlobalObject(), "atob", func(c sobek.FunctionCall) sobek.Value {
 		str := binaryInput(c)
 		buf := make([]byte, 0, str.Length())
 		for i := 0; i < str.Length(); i++ {
@@ -161,21 +161,21 @@ func (s *Sandbox) installEncoding() {
 		for i := range units {
 			units[i] = uint16(buf[i])
 		}
-		return goja.StringFromUTF16(units)
+		return sobek.StringFromUTF16(units)
 	})
 	ep := vm.NewObject()
-	ec := vm.ToValue(func(c goja.ConstructorCall) *goja.Object {
+	ec := vm.ToValue(func(c sobek.ConstructorCall) *sobek.Object {
 		st := s.record()
 		_ = st.Set("kind", "TextEncoder")
 		s.putPrivate(c.This, st)
 		return c.This
-	}).(*goja.Object)
+	}).(*sobek.Object)
 	_ = ec.Set("prototype", ep)
 	defineFrozen(ep, "constructor", ec)
 	defineFrozen(vm.GlobalObject(), "TextEncoder", ec)
-	_ = ep.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("TextEncoder"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
-	s.accessor(ep, "encoding", func(t goja.Value) goja.Value { s.brand(t, "TextEncoder"); return vm.ToValue("utf-8") }, nil)
-	s.method(ep, "encode", func(c goja.FunctionCall) goja.Value {
+	_ = ep.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("TextEncoder"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
+	s.accessor(ep, "encoding", func(t sobek.Value) sobek.Value { s.brand(t, "TextEncoder"); return vm.ToValue("utf-8") }, nil)
+	s.method(ep, "encode", func(c sobek.FunctionCall) sobek.Value {
 		s.brand(c.This, "TextEncoder")
 		str := stringOf(c.Argument(0), true)
 		size := 0
@@ -199,7 +199,7 @@ func (s *Sandbox) installEncoding() {
 		}
 		return obj
 	})
-	s.method(ep, "encodeInto", func(c goja.FunctionCall) goja.Value {
+	s.method(ep, "encodeInto", func(c sobek.FunctionCall) sobek.Value {
 		s.brand(c.This, "TextEncoder")
 		if len(c.Arguments) < 2 {
 			panic(vm.NewTypeError("source and destination required"))
@@ -232,9 +232,9 @@ func (s *Sandbox) installEncoding() {
 		return out
 	})
 	dp := vm.NewObject()
-	dc := vm.ToValue(func(c goja.ConstructorCall) *goja.Object {
+	dc := vm.ToValue(func(c sobek.ConstructorCall) *sobek.Object {
 		label := "utf-8"
-		if !goja.IsUndefined(c.Argument(0)) {
+		if !sobek.IsUndefined(c.Argument(0)) {
 			str := stringOf(c.Argument(0), false)
 			label = str.String()
 		}
@@ -261,33 +261,33 @@ func (s *Sandbox) installEncoding() {
 		_ = st.Set("ignoreBOM", flag(options, "ignoreBOM"))
 		s.putPrivate(c.This, st)
 		return c.This
-	}).(*goja.Object)
+	}).(*sobek.Object)
 	_ = dc.Set("prototype", dp)
 	defineFrozen(dp, "constructor", dc)
 	defineFrozen(vm.GlobalObject(), "TextDecoder", dc)
-	_ = dp.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("TextDecoder"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = dp.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("TextDecoder"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	for _, key := range []string{"encoding", "fatal", "ignoreBOM"} {
-		s.accessor(dp, key, func(t goja.Value) goja.Value { return value(s.brand(t, "TextDecoder"), key) }, nil)
+		s.accessor(dp, key, func(t sobek.Value) sobek.Value { return value(s.brand(t, "TextDecoder"), key) }, nil)
 	}
-	s.method(dp, "decode", func(c goja.FunctionCall) goja.Value {
+	s.method(dp, "decode", func(c sobek.FunctionCall) sobek.Value {
 		st := s.brand(c.This, "TextDecoder")
 		var input []byte
-		if !goja.IsUndefined(c.Argument(0)) {
+		if !sobek.IsUndefined(c.Argument(0)) {
 			input = bytesOf(c.Argument(0), false)
 		}
 		options := s.eventDictionary(c.Argument(1))
 		stream := flag(options, "stream")
 		// Options can run JS getters (including recursive decode). Read state and
 		// revalidate buffers after conversion before touching their backing storage.
-		if !goja.IsUndefined(c.Argument(0)) {
+		if !sobek.IsUndefined(c.Argument(0)) {
 			input = bytesOf(c.Argument(0), false)
 		}
 		var pending []byte
 		seen := false
 		if flag(st, "stream") {
 			seen = flag(st, "bomSeen")
-			if p := value(st, "pending"); !goja.IsUndefined(p) {
-				pending = p.Export().(goja.ArrayBuffer).Bytes()
+			if p := value(st, "pending"); !sobek.IsUndefined(p) {
+				pending = p.Export().(sobek.ArrayBuffer).Bytes()
 			}
 		}
 		if len(input) > s.cfg.MaxCodecBytes-len(pending) {
@@ -332,7 +332,7 @@ func (s *Sandbox) installEncoding() {
 
 // scalarAt implements USVString conversion without allocating a full copy of
 // the input: isolated UTF-16 surrogates become one replacement character.
-func scalarAt(s goja.String, i int) (rune, int) {
+func scalarAt(s sobek.String, i int) (rune, int) {
 	a := s.CharAt(i)
 	if a >= 0xD800 && a <= 0xDBFF && i+1 < s.Length() {
 		b := s.CharAt(i + 1)

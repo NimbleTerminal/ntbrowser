@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 
 	"nimbleterminal.dev/ntbrowser/dom"
 )
@@ -44,17 +44,17 @@ type nopHost struct {
 	later      func()        // its callback, run by the test when the delay would have elapsed
 }
 
-func (h *nopHost) SetTimer(time.Duration, bool, goja.Callable, []goja.Value) (int, bool) {
+func (h *nopHost) SetTimer(time.Duration, bool, sobek.Callable, []sobek.Value) (int, bool) {
 	return 1, true
 }
 
 // Unit tests use immediate completion. The loop runs work on bounded workers.
-func (h *nopHost) RunCrypto(work func() func()) bool   { work()(); return true }
-func (h *nopHost) QueueTask(goja.Callable) (int, bool) { return 1, true }
-func (h *nopHost) ClearTask(int)                       {}
-func (h *nopHost) ClearTimer(int)                      {}
-func (h *nopHost) RequestFrame(goja.Callable) int      { return 1 }
-func (h *nopHost) CancelFrame(int)                     {}
+func (h *nopHost) RunCrypto(work func() func()) bool    { work()(); return true }
+func (h *nopHost) QueueTask(sobek.Callable) (int, bool) { return 1, true }
+func (h *nopHost) ClearTask(int)                        {}
+func (h *nopHost) ClearTimer(int)                       {}
+func (h *nopHost) RequestFrame(sobek.Callable) int      { return 1 }
+func (h *nopHost) CancelFrame(int)                      {}
 func (h *nopHost) Fetch(_ FetchRequest, done func(FetchResponse, error)) error {
 	if h.fetchErr != nil {
 		h.pending = func() { done(FetchResponse{}, h.fetchErr) }

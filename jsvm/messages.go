@@ -4,25 +4,25 @@
 package jsvm
 
 import (
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
 type messagePort struct {
 	id, peer dom.NodeID
 	started  bool
-	pin      *goja.Object
+	pin      *sobek.Object
 }
 type portMessage struct {
-	source          *goja.Object
+	source          *sobek.Object
 	origin          string
 	window, deliver bool
 	target          dom.NodeID
-	data            goja.Value
+	data            sobek.Value
 	bytes           int
 }
 
-func (s *Sandbox) port(v goja.Value) *messagePort {
+func (s *Sandbox) port(v sobek.Value) *messagePort {
 	st := s.brand(v, "EventTarget")
 	id := dom.NodeID(value(st, "id").ToInteger())
 	p := s.messagePorts[id]
@@ -38,55 +38,55 @@ func (s *Sandbox) installMessages() {
 	s.messagePorts = map[dom.NodeID]*messagePort{}
 	s.cloneMessage = s.makeMessageCloner()
 	vm := s.vm
-	s.method(vm.GlobalObject(), "structuredClone", func(c goja.FunctionCall) goja.Value {
+	s.method(vm.GlobalObject(), "structuredClone", func(c sobek.FunctionCall) sobek.Value {
 		if len(c.Arguments) == 0 {
 			panic(vm.NewTypeError("value required"))
 		}
-		if options := c.Argument(1); !goja.IsUndefined(options) && !goja.IsNull(options) {
-			if transfer := options.ToObject(vm).Get("transfer"); transfer != nil && !goja.IsUndefined(transfer) {
-				vm.ForOf(transfer, func(goja.Value) bool { panic(s.eventException("DataCloneError", "transfers are unsupported")) })
+		if options := c.Argument(1); !sobek.IsUndefined(options) && !sobek.IsNull(options) {
+			if transfer := options.ToObject(vm).Get("transfer"); transfer != nil && !sobek.IsUndefined(transfer) {
+				vm.ForOf(transfer, func(sobek.Value) bool { panic(s.eventException("DataCloneError", "transfers are unsupported")) })
 			}
 		}
 		copied, _ := s.cloneMessage(c.Argument(0))
 		return copied
 	})
 	s.emptyMessagePorts = vm.NewArray()
-	freeze, _ := goja.AssertFunction(vm.Get("Object").(*goja.Object).Get("freeze"))
-	if _, err := freeze(goja.Undefined(), s.emptyMessagePorts); err != nil {
+	freeze, _ := sobek.AssertFunction(vm.Get("Object").(*sobek.Object).Get("freeze"))
+	if _, err := freeze(sobek.Undefined(), s.emptyMessagePorts); err != nil {
 		panic(err)
 	}
 	p := vm.NewObject()
 	_ = p.SetPrototype(s.eventTargetProto)
-	portCtor := vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	portCtor := vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = portCtor.Set("prototype", p)
-	_ = portCtor.SetPrototype(vm.Get("EventTarget").(*goja.Object))
+	_ = portCtor.SetPrototype(vm.Get("EventTarget").(*sobek.Object))
 	defineFrozen(p, "constructor", portCtor)
 	defineFrozen(vm.GlobalObject(), "MessagePort", portCtor)
-	_ = p.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("MessagePort"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = p.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("MessagePort"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	s.bindEventHandlers(p)
-	s.method(p, "start", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "start", func(c sobek.FunctionCall) sobek.Value {
 		s.port(c.This)
-		s.startMessagePort(c.This.(*goja.Object))
-		return goja.Undefined()
+		s.startMessagePort(c.This.(*sobek.Object))
+		return sobek.Undefined()
 	})
-	s.method(p, "close", func(c goja.FunctionCall) goja.Value { s.disentanglePort(s.port(c.This)); return goja.Undefined() })
-	s.method(p, "postMessage", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "close", func(c sobek.FunctionCall) sobek.Value { s.disentanglePort(s.port(c.This)); return sobek.Undefined() })
+	s.method(p, "postMessage", func(c sobek.FunctionCall) sobek.Value {
 		source := s.port(c.This)
 		if len(c.Arguments) == 0 {
 			panic(vm.NewTypeError("message required"))
 		}
 		transfer := c.Argument(1)
-		if !goja.IsUndefined(transfer) && !goja.IsNull(transfer) {
-			o, ok := transfer.(*goja.Object)
+		if !sobek.IsUndefined(transfer) && !sobek.IsNull(transfer) {
+			o, ok := transfer.(*sobek.Object)
 			if !ok {
 				panic(vm.NewTypeError("postMessage options must be an object"))
 			}
-			iterator := o.GetSymbol(goja.SymIterator)
-			if iterator == nil || goja.IsUndefined(iterator) || goja.IsNull(iterator) {
+			iterator := o.GetSymbol(sobek.SymIterator)
+			if iterator == nil || sobek.IsUndefined(iterator) || sobek.IsNull(iterator) {
 				transfer = value(o, "transfer")
 			}
-			if !goja.IsUndefined(transfer) {
-				vm.ForOf(transfer, func(goja.Value) bool {
+			if !sobek.IsUndefined(transfer) {
+				vm.ForOf(transfer, func(sobek.Value) bool {
 					panic(s.eventException("DataCloneError", "message transfers are not supported"))
 				})
 			}
@@ -97,14 +97,14 @@ func (s *Sandbox) installMessages() {
 		// Serialization can invoke getters which post recursively or close a port.
 		// Check the shared queue limits after that code, before accepting this copy.
 		if target == 0 {
-			return goja.Undefined()
+			return sobek.Undefined()
 		}
 		dst := s.messagePorts[target]
 		if dst == nil {
-			return goja.Undefined()
+			return sobek.Undefined()
 		}
 		if wrapper == nil {
-			return goja.Undefined()
+			return sobek.Undefined()
 		}
 		if len(s.portMessages) >= s.cfg.MaxMessages || size > s.cfg.MaxMessageBytes-s.messageBytes {
 			s.messageQuota()
@@ -115,10 +115,10 @@ func (s *Sandbox) installMessages() {
 		}
 		s.portMessages = append(s.portMessages, portMessage{target: target, data: cloned, bytes: size})
 		s.messageBytes += size
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
 	cp := vm.NewObject()
-	ctor := vm.ToValue(func(c goja.ConstructorCall) *goja.Object {
+	ctor := vm.ToValue(func(c sobek.ConstructorCall) *sobek.Object {
 		if len(s.messagePorts)+2 > s.cfg.MaxMessagePorts || len(s.extraTargets)+2 > s.cfg.MaxListeners {
 			s.collectNow()
 		}
@@ -146,16 +146,16 @@ func (s *Sandbox) installMessages() {
 		_ = st.Set("port2", b)
 		s.putPrivate(c.This, st)
 		return c.This
-	}).(*goja.Object)
+	}).(*sobek.Object)
 	_ = ctor.Set("prototype", cp)
 	defineFrozen(cp, "constructor", ctor)
 	defineFrozen(vm.GlobalObject(), "MessageChannel", ctor)
 	for _, key := range []string{"port1", "port2"} {
-		s.accessor(cp, key, func(t goja.Value) goja.Value { return value(s.brand(t, "MessageChannel"), key) }, nil)
+		s.accessor(cp, key, func(t sobek.Value) sobek.Value { return value(s.brand(t, "MessageChannel"), key) }, nil)
 	}
-	_ = cp.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("MessageChannel"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = cp.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("MessageChannel"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 }
-func (s *Sandbox) startMessagePort(w *goja.Object) {
+func (s *Sandbox) startMessagePort(w *sobek.Object) {
 	p := s.port(w)
 	for _, m := range s.portMessages {
 		if m.target == p.id {
@@ -201,9 +201,9 @@ func (s *Sandbox) ensureMessageTask() {
 	if s.messageTaskPending {
 		return
 	}
-	id, ok := s.host.QueueTask(func(goja.Value, ...goja.Value) (goja.Value, error) {
+	id, ok := s.host.QueueTask(func(sobek.Value, ...sobek.Value) (sobek.Value, error) {
 		if s.disabled {
-			return goja.Undefined(), ErrDisabled
+			return sobek.Undefined(), ErrDisabled
 		}
 		s.messageTaskPending = false
 		index := -1
@@ -214,7 +214,7 @@ func (s *Sandbox) ensureMessageTask() {
 			}
 		}
 		if index < 0 {
-			return goja.Undefined(), nil
+			return sobek.Undefined(), nil
 		}
 		m := s.portMessages[index]
 		copy(s.portMessages[index:], s.portMessages[index+1:])
@@ -222,7 +222,7 @@ func (s *Sandbox) ensureMessageTask() {
 		s.portMessages = s.portMessages[:len(s.portMessages)-1]
 		s.messageBytes -= m.bytes
 		p := s.messagePorts[m.target]
-		var w *goja.Object
+		var w *sobek.Object
 		if m.window {
 			w = s.vm.GlobalObject()
 		} else if p != nil {
@@ -244,7 +244,7 @@ func (s *Sandbox) ensureMessageTask() {
 			}
 		}
 		if w == nil || m.window && !m.deliver {
-			return goja.Undefined(), nil
+			return sobek.Undefined(), nil
 		}
 		e := s.newEvent("message", false, false, false, s.specialEventProtos["MessageEvent"])
 		s.initializeSpecialEvent(e, s.specialEventProtos["MessageEvent"], nil)
@@ -261,7 +261,7 @@ func (s *Sandbox) ensureMessageTask() {
 		_ = st.Set("ports", s.emptyMessagePorts)
 		_ = st.Set("trusted", true)
 		_, err := s.dispatchEvent(w, e)
-		return goja.Undefined(), err
+		return sobek.Undefined(), err
 	})
 	if !ok {
 		s.messageQuota()

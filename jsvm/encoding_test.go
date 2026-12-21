@@ -6,7 +6,7 @@ package jsvm
 import (
 	"testing"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 func TestTextEncoderUnicodeAndEncodeInto(t *testing.T) {
@@ -76,7 +76,7 @@ func TestTextCodecsRejectDetachedBuffers(t *testing.T) {
 	// A decode options getter may detach its input after initial argument checks.
 	other := s.vm.NewArrayBuffer([]byte{65})
 	_ = s.vm.Set("other", other)
-	_ = s.vm.Set("detach", func(goja.FunctionCall) goja.Value { other.Detach(); return goja.Undefined() })
+	_ = s.vm.Set("detach", func(sobek.FunctionCall) sobek.Value { other.Detach(); return sobek.Undefined() })
 	eventEval(t, s, `let rejected=false;try{new TextDecoder().decode(other,{get stream(){detach();return false}})}catch(e){rejected=e instanceof TypeError}assert(rejected)`)
 }
 

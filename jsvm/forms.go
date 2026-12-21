@@ -6,7 +6,7 @@ package jsvm
 import (
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 
 	"nimbleterminal.dev/ntbrowser/dom"
 )
@@ -31,9 +31,9 @@ func (s *Sandbox) valueChanged(n *dom.Node) {
 
 // installFormBindings adds the form-control surface to the shared element
 // prototype; properties that do not apply to an element read as undefined.
-func (s *Sandbox) installFormBindings(p *goja.Object) {
+func (s *Sandbox) installFormBindings(p *sobek.Object) {
 	vm := s.vm
-	undef := goja.Undefined()
+	undef := sobek.Undefined()
 	isControl := func(n *dom.Node) bool {
 		switch n.Tag() {
 		case "input", "textarea", "select", "button":
@@ -42,14 +42,14 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 		return false
 	}
 	reflectBool := func(name, attr string, applies func(*dom.Node) bool) {
-		s.accessor(p, name, func(t goja.Value) goja.Value {
+		s.accessor(p, name, func(t sobek.Value) sobek.Value {
 			n := s.node(t)
 			if !applies(n) {
 				return undef
 			}
 			_, ok := n.Attr(attr)
 			return vm.ToValue(ok)
-		}, func(t, v goja.Value) {
+		}, func(t, v sobek.Value) {
 			n := s.node(t)
 			if v.ToBoolean() {
 				s.underPressure(func() error { return s.tree.SetAttr(n, attr, "") })
@@ -58,14 +58,14 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 			}
 		})
 	}
-	s.accessor(p, "value", func(t goja.Value) goja.Value {
+	s.accessor(p, "value", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		switch n.Tag() {
 		case "input", "textarea", "select", "option", "button":
 			return vm.ToValue(n.Value())
 		}
 		return undef
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.node(t)
 		val := v.String()
 		before := n.Value()
@@ -93,7 +93,7 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 			s.valueChanged(n)
 		}
 	})
-	s.accessor(p, "defaultValue", func(t goja.Value) goja.Value {
+	s.accessor(p, "defaultValue", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		switch n.Tag() {
 		case "input":
@@ -103,7 +103,7 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 			return vm.ToValue(dom.TextContent(n))
 		}
 		return undef
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.node(t)
 		switch n.Tag() {
 		case "input":
@@ -115,13 +115,13 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 	isCheckable := func(n *dom.Node) bool {
 		return n.Tag() == "input" && (dom.InputType(n) == "checkbox" || dom.InputType(n) == "radio")
 	}
-	s.accessor(p, "checked", func(t goja.Value) goja.Value {
+	s.accessor(p, "checked", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if n.Tag() != "input" {
 			return undef
 		}
 		return vm.ToValue(n.Checked())
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.node(t)
 		if !isCheckable(n) {
 			return
@@ -134,7 +134,7 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 		s.valueChanged(n)
 	})
 	reflectBool("defaultChecked", "checked", func(n *dom.Node) bool { return n.Tag() == "input" })
-	s.accessor(p, "type", func(t goja.Value) goja.Value {
+	s.accessor(p, "type", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		switch n.Tag() {
 		case "input":
@@ -158,24 +158,24 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 			return vm.ToValue(v)
 		}
 		return undef
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.node(t)
 		s.underPressure(func() error { return s.tree.SetAttr(n, "type", v.String()) })
 	})
-	s.accessor(p, "name", func(t goja.Value) goja.Value {
+	s.accessor(p, "name", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if !isControl(n) && n.Tag() != "form" && n.Tag() != "details" {
 			return undef
 		}
 		v, _ := n.Attr("name")
 		return vm.ToValue(v)
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.node(t)
 		s.underPressure(func() error { return s.tree.SetAttr(n, "name", v.String()) })
 	})
 	reflectBool("disabled", "disabled", isControl)
 	reflectBool("readOnly", "readonly", func(n *dom.Node) bool { return n.Tag() == "input" || n.Tag() == "textarea" })
-	s.accessor(p, "form", func(t goja.Value) goja.Value {
+	s.accessor(p, "form", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if !isControl(n) {
 			return undef
@@ -183,9 +183,9 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 		if f := dom.FormOwner(n, s.tree); f != nil {
 			return s.wrap(f)
 		}
-		return goja.Null()
+		return sobek.Null()
 	}, nil)
-	s.accessor(p, "selectedIndex", func(t goja.Value) goja.Value {
+	s.accessor(p, "selectedIndex", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if n.Tag() != "select" {
 			return undef
@@ -200,7 +200,7 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 			}
 		}
 		return vm.ToValue(-1)
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.node(t)
 		if n.Tag() != "select" {
 			return
@@ -211,14 +211,14 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 		}
 		s.valueChanged(n)
 	})
-	s.accessor(p, "options", func(t goja.Value) goja.Value {
+	s.accessor(p, "options", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if n.Tag() != "select" {
 			return undef
 		}
 		return s.wrapAll(dom.Options(n), true)
 	}, nil)
-	s.accessor(p, "selected", func(t goja.Value) goja.Value {
+	s.accessor(p, "selected", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if n.Tag() != "option" {
 			return undef
@@ -232,7 +232,7 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 			return vm.ToValue(false)
 		}
 		return vm.ToValue(n.Selected())
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.node(t)
 		if n.Tag() != "option" {
 			return
@@ -244,21 +244,21 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 		}
 		s.tree.SetSelected(n, v.ToBoolean())
 	})
-	s.accessor(p, "text", func(t goja.Value) goja.Value {
+	s.accessor(p, "text", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if n.Tag() != "option" {
 			return undef
 		}
 		return vm.ToValue(strings.Join(strings.Fields(dom.TextContent(n)), " "))
 	}, nil)
-	s.accessor(p, "elements", func(t goja.Value) goja.Value {
+	s.accessor(p, "elements", func(t sobek.Value) sobek.Value {
 		n := s.node(t)
 		if n.Tag() != "form" {
 			return undef
 		}
 		controls := dom.FormControls(s.tree, n)
-		arr := s.wrapAll(controls, true).(*goja.Object)
-		_ = arr.Set("namedItem", func(c goja.FunctionCall) goja.Value {
+		arr := s.wrapAll(controls, true).(*sobek.Object)
+		_ = arr.Set("namedItem", func(c sobek.FunctionCall) sobek.Value {
 			want := c.Argument(0).String()
 			for _, m := range controls {
 				if id, _ := m.Attr("id"); id == want {
@@ -268,27 +268,27 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 					return s.wrap(m)
 				}
 			}
-			return goja.Null()
+			return sobek.Null()
 		})
 		return arr
 	}, nil)
-	formThis := func(c goja.FunctionCall) *dom.Node {
+	formThis := func(c sobek.FunctionCall) *dom.Node {
 		n := s.node(c.This)
 		if n.Tag() != "form" {
 			panic(vm.NewTypeError("Illegal invocation"))
 		}
 		return n
 	}
-	s.method(p, "submit", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "submit", func(c sobek.FunctionCall) sobek.Value {
 		if f := formThis(c); s.forms.Submit != nil {
 			s.forms.Submit(f.ID(), 0, false)
 		}
 		return undef
 	})
-	s.method(p, "requestSubmit", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "requestSubmit", func(c sobek.FunctionCall) sobek.Value {
 		f := formThis(c)
 		var submitter dom.NodeID
-		if arg := c.Argument(0); !goja.IsUndefined(arg) && !goja.IsNull(arg) {
+		if arg := c.Argument(0); !sobek.IsUndefined(arg) && !sobek.IsNull(arg) {
 			b := s.nodeArg(arg)
 			if !isSubmitter(b) || dom.FormOwner(b, s.tree) != f {
 				panic(vm.NewTypeError("The specified element is not a submit button of this form"))
@@ -300,7 +300,7 @@ func (s *Sandbox) installFormBindings(p *goja.Object) {
 		}
 		return undef
 	})
-	s.method(p, "reset", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "reset", func(c sobek.FunctionCall) sobek.Value {
 		if f := formThis(c); s.forms.Reset != nil {
 			s.forms.Reset(f.ID())
 		}

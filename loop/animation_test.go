@@ -9,7 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/profile"
@@ -58,20 +58,20 @@ func TestAnimationCancellationAndRegistrationDuringBatch(t *testing.T) {
 	ran := []string{}
 	var other int
 	var firstTS float64
-	h.RequestFrame(func(_ goja.Value, args ...goja.Value) (goja.Value, error) {
+	h.RequestFrame(func(_ sobek.Value, args ...sobek.Value) (sobek.Value, error) {
 		firstTS = args[0].ToFloat()
 		ran = append(ran, "a")
 		h.CancelFrame(other)
-		if h.RequestFrame(func(_ goja.Value, _ ...goja.Value) (goja.Value, error) { ran = append(ran, "next"); return nil, nil }) == 0 {
+		if h.RequestFrame(func(_ sobek.Value, _ ...sobek.Value) (sobek.Value, error) { ran = append(ran, "next"); return nil, nil }) == 0 {
 			t.Error("cancel did not release slot")
 		}
 		return nil, nil
 	})
-	other = h.RequestFrame(func(_ goja.Value, _ ...goja.Value) (goja.Value, error) {
+	other = h.RequestFrame(func(_ sobek.Value, _ ...sobek.Value) (sobek.Value, error) {
 		t.Error("cancelled callback ran")
 		return nil, nil
 	})
-	if h.RequestFrame(func(goja.Value, ...goja.Value) (goja.Value, error) { return nil, nil }) != 0 {
+	if h.RequestFrame(func(sobek.Value, ...sobek.Value) (sobek.Value, error) { return nil, nil }) != 0 {
 		t.Fatal("callback cap bypassed")
 	}
 	l.runFrameCallbacks()
@@ -91,8 +91,11 @@ func TestAnimationSharedBudgetDefersUnstartedCallbacks(t *testing.T) {
 	ran := 0
 	// Host time also consumes the batch's wall-time budget. The second callback
 	// must wait, even though the individual callback slice is much longer.
-	h.RequestFrame(func(goja.Value, ...goja.Value) (goja.Value, error) { time.Sleep(5 * time.Millisecond); return nil, nil })
-	h.RequestFrame(func(goja.Value, ...goja.Value) (goja.Value, error) { ran++; return nil, nil })
+	h.RequestFrame(func(sobek.Value, ...sobek.Value) (sobek.Value, error) {
+		time.Sleep(5 * time.Millisecond)
+		return nil, nil
+	})
+	h.RequestFrame(func(sobek.Value, ...sobek.Value) (sobek.Value, error) { ran++; return nil, nil })
 	l.runFrameCallbacks()
 	if ran != 0 || len(l.page.animation) != 1 {
 		t.Fatal("batch budget ignored")

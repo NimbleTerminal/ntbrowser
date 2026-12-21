@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
@@ -15,7 +15,7 @@ func titleSandbox(t *testing.T, html string) (*Sandbox, *dom.Tree) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Config{}, tree, &messageHost{tasks: map[int]goja.Callable{}})
+	s := New(Config{}, tree, &messageHost{tasks: map[int]sobek.Callable{}})
 	t.Cleanup(s.Close)
 	return s, tree
 }

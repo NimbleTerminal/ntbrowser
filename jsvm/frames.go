@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	weburl "github.com/nlnwa/whatwg-url/url"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
@@ -51,7 +51,7 @@ func (s *Sandbox) frameID(n *dom.Node) uint64 {
 	return id
 }
 func (s *Sandbox) installFrames() {
-	s.frameWindows = map[uint64]*goja.Object{}
+	s.frameWindows = map[uint64]*sobek.Object{}
 	p := s.vm.NewObject()
 	s.iframeProto = p
 	_ = p.SetPrototype(s.htmlProto)
@@ -60,45 +60,45 @@ func (s *Sandbox) installFrames() {
 		if key == "referrerPolicy" {
 			attr = "referrerpolicy"
 		}
-		s.accessor(p, key, func(v goja.Value) goja.Value {
+		s.accessor(p, key, func(v sobek.Value) sobek.Value {
 			n := s.node(v)
 			x, _ := n.Attr(attr)
 			if key == "src" && x != "" {
 				x = s.imageURL(x)
 			}
 			return s.vm.ToValue(x)
-		}, func(t, v goja.Value) { s.must(s.tree.SetAttr(s.node(t), attr, v.String())) })
+		}, func(t, v sobek.Value) { s.must(s.tree.SetAttr(s.node(t), attr, v.String())) })
 	}
-	sandboxKey := goja.NewSymbol("ntbrowser.iframeSandbox")
-	s.accessor(p, "sandbox", func(v goja.Value) goja.Value {
+	sandboxKey := sobek.NewSymbol("ntbrowser.iframeSandbox")
+	s.accessor(p, "sandbox", func(v sobek.Value) sobek.Value {
 		w := v.ToObject(s.vm)
 		if cached := w.GetSymbol(sandboxKey); cached != nil {
 			return cached
 		}
 		list := s.attributeTokens(w, "sandbox")
-		_ = w.DefineDataPropertySymbol(sandboxKey, list, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+		_ = w.DefineDataPropertySymbol(sandboxKey, list, sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 		return list
-	}, func(t, v goja.Value) { s.must(s.tree.SetAttr(s.node(t), "sandbox", v.String())) })
-	s.accessor(p, "contentWindow", func(v goja.Value) goja.Value {
+	}, func(t, v sobek.Value) { s.must(s.tree.SetAttr(s.node(t), "sandbox", v.String())) })
+	s.accessor(p, "contentWindow", func(v sobek.Value) sobek.Value {
 		id := s.frameID(s.node(v))
 		if id == 0 {
-			return goja.Null()
+			return sobek.Null()
 		}
 		return s.frameWindow(id)
 	}, nil)
-	s.accessor(p, "contentDocument", func(v goja.Value) goja.Value {
+	s.accessor(p, "contentDocument", func(v sobek.Value) sobek.Value {
 		id := s.frameID(s.node(v))
 		if id == 0 {
-			return goja.Null()
+			return sobek.Null()
 		}
 		return s.frameDocument(id, true)
 	}, nil)
-	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := s.vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(s.vm.GlobalObject(), "HTMLIFrameElement", ctor)
 }
-func (s *Sandbox) frameWindow(id uint64) *goja.Object {
+func (s *Sandbox) frameWindow(id uint64) *sobek.Object {
 	if id == 0 || id == s.cfg.FrameSelf {
 		return s.vm.GlobalObject()
 	}
@@ -108,7 +108,7 @@ func (s *Sandbox) frameWindow(id uint64) *goja.Object {
 	w := s.vm.NewObject()
 	plainProto := w.Prototype()
 	s.frameWindows[id] = w
-	s.accessor(w, "document", func(goja.Value) goja.Value { return s.frameDocument(id, false) }, nil)
+	s.accessor(w, "document", func(sobek.Value) sobek.Value { return s.frameDocument(id, false) }, nil)
 	s.installScrollOn(w, func() (float64, float64) {
 		r := s.domRequest(DOMRequest{Ref: DOMRef{Frame: id}, Op: "scrollPosition"})
 		return r.X, r.Y
@@ -117,13 +117,15 @@ func (s *Sandbox) frameWindow(id uint64) *goja.Object {
 	})
 
 	for _, key := range []string{"location", "localStorage", "sessionStorage"} {
-		s.accessor(w, key, func(goja.Value) goja.Value { panic(s.eventException("SecurityError", "isolated frame access denied")) }, nil)
+		s.accessor(w, key, func(sobek.Value) sobek.Value {
+			panic(s.eventException("SecurityError", "isolated frame access denied"))
+		}, nil)
 	}
 	for _, key := range []string{"window", "self"} {
 		defineFrozen(w, key, w)
 	}
-	s.accessor(w, "closed", func(goja.Value) goja.Value { return s.vm.ToValue(s.cfg.FrameAlive == nil || !s.cfg.FrameAlive(id)) }, nil)
-	s.method(w, "postMessage", func(c goja.FunctionCall) goja.Value {
+	s.accessor(w, "closed", func(sobek.Value) sobek.Value { return s.vm.ToValue(s.cfg.FrameAlive == nil || !s.cfg.FrameAlive(id)) }, nil)
+	s.method(w, "postMessage", func(c sobek.FunctionCall) sobek.Value {
 		if c.This != w {
 			panic(s.vm.NewTypeError("not a frame Window"))
 		}
@@ -131,15 +133,15 @@ func (s *Sandbox) frameWindow(id uint64) *goja.Object {
 			panic(s.vm.NewTypeError("message required"))
 		}
 		target := s.vm.ToValue("/")
-		transfer := goja.Undefined()
+		transfer := sobek.Undefined()
 		second := c.Argument(1)
-		if opt, ok := second.(*goja.Object); ok && len(c.Arguments) < 3 {
+		if opt, ok := second.(*sobek.Object); ok && len(c.Arguments) < 3 {
 			target = value(opt, "targetOrigin")
 			transfer = value(opt, "transfer")
-			if goja.IsUndefined(target) {
+			if sobek.IsUndefined(target) {
 				target = s.vm.ToValue("/")
 			}
-		} else if !goja.IsUndefined(second) && !goja.IsNull(second) || len(c.Arguments) >= 3 {
+		} else if !sobek.IsUndefined(second) && !sobek.IsNull(second) || len(c.Arguments) >= 3 {
 			target = second
 			transfer = c.Argument(2)
 		}
@@ -151,34 +153,34 @@ func (s *Sandbox) frameWindow(id uint64) *goja.Object {
 			}
 			to = anchorOrigin(u)
 		}
-		if !goja.IsUndefined(transfer) {
-			s.vm.ForOf(transfer, func(goja.Value) bool {
+		if !sobek.IsUndefined(transfer) {
+			s.vm.ForOf(transfer, func(sobek.Value) bool {
 				panic(s.eventException("DataCloneError", "frame message transfers are not supported"))
 			})
 		}
 		clone, _ := s.cloneMessage(c.Argument(0))
 		// The first wire format supports JSON-compatible data only. Reject rather
 		// than silently coercing cycles, buffers, undefined, or collection types.
-		seen := map[*goja.Object]bool{}
+		seen := map[*sobek.Object]bool{}
 		wireNodes, wireBytes := 0, 0
-		var wire func(goja.Value) any
+		var wire func(sobek.Value) any
 		fail := func() { panic(s.eventException("DataCloneError", "frame messages require JSON-compatible data")) }
-		wire = func(v goja.Value) any {
+		wire = func(v sobek.Value) any {
 			wireNodes++
 			wireBytes += 16
-			if str, ok := v.(goja.String); ok {
+			if str, ok := v.(sobek.String); ok {
 				wireBytes += str.Length() * 2
 			}
 			if wireNodes > maxMessageCloneNodes || wireBytes > maxMessageCloneBytes {
 				s.messageQuota()
 			}
-			if goja.IsUndefined(v) {
+			if sobek.IsUndefined(v) {
 				fail()
 			}
-			if goja.IsNull(v) {
+			if sobek.IsNull(v) {
 				return nil
 			}
-			if o, ok := v.(*goja.Object); ok {
+			if o, ok := v.(*sobek.Object); ok {
 				if seen[o] || o.ClassName() != "Object" && o.ClassName() != "Array" || o.ClassName() == "Object" && o.Prototype() != plainProto {
 					fail()
 				}
@@ -233,7 +235,7 @@ func (s *Sandbox) frameWindow(id uint64) *goja.Object {
 		if err := s.cfg.PostFrame(FramePost{id, to, data}); err != nil {
 			panic(s.eventException("QuotaExceededError", err.Error()))
 		}
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
 	return w
 }
@@ -241,14 +243,14 @@ func (s *Sandbox) frameWindow(id uint64) *goja.Object {
 // ReceiveFrameMessage is called on the receiving VM owner. Its queue and
 // delivery tasks share the existing message/timer budgets.
 func (s *Sandbox) ReceiveFrameMessage(source uint64, origin string, data []byte) error {
-	return s.Run(func(*goja.Runtime) error {
+	return s.Run(func(*sobek.Runtime) error {
 		if len(data) > maxMessageCloneBytes || len(s.portMessages) >= s.cfg.MaxMessages || len(data) > s.cfg.MaxMessageBytes-s.messageBytes {
 			s.messageQuota()
 		}
 		if !json.Valid(data) {
 			return nil
 		}
-		v, err := s.jsonParse(goja.Undefined(), s.vm.ToValue(string(data)))
+		v, err := s.jsonParse(sobek.Undefined(), s.vm.ToValue(string(data)))
 		if err != nil {
 			return err
 		}
@@ -267,10 +269,10 @@ func (s *Sandbox) SetFrameChildren(ids []uint64) {
 		_ = global.Delete(strconv.Itoa(i))
 	}
 	for i, id := range ids {
-		_ = global.DefineDataProperty(strconv.Itoa(i), s.frameWindow(id), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_TRUE)
+		_ = global.DefineDataProperty(strconv.Itoa(i), s.frameWindow(id), sobek.FLAG_FALSE, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
 	}
 	s.frameChildCount = len(ids)
-	_ = global.DefineDataProperty("length", s.vm.ToValue(len(ids)), goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
+	_ = global.DefineDataProperty("length", s.vm.ToValue(len(ids)), sobek.FLAG_TRUE, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
 }
 
 // FrameSpec reads a host-selected iframe node on the owning goroutine.

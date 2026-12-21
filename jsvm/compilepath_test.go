@@ -13,13 +13,14 @@ import (
 	"testing"
 )
 
-// TestOnlyHardenedCompilePath statically forbids every Goja entry point that
-// parses source without our parser options. goja.Compile passes nil options
+// TestOnlyHardenedCompilePath statically forbids every Sobek entry point that
+// parses source without our parser options. sobek.Compile passes nil options
 // (runtime.go: compile(name, src, strict, true, nil)); RunString/RunScript
 // use the runtime's options but would make the rule harder to audit. The
-// only allowed path is goja.Parse(name, src, parser.WithDisableSourceMaps)
-// followed by goja.CompileAST. Native dynamic compilation is separately gated
-// and tested in dynamic_test.go; it uses the runtime parser options.
+// only allowed paths are sobek.Parse(name, src, parser.WithDisableSourceMaps)
+// followed by sobek.CompileAST, and sobek.ParseModule(name, src, resolve,
+// parser.WithDisableSourceMaps). Native dynamic compilation is separately
+// gated and tested in dynamic_test.go; it uses the runtime parser options.
 func TestOnlyHardenedCompilePath(t *testing.T) {
 	forbidden := map[string]bool{"Compile": true, "MustCompile": true, "RunString": true, "RunScript": true,
 		// NewGoError attaches the Go error as a reflected, writable `value` (spec §2 anti-goal).
@@ -52,10 +53,18 @@ func TestOnlyHardenedCompilePath(t *testing.T) {
 				t.Errorf("%s: forbidden compile path %s", fset.Position(call.Pos()), sel.Sel.Name)
 			}
 			if sel.Sel.Name == "Parse" {
-				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "goja" {
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "sobek" {
 					parseCalls++
 					if len(call.Args) < 3 {
-						t.Errorf("%s: goja.Parse without parser options", fset.Position(call.Pos()))
+						t.Errorf("%s: sobek.Parse without parser options", fset.Position(call.Pos()))
+					}
+				}
+			}
+			if sel.Sel.Name == "ParseModule" {
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "sobek" {
+					parseCalls++
+					if len(call.Args) < 4 {
+						t.Errorf("%s: sobek.ParseModule without parser options", fset.Position(call.Pos()))
 					}
 				}
 			}

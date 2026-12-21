@@ -7,18 +7,18 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 func asciiSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' }
 
 // The token list retains its owner wrapper: keeping only a.relList alive
 // must also keep a detached anchor alive. All reads reflect the live DOM.
-func (s *Sandbox) anchorRelList(owner *goja.Object) goja.Value {
+func (s *Sandbox) anchorRelList(owner *sobek.Object) sobek.Value {
 	return s.attributeTokens(owner, "rel")
 }
 
-func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
+func (s *Sandbox) attributeTokens(owner *sobek.Object, attr string) sobek.Value {
 	vm := s.vm
 	raw := func() string { v, _ := s.node(owner).Attr(attr); return v }
 	tokens := func() []string {
@@ -33,7 +33,7 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 		return out
 	}
 	write := func(v string) { s.must(s.tree.SetAttr(s.node(owner), attr, v)) }
-	check := func(v goja.Value) string {
+	check := func(v sobek.Value) string {
 		token := v.String()
 		name := ""
 		if token == "" {
@@ -49,20 +49,20 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 		return token
 	}
 	proto := vm.NewObject()
-	s.accessor(proto, "length", func(goja.Value) goja.Value { return vm.ToValue(len(tokens())) }, nil)
-	s.accessor(proto, "value", func(goja.Value) goja.Value { return vm.ToValue(raw()) }, func(_, v goja.Value) { write(v.String()) })
-	s.method(proto, "toString", func(goja.FunctionCall) goja.Value { return vm.ToValue(raw()) })
-	s.method(proto, "item", func(c goja.FunctionCall) goja.Value {
+	s.accessor(proto, "length", func(sobek.Value) sobek.Value { return vm.ToValue(len(tokens())) }, nil)
+	s.accessor(proto, "value", func(sobek.Value) sobek.Value { return vm.ToValue(raw()) }, func(_, v sobek.Value) { write(v.String()) })
+	s.method(proto, "toString", func(sobek.FunctionCall) sobek.Value { return vm.ToValue(raw()) })
+	s.method(proto, "item", func(c sobek.FunctionCall) sobek.Value {
 		ts := tokens()
 		i := webIDLUint32(c.Argument(0))
 		if uint64(i) >= uint64(len(ts)) {
-			return goja.Null()
+			return sobek.Null()
 		}
 		return vm.ToValue(ts[i])
 	})
-	s.method(proto, "contains", func(c goja.FunctionCall) goja.Value { return vm.ToValue(contains(tokens(), c.Argument(0).String())) })
+	s.method(proto, "contains", func(c sobek.FunctionCall) sobek.Value { return vm.ToValue(contains(tokens(), c.Argument(0).String())) })
 	for _, name := range []string{"add", "remove"} {
-		s.method(proto, name, func(c goja.FunctionCall) goja.Value {
+		s.method(proto, name, func(c sobek.FunctionCall) sobek.Value {
 			args := make([]string, len(c.Arguments))
 			for i, v := range c.Arguments {
 				args[i] = check(v)
@@ -76,10 +76,10 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 				}
 			}
 			write(strings.Join(ts, " "))
-			return goja.Undefined()
+			return sobek.Undefined()
 		})
 	}
-	s.method(proto, "toggle", func(c goja.FunctionCall) goja.Value {
+	s.method(proto, "toggle", func(c sobek.FunctionCall) sobek.Value {
 		token := check(c.Argument(0))
 		ts := tokens()
 		has := contains(ts, token)
@@ -97,7 +97,7 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 		}
 		return vm.ToValue(want)
 	})
-	s.method(proto, "replace", func(c goja.FunctionCall) goja.Value {
+	s.method(proto, "replace", func(c sobek.FunctionCall) sobek.Value {
 		old, newToken := check(c.Argument(0)), check(c.Argument(1))
 		ts := tokens()
 		if !contains(ts, old) {
@@ -120,13 +120,13 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 		return vm.ToValue(true)
 	})
 	// No browsing-context/opener or per-link referrer processing is exposed.
-	s.method(proto, "supports", func(c goja.FunctionCall) goja.Value {
+	s.method(proto, "supports", func(c sobek.FunctionCall) sobek.Value {
 		token := c.Argument(0).String()
 		return vm.ToValue(attr == "sandbox" && (token == "allow-scripts" || token == "allow-same-origin"))
 	})
-	var list goja.Value
-	s.method(proto, "forEach", func(c goja.FunctionCall) goja.Value {
-		fn, ok := goja.AssertFunction(c.Argument(0))
+	var list sobek.Value
+	s.method(proto, "forEach", func(c sobek.FunctionCall) sobek.Value {
+		fn, ok := sobek.AssertFunction(c.Argument(0))
 		if !ok {
 			panic(vm.NewTypeError("callback must be a function"))
 		}
@@ -139,19 +139,19 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 				panic(err)
 			}
 		}
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	var values goja.Value
+	var values sobek.Value
 	for _, kind := range []string{"values", "keys", "entries"} {
-		fn := vm.ToValue(func(goja.FunctionCall) goja.Value {
+		fn := vm.ToValue(func(sobek.FunctionCall) sobek.Value {
 			i := 0
 			it := vm.NewObject()
-			s.method(it, "next", func(goja.FunctionCall) goja.Value {
+			s.method(it, "next", func(sobek.FunctionCall) sobek.Value {
 				ts := tokens()
 				out := vm.NewObject()
 				done := i >= len(ts)
 				_ = out.Set("done", done)
-				v := goja.Undefined()
+				v := sobek.Undefined()
 				if !done {
 					switch kind {
 					case "keys":
@@ -166,7 +166,7 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 				_ = out.Set("value", v)
 				return out
 			})
-			_ = it.DefineDataPropertySymbol(goja.SymIterator, vm.ToValue(func(goja.FunctionCall) goja.Value { return it }), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+			_ = it.DefineDataPropertySymbol(sobek.SymIterator, vm.ToValue(func(sobek.FunctionCall) sobek.Value { return it }), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 			return it
 		})
 		defineFrozen(proto, kind, fn)
@@ -174,53 +174,53 @@ func (s *Sandbox) attributeTokens(owner *goja.Object, attr string) goja.Value {
 			values = fn
 		}
 	}
-	_ = proto.DefineDataPropertySymbol(goja.SymIterator, values, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = proto.DefineDataPropertySymbol(sobek.SymIterator, values, sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	target := vm.NewObject()
 	_ = target.SetPrototype(proto)
 	index := func(key string) (int, bool) {
 		i, err := strconv.Atoi(key)
 		return i, err == nil && i >= 0 && strconv.Itoa(i) == key
 	}
-	proxy := vm.NewProxy(target, &goja.ProxyTrapConfig{
-		Get: func(t *goja.Object, key string, _ goja.Value) goja.Value {
+	proxy := vm.NewProxy(target, &sobek.ProxyTrapConfig{
+		Get: func(t *sobek.Object, key string, _ sobek.Value) sobek.Value {
 			if i, ok := index(key); ok {
 				ts := tokens()
 				if i < len(ts) {
 					return vm.ToValue(ts[i])
 				}
-				return goja.Undefined()
+				return sobek.Undefined()
 			}
 			return t.Get(key)
 		},
-		Has: func(t *goja.Object, key string) bool {
+		Has: func(t *sobek.Object, key string) bool {
 			if i, ok := index(key); ok {
 				return i < len(tokens())
 			}
 			return t.Get(key) != nil
 		},
-		Set: func(_ *goja.Object, key string, v, receiver goja.Value) bool {
+		Set: func(_ *sobek.Object, key string, v, receiver sobek.Value) bool {
 			if key == "value" {
 				write(v.String())
 				return true
 			}
 			return false
 		},
-		DefineProperty:    func(*goja.Object, string, goja.PropertyDescriptor) bool { return false },
-		DeleteProperty:    func(_ *goja.Object, key string) bool { i, ok := index(key); return !ok || i >= len(tokens()) },
-		PreventExtensions: func(*goja.Object) bool { return false },
-		SetPrototypeOf:    func(*goja.Object, *goja.Object) bool { return false },
-		SetSym:            func(*goja.Object, *goja.Symbol, goja.Value, goja.Value) bool { return false },
-		DefinePropertySym: func(*goja.Object, *goja.Symbol, goja.PropertyDescriptor) bool { return false },
-		GetOwnPropertyDescriptor: func(_ *goja.Object, key string) goja.PropertyDescriptor {
+		DefineProperty:    func(*sobek.Object, string, sobek.PropertyDescriptor) bool { return false },
+		DeleteProperty:    func(_ *sobek.Object, key string) bool { i, ok := index(key); return !ok || i >= len(tokens()) },
+		PreventExtensions: func(*sobek.Object) bool { return false },
+		SetPrototypeOf:    func(*sobek.Object, *sobek.Object) bool { return false },
+		SetSym:            func(*sobek.Object, *sobek.Symbol, sobek.Value, sobek.Value) bool { return false },
+		DefinePropertySym: func(*sobek.Object, *sobek.Symbol, sobek.PropertyDescriptor) bool { return false },
+		GetOwnPropertyDescriptor: func(_ *sobek.Object, key string) sobek.PropertyDescriptor {
 			if i, ok := index(key); ok {
 				ts := tokens()
 				if i < len(ts) {
-					return goja.PropertyDescriptor{Value: vm.ToValue(ts[i]), Writable: goja.FLAG_FALSE, Enumerable: goja.FLAG_TRUE, Configurable: goja.FLAG_TRUE}
+					return sobek.PropertyDescriptor{Value: vm.ToValue(ts[i]), Writable: sobek.FLAG_FALSE, Enumerable: sobek.FLAG_TRUE, Configurable: sobek.FLAG_TRUE}
 				}
 			}
-			return goja.PropertyDescriptor{}
+			return sobek.PropertyDescriptor{}
 		},
-		OwnKeys: func(*goja.Object) *goja.Object {
+		OwnKeys: func(*sobek.Object) *sobek.Object {
 			ts := tokens()
 			keys := make([]any, len(ts))
 			for i := range ts {

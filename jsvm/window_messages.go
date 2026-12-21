@@ -4,7 +4,7 @@
 package jsvm
 
 import (
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	weburl "github.com/nlnwa/whatwg-url/url"
 )
 
@@ -22,22 +22,22 @@ func (s *Sandbox) installWindowMessages() {
 	if s.cfg.FrameOpaque {
 		s.messageOrigin = "null"
 	}
-	s.method(global, "postMessage", func(c goja.FunctionCall) goja.Value {
-		if !goja.IsUndefined(c.This) && !goja.IsNull(c.This) && c.This != global {
+	s.method(global, "postMessage", func(c sobek.FunctionCall) sobek.Value {
+		if !sobek.IsUndefined(c.This) && !sobek.IsNull(c.This) && c.This != global {
 			panic(vm.NewTypeError("not a Window"))
 		}
 		if len(c.Arguments) == 0 {
 			panic(vm.NewTypeError("message required"))
 		}
 		targetValue := vm.ToValue("/")
-		transfer := goja.Undefined()
+		transfer := sobek.Undefined()
 		second := c.Argument(1)
-		if len(c.Arguments) < 3 && (goja.IsUndefined(second) || goja.IsNull(second)) {
+		if len(c.Arguments) < 3 && (sobek.IsUndefined(second) || sobek.IsNull(second)) {
 			// The optional dictionary defaults to an empty dictionary.
-		} else if options, ok := second.(*goja.Object); ok && len(c.Arguments) < 3 {
+		} else if options, ok := second.(*sobek.Object); ok && len(c.Arguments) < 3 {
 			transfer = value(options, "transfer")
 			targetValue = value(options, "targetOrigin")
-			if goja.IsUndefined(targetValue) {
+			if sobek.IsUndefined(targetValue) {
 				targetValue = vm.ToValue("/")
 			}
 		} else {
@@ -54,8 +54,8 @@ func (s *Sandbox) installWindowMessages() {
 			origin := anchorOrigin(parsed)
 			deliver = origin != "null" && origin == s.messageOrigin
 		}
-		if !goja.IsUndefined(transfer) {
-			vm.ForOf(transfer, func(goja.Value) bool {
+		if !sobek.IsUndefined(transfer) {
+			vm.ForOf(transfer, func(sobek.Value) bool {
 				panic(s.eventException("DataCloneError", "message transfers are not supported"))
 			})
 		}
@@ -68,15 +68,15 @@ func (s *Sandbox) installWindowMessages() {
 		s.ensureMessageTask()
 		s.portMessages = append(s.portMessages, portMessage{data: copied, bytes: size, window: true, deliver: deliver})
 		s.messageBytes += size
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
 }
-func (s *Sandbox) postMessageOriginString(v goja.Value) string {
+func (s *Sandbox) postMessageOriginString(v sobek.Value) string {
 	v = v.ToString()
-	if _, ok := v.(*goja.Symbol); ok {
+	if _, ok := v.(*sobek.Symbol); ok {
 		panic(s.vm.NewTypeError("target origin cannot be a Symbol"))
 	}
-	if str, ok := v.(goja.String); ok && str.Length() > 2048 {
+	if str, ok := v.(sobek.String); ok && str.Length() > 2048 {
 		panic(s.eventException("SyntaxError", "target origin exceeds 2048 characters"))
 	}
 	out := v.String()

@@ -6,7 +6,7 @@ package jsvm
 import (
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
@@ -14,16 +14,16 @@ import (
 type datasetMap struct {
 	s     *Sandbox
 	node  *dom.Node
-	owner goja.Value
+	owner sobek.Value
 }
 
-func (s *Sandbox) dataset(owner goja.Value) goja.Value {
+func (s *Sandbox) dataset(owner sobek.Value) sobek.Value {
 	n := s.node(owner)
 	if n.Kind() != dom.Element {
-		return goja.Undefined()
+		return sobek.Undefined()
 	}
 	state := s.private(owner)
-	if existing, ok := state.Get("dataset").(*goja.Object); ok {
+	if existing, ok := state.Get("dataset").(*sobek.Object); ok {
 		return existing
 	}
 	obj := s.vm.NewDynamicObject(&datasetMap{s, n, owner})
@@ -48,7 +48,7 @@ func dataAttribute(key string) (string, bool) {
 	return b.String(), true
 }
 
-func (m *datasetMap) Get(key string) goja.Value {
+func (m *datasetMap) Get(key string) sobek.Value {
 	if attr, ok := dataAttribute(key); ok {
 		if v, found := m.node.Attr(attr); found {
 			return m.s.vm.ToValue(v)
@@ -57,7 +57,7 @@ func (m *datasetMap) Get(key string) goja.Value {
 	return nil
 }
 func (m *datasetMap) Has(key string) bool { return m.Get(key) != nil }
-func (m *datasetMap) Set(key string, v goja.Value) bool {
+func (m *datasetMap) Set(key string, v sobek.Value) bool {
 	attr, ok := dataAttribute(key)
 	if !ok {
 		panic(m.s.eventException("SyntaxError", "dataset key contains a hyphen followed by a lowercase letter"))

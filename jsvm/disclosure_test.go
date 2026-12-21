@@ -3,7 +3,7 @@
 package jsvm
 
 import (
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"strings"
 	"testing"
@@ -15,7 +15,7 @@ func disclosureSandbox(t *testing.T) (*Sandbox, *messageHost) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &messageHost{tasks: map[int]goja.Callable{}}
+	h := &messageHost{tasks: map[int]sobek.Callable{}}
 	s := New(Config{}, tree, h)
 	t.Cleanup(s.Close)
 	return s, h

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 func TestUncaughtErrorLocation(t *testing.T) {
@@ -21,11 +21,11 @@ func TestUncaughtErrorLocation(t *testing.T) {
 	if err := s.Eval("callback.js", "function callback() {\nimage.src = 'x';\n}"); err != nil {
 		t.Fatal(err)
 	}
-	fn, ok := goja.AssertFunction(s.vm.Get("callback"))
+	fn, ok := sobek.AssertFunction(s.vm.Get("callback"))
 	if !ok {
 		t.Fatal("missing callback")
 	}
-	err = s.Call(fn, goja.Undefined())
+	err = s.Call(fn, sobek.Undefined())
 	if err == nil || !strings.Contains(err.Error(), "at callback.js:2:1") {
 		t.Fatalf("callback location: %v", err)
 	}

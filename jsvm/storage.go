@@ -3,18 +3,18 @@
 package jsvm
 
 import (
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/sessionstorage"
 )
 
-func (sb *Sandbox) storageString(v goja.Value) string {
+func (sb *Sandbox) storageString(v sobek.Value) string {
 	v = v.ToString()
-	if _, ok := v.(*goja.Symbol); ok {
+	if _, ok := v.(*sobek.Symbol); ok {
 		panic(sb.vm.NewTypeError("cannot convert Symbol to storage string"))
 	}
-	s, ok := v.(goja.String)
+	s, ok := v.(sobek.String)
 	if !ok {
-		s = sb.vm.ToValue(v.String()).(goja.String)
+		s = sb.vm.ToValue(v.String()).(sobek.String)
 	}
 	if s.Length() > sessionstorage.MaxBytes/2 {
 		return "\x00"
@@ -26,12 +26,12 @@ func (sb *Sandbox) storageString(v goja.Value) string {
 	}
 	return string(b)
 }
-func storageValue(raw string) goja.Value {
+func storageValue(raw string) sobek.Value {
 	units := make([]uint16, len(raw)/2)
 	for i := range units {
 		units[i] = uint16(raw[2*i]) | uint16(raw[2*i+1])<<8
 	}
-	return goja.StringFromUTF16(units)
+	return sobek.StringFromUTF16(units)
 }
 func (s *Sandbox) storageError(name, message string) {
 	e := s.vm.NewTypeError(message)
@@ -42,7 +42,7 @@ func (s *Sandbox) storageError(name, message string) {
 type storageObject struct {
 	s     *Sandbox
 	area  *sessionstorage.Area
-	proto *goja.Object
+	proto *sobek.Object
 }
 
 func (d *storageObject) visible(key string) bool {
@@ -55,7 +55,7 @@ func (d *storageObject) visible(key string) bool {
 	}
 	return true
 }
-func (d *storageObject) Get(key string) goja.Value {
+func (d *storageObject) Get(key string) sobek.Value {
 	if !d.visible(key) {
 		return nil
 	}
@@ -65,7 +65,7 @@ func (d *storageObject) Get(key string) goja.Value {
 	}
 	return storageValue(v)
 }
-func (d *storageObject) Set(key string, v goja.Value) bool {
+func (d *storageObject) Set(key string, v sobek.Value) bool {
 	d.set(d.s.storageString(d.s.vm.ToValue(key)), d.s.storageString(v))
 	return true
 }
@@ -102,15 +102,15 @@ func (d *storageObject) Keys() []string {
 func (s *Sandbox) installStorage() {
 	vm := s.vm
 	p := vm.NewObject()
-	ctor := vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(vm.GlobalObject(), "Storage", ctor)
-	_ = p.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("Storage"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = p.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("Storage"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	// One Storage prototype serves both areas; each global is its own object
 	// over its own origin-bound area, or absent (SecurityError) when closed.
-	objects := map[*goja.Object]*storageObject{}
-	bind := func(area *sessionstorage.Area) *goja.Object {
+	objects := map[*sobek.Object]*storageObject{}
+	bind := func(area *sessionstorage.Area) *sobek.Object {
 		if area == nil {
 			return nil
 		}
@@ -122,17 +122,17 @@ func (s *Sandbox) installStorage() {
 	}
 	session := bind(s.cfg.SessionStorage)
 	local := bind(s.cfg.LocalStorage)
-	check := func(v goja.Value) *storageObject {
-		o, _ := v.(*goja.Object)
+	check := func(v sobek.Value) *storageObject {
+		o, _ := v.(*sobek.Object)
 		data := objects[o]
 		if o == nil || data == nil {
 			panic(vm.NewTypeError("not a Storage object"))
 		}
 		return data
 	}
-	s.accessor(p, "length", func(v goja.Value) goja.Value { return vm.ToValue(check(v).area.Len()) }, nil)
+	s.accessor(p, "length", func(v sobek.Value) sobek.Value { return vm.ToValue(check(v).area.Len()) }, nil)
 	for _, name := range []string{"getItem", "setItem", "removeItem", "clear", "key"} {
-		s.method(p, name, func(c goja.FunctionCall) goja.Value {
+		s.method(p, name, func(c sobek.FunctionCall) sobek.Value {
 			data := check(c.This)
 			need := 1
 			if name == "clear" {
@@ -151,13 +151,13 @@ func (s *Sandbox) installStorage() {
 				keys := data.area.Keys()
 				i := webIDLUint32(c.Argument(0))
 				if uint64(i) >= uint64(len(keys)) {
-					return goja.Null()
+					return sobek.Null()
 				}
 				return storageValue(keys[i])
 			case "getItem":
 				v, ok := data.area.Get(s.storageString(c.Argument(0)))
 				if !ok {
-					return goja.Null()
+					return sobek.Null()
 				}
 				return storageValue(v)
 			case "setItem":
@@ -165,16 +165,16 @@ func (s *Sandbox) installStorage() {
 			case "removeItem":
 				data.area.Remove(s.storageString(c.Argument(0)))
 			}
-			return goja.Undefined()
+			return sobek.Undefined()
 		})
 	}
-	s.accessor(vm.GlobalObject(), "sessionStorage", func(goja.Value) goja.Value {
+	s.accessor(vm.GlobalObject(), "sessionStorage", func(sobek.Value) sobek.Value {
 		if session == nil {
 			s.storageError("SecurityError", "session storage is disabled or this document has no supported origin")
 		}
 		return session
 	}, nil)
-	s.accessor(vm.GlobalObject(), "localStorage", func(goja.Value) goja.Value {
+	s.accessor(vm.GlobalObject(), "localStorage", func(sobek.Value) sobek.Value {
 		if local == nil {
 			s.storageError("SecurityError", "local storage is disabled or this document has no supported origin")
 		}

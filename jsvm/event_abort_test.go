@@ -7,19 +7,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
 type abortTimerHost struct {
 	nopHost
-	fn      goja.Callable
+	fn      sobek.Callable
 	delay   time.Duration
 	cleared int
 	deny    bool
 }
 
-func (h *abortTimerHost) SetTimer(d time.Duration, repeat bool, f goja.Callable, args []goja.Value) (int, bool) {
+func (h *abortTimerHost) SetTimer(d time.Duration, repeat bool, f sobek.Callable, args []sobek.Value) (int, bool) {
 	if h.deny {
 		return 0, false
 	}
@@ -37,7 +37,7 @@ func TestEventAbortTimeout(t *testing.T) {
 	if h.delay != 25*time.Millisecond || h.fn == nil {
 		t.Fatal("timer not scheduled")
 	}
-	if err := s.Call(h.fn, goja.Undefined()); err != nil {
+	if err := s.Call(h.fn, sobek.Undefined()); err != nil {
 		t.Fatal(err)
 	}
 	eventEval(t, s, `assert(timeout.aborted&&timeout.reason.name==='TimeoutError'&&fired===1)`)
@@ -61,7 +61,7 @@ func TestEventAbortSignalsStayAliveWhileObserved(t *testing.T) {
 	if len(s.signalPins) != 2 {
 		t.Fatalf("expected observed signal pins: %d", len(s.signalPins))
 	}
-	if err := s.Call(h.fn, goja.Undefined()); err != nil {
+	if err := s.Call(h.fn, sobek.Undefined()); err != nil {
 		t.Fatal(err)
 	}
 	eventEval(t, s, `source.abort();assert(fires===2)`)

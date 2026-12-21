@@ -6,7 +6,7 @@ package jsvm
 import (
 	"reflect"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 const maxMessageCloneBytes = 1 << 20
@@ -16,64 +16,64 @@ const maxMessageCloneDepth = 64
 // makeMessageCloner captures intrinsics before page code runs. It never exports
 // an arbitrary object, preserves graph identity, and rejects host capabilities.
 // Transfers and less common structured-clone types are deliberately unsupported.
-func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
+func (s *Sandbox) makeMessageCloner() func(sobek.Value) (sobek.Value, int) {
 	vm := s.vm
-	ctors := map[string]*goja.Object{}
+	ctors := map[string]*sobek.Object{}
 	for _, name := range []string{"ArrayBuffer", "DataView", "Date", "Map", "Set", "Uint8Array", "Uint8ClampedArray", "Int8Array", "Uint16Array", "Int16Array", "Uint32Array", "Int32Array", "Float16Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array"} {
-		if o, ok := vm.Get(name).(*goja.Object); ok {
+		if o, ok := vm.Get(name).(*sobek.Object); ok {
 			ctors[name] = o
 		}
 	}
-	getDescriptor, _ := goja.AssertFunction(vm.Get("Object").(*goja.Object).Get("getOwnPropertyDescriptor"))
-	getter := func(proto *goja.Object, key goja.Value) goja.Callable {
-		d, err := getDescriptor(goja.Undefined(), proto, key)
+	getDescriptor, _ := sobek.AssertFunction(vm.Get("Object").(*sobek.Object).Get("getOwnPropertyDescriptor"))
+	getter := func(proto *sobek.Object, key sobek.Value) sobek.Callable {
+		d, err := getDescriptor(sobek.Undefined(), proto, key)
 		if err != nil {
 			panic(err)
 		}
-		f, _ := goja.AssertFunction(d.(*goja.Object).Get("get"))
+		f, _ := sobek.AssertFunction(d.(*sobek.Object).Get("get"))
 		return f
 	}
-	method := func(name, key string) goja.Callable {
-		f, _ := goja.AssertFunction(ctors[name].Get("prototype").(*goja.Object).Get(key))
+	method := func(name, key string) sobek.Callable {
+		f, _ := sobek.AssertFunction(ctors[name].Get("prototype").(*sobek.Object).Get(key))
 		return f
 	}
-	typedProto := ctors["Uint8Array"].Get("prototype").(*goja.Object).Prototype()
-	typedTag := getter(typedProto, goja.SymToStringTag)
+	typedProto := ctors["Uint8Array"].Get("prototype").(*sobek.Object).Prototype()
+	typedTag := getter(typedProto, sobek.SymToStringTag)
 	typedBuffer := getter(typedProto, vm.ToValue("buffer"))
 	typedOffset := getter(typedProto, vm.ToValue("byteOffset"))
 	typedLength := getter(typedProto, vm.ToValue("length"))
-	dataProto := ctors["DataView"].Get("prototype").(*goja.Object)
+	dataProto := ctors["DataView"].Get("prototype").(*sobek.Object)
 	dataBuffer := getter(dataProto, vm.ToValue("buffer"))
 	dataOffset := getter(dataProto, vm.ToValue("byteOffset"))
 	dataLength := getter(dataProto, vm.ToValue("byteLength"))
 	dateTime, mapEach, mapSet, setEach, setAdd := method("Date", "getTime"), method("Map", "forEach"), method("Map", "set"), method("Set", "forEach"), method("Set", "add")
-	call := func(f goja.Callable, this goja.Value, args ...goja.Value) goja.Value {
+	call := func(f sobek.Callable, this sobek.Value, args ...sobek.Value) sobek.Value {
 		v, err := f(this, args...)
 		if err != nil {
 			panic(err)
 		}
 		return v
 	}
-	construct := func(name string, args ...goja.Value) *goja.Object {
+	construct := func(name string, args ...sobek.Value) *sobek.Object {
 		o, err := vm.New(ctors[name], args...)
 		if err != nil {
 			panic(err)
 		}
 		return o
 	}
-	proxyType := reflect.TypeOf(goja.Proxy{})
-	bufferType := reflect.TypeOf(goja.ArrayBuffer{})
+	proxyType := reflect.TypeOf(sobek.Proxy{})
+	bufferType := reflect.TypeOf(sobek.ArrayBuffer{})
 	plainType := reflect.TypeOf(map[string]interface{}{})
-	objectProto := vm.Get("Object").(*goja.Object).Get("prototype").(*goja.Object)
-	mapSize := getter(ctors["Map"].Get("prototype").(*goja.Object), vm.ToValue("size"))
-	setSize := getter(ctors["Set"].Get("prototype").(*goja.Object), vm.ToValue("size"))
-	weakHas := []goja.Callable{}
+	objectProto := vm.Get("Object").(*sobek.Object).Get("prototype").(*sobek.Object)
+	mapSize := getter(ctors["Map"].Get("prototype").(*sobek.Object), vm.ToValue("size"))
+	setSize := getter(ctors["Set"].Get("prototype").(*sobek.Object), vm.ToValue("size"))
+	weakHas := []sobek.Callable{}
 	for _, name := range []string{"WeakMap", "WeakSet"} {
-		f, _ := goja.AssertFunction(vm.Get(name).(*goja.Object).Get("prototype").(*goja.Object).Get("has"))
+		f, _ := sobek.AssertFunction(vm.Get(name).(*sobek.Object).Get("prototype").(*sobek.Object).Get("has"))
 		weakHas = append(weakHas, f)
 	}
-	return func(input goja.Value) (goja.Value, int) {
-		seen := map[*goja.Object]goja.Value{}
+	return func(input sobek.Value) (sobek.Value, int) {
+		seen := map[*sobek.Object]sobek.Value{}
 		bytes, nodes := 0, 0
 		fail := func() { panic(s.eventException("DataCloneError", "unsupported message data")) }
 		charge := func(n int) {
@@ -82,24 +82,24 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 			}
 			bytes += n
 		}
-		var clone func(goja.Value, int) goja.Value
-		clone = func(v goja.Value, depth int) goja.Value {
+		var clone func(sobek.Value, int) sobek.Value
+		clone = func(v sobek.Value, depth int) sobek.Value {
 			nodes++
 			if nodes > maxMessageCloneNodes || depth > maxMessageCloneDepth {
 				s.messageQuota()
 			}
 			charge(16)
-			if _, ok := v.(*goja.Symbol); ok {
+			if _, ok := v.(*sobek.Symbol); ok {
 				fail()
 			}
-			if str, ok := v.(goja.String); ok {
+			if str, ok := v.(sobek.String); ok {
 				if str.Length() > maxMessageCloneBytes/2 {
 					s.messageQuota()
 				}
 				charge(str.Length() * 2)
 				return str
 			}
-			o, object := v.(*goja.Object)
+			o, object := v.(*sobek.Object)
 			if !object {
 				if v.ExportType() != nil && v.ExportType().Kind() == reflect.Pointer {
 					fail()
@@ -112,7 +112,7 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 			if o.ExportType() == proxyType {
 				fail()
 			}
-			if _, ok := goja.AssertFunction(o); ok {
+			if _, ok := sobek.AssertFunction(o); ok {
 				fail()
 			}
 			if b := s.subtle; b != nil {
@@ -120,7 +120,7 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 				if err != nil {
 					panic(err)
 				}
-				if !goja.IsUndefined(state) {
+				if !sobek.IsUndefined(state) {
 					k := b.key(o)
 					// Key bytes remain in the native handle. Charge storage retained by the clone.
 					charge(k.StorageBytes())
@@ -133,7 +133,7 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 				fail()
 			}
 			if o.ExportType() == bufferType {
-				ab := o.Export().(goja.ArrayBuffer)
+				ab := o.Export().(sobek.ArrayBuffer)
 				if ab.Detached() {
 					fail()
 				}
@@ -144,9 +144,9 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 			}
 			// Native getters validate view brands; own shadow properties are ignored.
 			tag := call(typedTag, o)
-			var buffer, offset, length goja.Value
+			var buffer, offset, length sobek.Value
 			name := ""
-			if !goja.IsUndefined(tag) {
+			if !sobek.IsUndefined(tag) {
 				name = tag.String()
 				buffer = call(typedBuffer, o)
 				offset = call(typedOffset, o)
@@ -185,18 +185,18 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 				seen[o] = out
 				// Snapshot before recursively cloning values, whose getters may mutate
 				// the source collection. Bound even an adversarially growing collection.
-				var entries [][2]goja.Value
+				var entries [][2]sobek.Value
 				each := mapEach
 				if name == "Set" {
 					each = setEach
 				}
-				call(each, o, vm.ToValue(func(c goja.FunctionCall) goja.Value {
+				call(each, o, vm.ToValue(func(c sobek.FunctionCall) sobek.Value {
 					if len(entries) >= maxMessageCloneNodes {
 						s.messageQuota()
 					}
 					charge(16)
-					entries = append(entries, [2]goja.Value{c.Argument(1), c.Argument(0)})
-					return goja.Undefined()
+					entries = append(entries, [2]sobek.Value{c.Argument(1), c.Argument(0)})
+					return sobek.Undefined()
 				}))
 				for _, entry := range entries {
 					if name == "Map" {
@@ -207,7 +207,7 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 				}
 				return out
 			case "Array", "Object":
-				var out *goja.Object
+				var out *sobek.Object
 				if o.ClassName() == "Array" {
 					length := value(o, "length").ToInteger()
 					if length > maxMessageCloneNodes {
@@ -229,13 +229,13 @@ func (s *Sandbox) makeMessageCloner() func(goja.Value) (goja.Value, int) {
 				for _, key := range keys {
 					charge(len(key) * 2)
 					v := clone(value(o, key), depth+1)
-					_ = out.DefineDataProperty(key, v, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE)
+					_ = out.DefineDataProperty(key, v, sobek.FLAG_TRUE, sobek.FLAG_TRUE, sobek.FLAG_TRUE)
 				}
 				return out
 			default:
 				fail()
 			}
-			return goja.Undefined()
+			return sobek.Undefined()
 		}
 		out := clone(input, 0)
 		return out, bytes

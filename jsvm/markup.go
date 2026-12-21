@@ -5,16 +5,16 @@ package jsvm
 import (
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
-func (s *Sandbox) setInnerHTML(target, value goja.Value) {
+func (s *Sandbox) setInnerHTML(target, value sobek.Value) {
 	n := s.node(target)
 	source := ""
-	if !goja.IsNull(value) {
+	if !sobek.IsNull(value) {
 		str := value.ToString()
-		if v, ok := str.(goja.String); ok && v.Length() > dom.MaxFragmentBytes {
+		if v, ok := str.(sobek.String); ok && v.Length() > dom.MaxFragmentBytes {
 			s.throw(dom.ErrLimit)
 		}
 		source = str.String()
@@ -44,7 +44,7 @@ func (s *Sandbox) setInnerHTML(target, value goja.Value) {
 // parser-inserted script, else at the end of the body. The markup is the
 // same bounded fragment parse as innerHTML, so its scripts stay inert (a
 // written <script src> is reported once); the document is never cleared.
-func (s *Sandbox) documentWrite(args []goja.Value, newline bool) {
+func (s *Sandbox) documentWrite(args []sobek.Value, newline bool) {
 	var b strings.Builder
 	for _, a := range args {
 		b.WriteString(a.String())

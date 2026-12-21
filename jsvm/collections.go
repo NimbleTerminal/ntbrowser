@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
@@ -14,14 +14,14 @@ import (
 // No matches or wrappers are cached: each lookup sees the current bounded DOM.
 type tagCollection struct {
 	snapshot             []*dom.Node
-	pins                 []goja.Value // Snapshot members stay reachable after removal from the DOM.
+	pins                 []sobek.Value // Snapshot members stay reachable after removal from the DOM.
 	sandbox              *Sandbox
 	root                 *dom.Node
-	rootPin              goja.Value
+	rootPin              sobek.Value
 	match                func(*dom.Node) bool
 	direct, elementsOnly bool
 	namedProperties      bool
-	item, namedItem      goja.Value
+	item, namedItem      sobek.Value
 }
 
 func (c *tagCollection) nodes() []*dom.Node {
@@ -62,7 +62,7 @@ func (c *tagCollection) named(name string) *dom.Node {
 	}
 	return nil
 }
-func (c *tagCollection) Get(key string) goja.Value {
+func (c *tagCollection) Get(key string) sobek.Value {
 	switch key {
 	case "length":
 		return c.sandbox.vm.ToValue(len(c.nodes()))
@@ -94,9 +94,9 @@ func (c *tagCollection) Get(key string) goja.Value {
 	}
 	return nil
 }
-func (c *tagCollection) Has(key string) bool         { return c.Get(key) != nil }
-func (c *tagCollection) Set(string, goja.Value) bool { return false }
-func (c *tagCollection) Delete(string) bool          { return false }
+func (c *tagCollection) Has(key string) bool          { return c.Get(key) != nil }
+func (c *tagCollection) Set(string, sobek.Value) bool { return false }
+func (c *tagCollection) Delete(string) bool           { return false }
 func (c *tagCollection) Keys() []string {
 	nodes := c.nodes()
 	keys := make([]string, len(nodes))
@@ -108,41 +108,41 @@ func (c *tagCollection) Keys() []string {
 func (s *Sandbox) installCollections() {
 	p := s.vm.NewObject()
 	s.collectionProto = p
-	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := s.vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(s.vm.GlobalObject(), "HTMLCollection", ctor)
-	_ = p.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue("HTMLCollection"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = p.DefineDataPropertySymbol(sobek.SymToStringTag, s.vm.ToValue("HTMLCollection"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	// Capture the pristine generic Array iterator before page code can replace it.
 	iterator := s.vm.Get("Array").ToObject(s.vm).Get("prototype").ToObject(s.vm).Get("values")
-	_ = p.DefineDataPropertySymbol(goja.SymIterator, iterator, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = p.DefineDataPropertySymbol(sobek.SymIterator, iterator, sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	s.nodeListProto = s.vm.NewObject()
-	listCtor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	listCtor := s.vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = listCtor.Set("prototype", s.nodeListProto)
 	defineFrozen(s.nodeListProto, "constructor", listCtor)
 	defineFrozen(s.vm.GlobalObject(), "NodeList", listCtor)
-	_ = s.nodeListProto.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue("NodeList"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
-	_ = s.nodeListProto.DefineDataPropertySymbol(goja.SymIterator, iterator, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = s.nodeListProto.DefineDataPropertySymbol(sobek.SymToStringTag, s.vm.ToValue("NodeList"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
+	_ = s.nodeListProto.DefineDataPropertySymbol(sobek.SymIterator, iterator, sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	arrayProto := s.vm.Get("Array").ToObject(s.vm).Get("prototype").ToObject(s.vm)
 	for _, name := range []string{"forEach", "entries", "keys", "values"} {
 		defineFrozen(s.nodeListProto, name, arrayProto.Get(name))
 	}
 
 }
-func (s *Sandbox) tagCollection(pin goja.Value, root *dom.Node, tag string) goja.Value {
+func (s *Sandbox) tagCollection(pin sobek.Value, root *dom.Node, tag string) sobek.Value {
 	tag = strings.ToLower(tag)
 	return s.liveCollection(pin, root, s.collectionProto, true, func(n *dom.Node) bool {
 		return tag == "*" || n.Tag() == tag
 	})
 }
-func (s *Sandbox) liveCollection(pin goja.Value, root *dom.Node, proto *goja.Object, named bool, match func(*dom.Node) bool) goja.Value {
+func (s *Sandbox) liveCollection(pin sobek.Value, root *dom.Node, proto *sobek.Object, named bool, match func(*dom.Node) bool) sobek.Value {
 	c := &tagCollection{sandbox: s, root: root, rootPin: pin, match: match, namedProperties: named}
 	return s.collectionObject(c, proto, named)
 }
-func (s *Sandbox) collectionObject(c *tagCollection, proto *goja.Object, named bool) *goja.Object {
+func (s *Sandbox) collectionObject(c *tagCollection, proto *sobek.Object, named bool) *sobek.Object {
 	object := s.vm.NewDynamicObject(c)
 	_ = object.SetPrototype(proto)
-	check := func(call goja.FunctionCall) {
+	check := func(call sobek.FunctionCall) {
 		if call.This != object {
 			panic(s.vm.NewTypeError("not this collection"))
 		}
@@ -150,19 +150,19 @@ func (s *Sandbox) collectionObject(c *tagCollection, proto *goja.Object, named b
 			panic(s.vm.NewTypeError("missing collection argument"))
 		}
 	}
-	c.item = s.vm.ToValue(func(call goja.FunctionCall) goja.Value {
+	c.item = s.vm.ToValue(func(call sobek.FunctionCall) sobek.Value {
 		check(call)
 		i := webIDLUint32(call.Argument(0))
 		nodes := c.nodes()
 		if uint64(i) >= uint64(len(nodes)) {
-			return goja.Null()
+			return sobek.Null()
 		}
 		return s.wrap(nodes[i])
 	})
 	if !named {
 		return object
 	}
-	c.namedItem = s.vm.ToValue(func(call goja.FunctionCall) goja.Value {
+	c.namedItem = s.vm.ToValue(func(call sobek.FunctionCall) sobek.Value {
 		check(call)
 		return s.wrap(c.named(call.Argument(0).String()))
 	})

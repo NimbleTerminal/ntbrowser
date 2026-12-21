@@ -3,7 +3,7 @@
 package jsvm
 
 import (
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"testing"
 	"time"
 )
@@ -13,8 +13,8 @@ func TestFrameBudgetInterruptsAndRestoresSlice(t *testing.T) {
 	s.cfg.Slice = time.Second
 	s.cfg.Strikes = 1
 	imageEval(t, s, `function runaway(){for(;;){}}`)
-	fn, _ := goja.AssertFunction(s.vm.Get("runaway"))
-	if err := s.CallWithinBudget(time.Millisecond, fn, goja.Undefined()); err == nil || !s.Disabled() {
+	fn, _ := sobek.AssertFunction(s.vm.Get("runaway"))
+	if err := s.CallWithinBudget(time.Millisecond, fn, sobek.Undefined()); err == nil || !s.Disabled() {
 		t.Fatal("shared budget failed to interrupt", err)
 	}
 	if s.cfg.Slice != time.Second {

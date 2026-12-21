@@ -6,11 +6,11 @@ package jsvm
 import (
 	"errors"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
-func (s *Sandbox) childCollection(v goja.Value, elements bool) goja.Value {
+func (s *Sandbox) childCollection(v sobek.Value, elements bool) sobek.Value {
 	holder := v.ToObject(s.vm)
 	key, proto := s.childNodesSym, s.nodeListProto
 	if elements {
@@ -21,33 +21,33 @@ func (s *Sandbox) childCollection(v goja.Value, elements bool) goja.Value {
 	}
 	c := &tagCollection{sandbox: s, root: s.node(v), rootPin: v, direct: true, elementsOnly: elements, namedProperties: elements}
 	list := s.collectionObject(c, proto, elements)
-	_ = holder.DefineDataPropertySymbol(key, list, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = holder.DefineDataPropertySymbol(key, list, sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	return list
 }
 
-func (s *Sandbox) newFragment(inert bool) *goja.Object {
+func (s *Sandbox) newFragment(inert bool) *sobek.Object {
 	var n *dom.Node
 	s.underPressure(func() (err error) { n, err = s.tree.NewFragment(); return err })
 	if inert {
 		s.tree.Adopt(n, true)
 	}
-	return s.wrap(n).(*goja.Object)
+	return s.wrap(n).(*sobek.Object)
 }
 
-func (s *Sandbox) domType(name string, proto *goja.Object, makeObject func(goja.ConstructorCall) *goja.Object) {
+func (s *Sandbox) domType(name string, proto *sobek.Object, makeObject func(sobek.ConstructorCall) *sobek.Object) {
 	if makeObject == nil {
-		makeObject = func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }
+		makeObject = func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }
 	}
-	ctor := s.vm.ToValue(makeObject).(*goja.Object)
+	ctor := s.vm.ToValue(makeObject).(*sobek.Object)
 	_ = ctor.Set("prototype", proto)
 	defineFrozen(proto, "constructor", ctor)
-	_ = proto.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue(name), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_TRUE)
+	_ = proto.DefineDataPropertySymbol(sobek.SymToStringTag, s.vm.ToValue(name), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_TRUE)
 	defineFrozen(s.vm.GlobalObject(), name, ctor)
 }
 
 func (s *Sandbox) installFragmentTypes() {
 	vm := s.vm
-	s.childrenSym, s.childNodesSym = goja.NewSymbol("children"), goja.NewSymbol("childNodes")
+	s.childrenSym, s.childNodesSym = sobek.NewSymbol("children"), sobek.NewSymbol("childNodes")
 	s.domType("Node", s.nodeProto, nil)
 	for i, name := range []string{"ELEMENT_NODE", "ATTRIBUTE_NODE", "TEXT_NODE", "CDATA_SECTION_NODE", "ENTITY_REFERENCE_NODE", "ENTITY_NODE", "PROCESSING_INSTRUCTION_NODE", "COMMENT_NODE", "DOCUMENT_NODE", "DOCUMENT_TYPE_NODE", "DOCUMENT_FRAGMENT_NODE", "NOTATION_NODE"} {
 		defineFrozen(s.nodeProto, name, vm.ToValue(i+1))
@@ -60,16 +60,16 @@ func (s *Sandbox) installFragmentTypes() {
 	s.characterProto = vm.NewObject()
 	_ = s.characterProto.SetPrototype(s.nodeProto)
 	defineFrozen(s.characterProto, "remove", s.elemProto.Get("remove"))
-	s.domType("DocumentFragment", s.fragmentProto, func(goja.ConstructorCall) *goja.Object { return s.newFragment(false) })
+	s.domType("DocumentFragment", s.fragmentProto, func(sobek.ConstructorCall) *sobek.Object { return s.newFragment(false) })
 	s.shadowProto = vm.NewObject()
 	_ = s.shadowProto.SetPrototype(s.fragmentProto)
 	s.domType("ShadowRoot", s.shadowProto, nil)
 	s.templateProto = vm.NewObject()
 	_ = s.templateProto.SetPrototype(s.htmlProto)
 	s.domType("HTMLTemplateElement", s.templateProto, nil)
-	s.accessor(s.templateProto, "content", func(v goja.Value) goja.Value { return s.wrap(s.node(v).TemplateContent()) }, nil)
+	s.accessor(s.templateProto, "content", func(v sobek.Value) sobek.Value { return s.wrap(s.node(v).TemplateContent()) }, nil)
 	for name, attr := range map[string]string{"htmlFor": "for", "shadowRootMode": "shadowrootmode", "shadowRootSlotAssignment": "shadowrootslotassignment", "shadowRootCustomElementRegistry": "shadowrootcustomelementregistry"} {
-		s.accessor(s.templateProto, name, func(v goja.Value) goja.Value {
+		s.accessor(s.templateProto, name, func(v sobek.Value) sobek.Value {
 			value, _ := s.node(v).Attr(attr)
 			if name == "shadowRootMode" || name == "shadowRootSlotAssignment" {
 				value = toLowerASCII(value)
@@ -78,11 +78,11 @@ func (s *Sandbox) installFragmentTypes() {
 				}
 			}
 			return vm.ToValue(value)
-		}, func(v, val goja.Value) { s.must(s.tree.SetAttr(s.node(v), attr, val.String())) })
+		}, func(v, val sobek.Value) { s.must(s.tree.SetAttr(s.node(v), attr, val.String())) })
 	}
 	for _, name := range []string{"shadowRootDelegatesFocus", "shadowRootSerializable", "shadowRootClonable"} {
 		attr := toLowerASCII(name)
-		s.accessor(s.templateProto, name, func(v goja.Value) goja.Value { _, ok := s.node(v).Attr(attr); return vm.ToValue(ok) }, func(v, val goja.Value) {
+		s.accessor(s.templateProto, name, func(v sobek.Value) sobek.Value { _, ok := s.node(v).Attr(attr); return vm.ToValue(ok) }, func(v, val sobek.Value) {
 			n := s.node(v)
 			if val.ToBoolean() {
 				s.must(s.tree.SetAttr(n, attr, ""))
@@ -91,29 +91,29 @@ func (s *Sandbox) installFragmentTypes() {
 			}
 		})
 	}
-	s.accessor(s.nodeProto, "lastChild", func(v goja.Value) goja.Value {
+	s.accessor(s.nodeProto, "lastChild", func(v sobek.Value) sobek.Value {
 		children := s.node(v).Children()
 		if len(children) == 0 {
-			return goja.Null()
+			return sobek.Null()
 		}
 		return s.wrap(children[len(children)-1])
 	}, nil)
-	s.method(s.nodeProto, "cloneNode", func(c goja.FunctionCall) goja.Value {
+	s.method(s.nodeProto, "cloneNode", func(c sobek.FunctionCall) sobek.Value {
 		n := s.node(c.This)
 		return s.copyNode(n, c.Argument(0).ToBoolean(), n.InertDocument())
 	})
-	s.method(s.nodeProto, "replaceChild", func(c goja.FunctionCall) goja.Value {
+	s.method(s.nodeProto, "replaceChild", func(c sobek.FunctionCall) sobek.Value {
 		n, old := s.nodeArg(c.Argument(0)), s.nodeArg(c.Argument(1))
 		s.changeChildren(s.node(c.This), []*dom.Node{n}, nil, old, false)
 		return s.wrap(old)
 	})
-	for _, p := range []*goja.Object{s.elemProto, s.fragmentProto} {
+	for _, p := range []*sobek.Object{s.elemProto, s.fragmentProto} {
 		s.parentNodeMethods(p)
 	}
 	for _, name := range []string{"querySelector", "querySelectorAll"} {
 		defineFrozen(s.fragmentProto, name, s.elemProto.Get(name))
 	}
-	s.method(s.fragmentProto, "getElementById", func(c goja.FunctionCall) goja.Value {
+	s.method(s.fragmentProto, "getElementById", func(c sobek.FunctionCall) sobek.Value {
 		return s.wrap(s.tree.FindID(s.node(c.This), c.Argument(0).String()))
 	})
 	s.documentProto = vm.NewObject()
@@ -123,30 +123,30 @@ func (s *Sandbox) installFragmentTypes() {
 	s.installDocumentCopies(s.documentProto)
 }
 
-func (s *Sandbox) templateDocument() *goja.Object {
+func (s *Sandbox) templateDocument() *sobek.Object {
 	if s.inertDoc != nil {
 		return s.inertDoc
 	}
 	var n *dom.Node
 	s.underPressure(func() (err error) { n, err = s.tree.NewInertDocument(); return err })
-	d := s.wrap(n).(*goja.Object)
+	d := s.wrap(n).(*sobek.Object)
 	_ = d.SetPrototype(s.documentProto)
 	s.inertDoc = d
-	defineFrozen(d, "defaultView", goja.Null())
-	defineFrozen(d, "ownerDocument", goja.Null())
+	defineFrozen(d, "defaultView", sobek.Null())
+	defineFrozen(d, "ownerDocument", sobek.Null())
 
-	s.method(d, "getElementById", func(c goja.FunctionCall) goja.Value { return s.wrap(s.tree.FindID(n, c.Argument(0).String())) })
+	s.method(d, "getElementById", func(c sobek.FunctionCall) sobek.Value { return s.wrap(s.tree.FindID(n, c.Argument(0).String())) })
 	for _, name := range []string{"querySelector", "querySelectorAll"} {
 		defineFrozen(d, name, s.elemProto.Get(name))
 	}
-	s.accessor(d, "documentElement", func(v goja.Value) goja.Value { return d.Get("firstElementChild") }, nil)
+	s.accessor(d, "documentElement", func(v sobek.Value) sobek.Value { return d.Get("firstElementChild") }, nil)
 	return d
 }
 
-func (s *Sandbox) parentNodeMethods(p *goja.Object) {
-	s.accessor(p, "children", func(v goja.Value) goja.Value { return s.childCollection(v, true) }, nil)
+func (s *Sandbox) parentNodeMethods(p *sobek.Object) {
+	s.accessor(p, "children", func(v sobek.Value) sobek.Value { return s.childCollection(v, true) }, nil)
 	for _, name := range []string{"firstElementChild", "lastElementChild", "childElementCount"} {
-		s.accessor(p, name, func(v goja.Value) goja.Value {
+		s.accessor(p, name, func(v sobek.Value) sobek.Value {
 			var match *dom.Node
 			count := 0
 			for _, child := range s.node(v).Children() {
@@ -165,12 +165,12 @@ func (s *Sandbox) parentNodeMethods(p *goja.Object) {
 		}, nil)
 	}
 	for _, name := range []string{"append", "prepend", "replaceChildren"} {
-		s.method(p, name, func(c goja.FunctionCall) goja.Value {
+		s.method(p, name, func(c sobek.FunctionCall) sobek.Value {
 			parent := s.node(c.This)
 			nodes := make([]*dom.Node, len(c.Arguments))
 			strings := make([]string, len(nodes))
 			for i, v := range c.Arguments {
-				if obj, ok := v.(*goja.Object); ok && obj.GetSymbol(s.nodeSym) != nil {
+				if obj, ok := v.(*sobek.Object); ok && obj.GetSymbol(s.nodeSym) != nil {
 					nodes[i] = s.node(obj)
 				} else {
 					strings[i] = v.String()
@@ -197,24 +197,24 @@ func (s *Sandbox) parentNodeMethods(p *goja.Object) {
 				ref = kids[0]
 			}
 			s.changeChildren(parent, nodes, ref, nil, name == "replaceChildren")
-			return goja.Undefined()
+			return sobek.Undefined()
 		})
 	}
-	s.method(p, "moveBefore", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "moveBefore", func(c sobek.FunctionCall) sobek.Value {
 		parent, child := s.node(c.This), s.nodeArg(c.Argument(0))
 		if len(c.Arguments) < 2 {
 			panic(s.vm.NewTypeError("expected a reference child"))
 		}
 		var ref *dom.Node
-		if !goja.IsNull(c.Argument(1)) {
+		if !sobek.IsNull(c.Argument(1)) {
 			ref = s.nodeArg(c.Argument(1))
 		}
 		s.checkTreeChange(s.tree.MoveBefore(parent, child, ref))
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
 }
 
-func (s *Sandbox) copyNode(n *dom.Node, deep, inert bool) goja.Value {
+func (s *Sandbox) copyNode(n *dom.Node, deep, inert bool) sobek.Value {
 	if n.NodeType() == 9 || n.Kind() == dom.ShadowRoot {
 		panic(s.eventException("NotSupportedError", "unsupported node for copying"))
 	}
@@ -223,8 +223,8 @@ func (s *Sandbox) copyNode(n *dom.Node, deep, inert bool) goja.Value {
 	return s.wrap(copy)
 }
 
-func (s *Sandbox) installDocumentCopies(d *goja.Object) {
-	owner := func(c goja.FunctionCall) bool {
+func (s *Sandbox) installDocumentCopies(d *sobek.Object) {
+	owner := func(c sobek.FunctionCall) bool {
 		if c.This == s.docObj {
 			return false
 		}
@@ -234,7 +234,7 @@ func (s *Sandbox) installDocumentCopies(d *goja.Object) {
 		panic(s.vm.NewTypeError("expected a Document receiver"))
 	}
 	for name, makeNode := range map[string]func(string) (*dom.Node, error){"createElement": s.tree.NewElement, "createTextNode": s.tree.NewText, "createComment": s.tree.NewComment} {
-		s.method(d, name, func(c goja.FunctionCall) goja.Value {
+		s.method(d, name, func(c sobek.FunctionCall) sobek.Value {
 			inert := owner(c)
 			if len(c.Arguments) == 0 {
 				panic(s.vm.NewTypeError("missing argument"))
@@ -248,7 +248,7 @@ func (s *Sandbox) installDocumentCopies(d *goja.Object) {
 			return s.wrap(n)
 		})
 	}
-	s.method(d, "createElementNS", func(c goja.FunctionCall) goja.Value {
+	s.method(d, "createElementNS", func(c sobek.FunctionCall) sobek.Value {
 		inert := owner(c)
 		if len(c.Arguments) < 2 {
 			panic(s.vm.NewTypeError("createElementNS requires a namespace and name"))
@@ -268,21 +268,21 @@ func (s *Sandbox) installDocumentCopies(d *goja.Object) {
 		}
 		return s.wrap(n)
 	})
-	s.method(d, "createDocumentFragment", func(c goja.FunctionCall) goja.Value { return s.newFragment(owner(c)) })
-	s.method(d, "importNode", func(c goja.FunctionCall) goja.Value {
+	s.method(d, "createDocumentFragment", func(c sobek.FunctionCall) sobek.Value { return s.newFragment(owner(c)) })
+	s.method(d, "importNode", func(c sobek.FunctionCall) sobek.Value {
 		inert := owner(c)
 		n := s.nodeArg(c.Argument(0))
 		options := c.Argument(1)
 		deep := options.ToBoolean()
-		if o, ok := options.(*goja.Object); ok {
-			if r := value(o, "customElementRegistry"); !goja.IsUndefined(r) {
+		if o, ok := options.(*sobek.Object); ok {
+			if r := value(o, "customElementRegistry"); !sobek.IsUndefined(r) {
 				panic(s.eventException("NotSupportedError", "custom element registries are unsupported"))
 			}
 			deep = !flag(o, "selfOnly")
 		}
 		return s.copyNode(n, deep, inert)
 	})
-	s.method(d, "adoptNode", func(c goja.FunctionCall) goja.Value {
+	s.method(d, "adoptNode", func(c sobek.FunctionCall) sobek.Value {
 		inert := owner(c)
 		n := s.nodeArg(c.Argument(0))
 		if n.NodeType() == 9 {

@@ -7,7 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/origin"
 )
 
@@ -16,21 +16,21 @@ const maxRandomValuesBytes = 65536
 
 func (s *Sandbox) installCrypto() {
 	vm := s.vm
-	typedProto := vm.Get("Uint8Array").(*goja.Object).Get("prototype").(*goja.Object).Prototype()
-	descriptor, _ := goja.AssertFunction(vm.Get("Object").(*goja.Object).Get("getOwnPropertyDescriptor"))
-	getter := func(key goja.Value) goja.Callable {
-		d, err := descriptor(goja.Undefined(), typedProto, key)
+	typedProto := vm.Get("Uint8Array").(*sobek.Object).Get("prototype").(*sobek.Object).Prototype()
+	descriptor, _ := sobek.AssertFunction(vm.Get("Object").(*sobek.Object).Get("getOwnPropertyDescriptor"))
+	getter := func(key sobek.Value) sobek.Callable {
+		d, err := descriptor(sobek.Undefined(), typedProto, key)
 		if err != nil {
 			panic(err)
 		}
-		f, _ := goja.AssertFunction(d.(*goja.Object).Get("get"))
+		f, _ := sobek.AssertFunction(d.(*sobek.Object).Get("get"))
 		return f
 	}
 	typedBuffer := getter(vm.ToValue("buffer"))
 	typedOffset := getter(vm.ToValue("byteOffset"))
 	typedLength := getter(vm.ToValue("byteLength"))
-	typedTag := getter(goja.SymToStringTag)
-	call := func(f goja.Callable, v goja.Value) goja.Value {
+	typedTag := getter(sobek.SymToStringTag)
+	call := func(f sobek.Callable, v sobek.Value) sobek.Value {
 		r, err := f(v)
 		if err != nil {
 			panic(err)
@@ -42,12 +42,12 @@ func (s *Sandbox) installCrypto() {
 	secure := !s.cfg.InsecureAncestor && origin.Trustworthy(s.cfg.Location)
 	defineFrozen(vm.GlobalObject(), "isSecureContext", vm.ToValue(secure))
 	proto := s.cryptoPrototype("Crypto")
-	dataProto := vm.Get("DataView").(*goja.Object).Get("prototype")
-	d, _ := descriptor(goja.Undefined(), dataProto, vm.ToValue("buffer"))
-	dataBuffer, _ := goja.AssertFunction(d.(*goja.Object).Get("get"))
+	dataProto := vm.Get("DataView").(*sobek.Object).Get("prototype")
+	d, _ := descriptor(sobek.Undefined(), dataProto, vm.ToValue("buffer"))
+	dataBuffer, _ := sobek.AssertFunction(d.(*sobek.Object).Get("get"))
 	crypto := vm.NewObject()
 	_ = crypto.SetPrototype(proto)
-	s.cryptoMethod(proto, "getRandomValues", 1, func(c goja.FunctionCall) goja.Value {
+	s.cryptoMethod(proto, "getRandomValues", 1, func(c sobek.FunctionCall) sobek.Value {
 		if c.This != crypto {
 			panic(vm.NewTypeError("invalid Crypto receiver"))
 		}
@@ -69,7 +69,7 @@ func (s *Sandbox) installCrypto() {
 		if length > maxRandomValuesBytes {
 			panic(s.eventException("QuotaExceededError", "getRandomValues fills at most 65536 bytes"))
 		}
-		ab, ok := buffer.Export().(goja.ArrayBuffer)
+		ab, ok := buffer.Export().(sobek.ArrayBuffer)
 		if !ok || ab.Detached() {
 			panic(vm.NewTypeError("detached buffer"))
 		}
@@ -83,7 +83,7 @@ func (s *Sandbox) installCrypto() {
 	if host, ok := s.host.(CryptoHost); ok {
 		s.installSubtle(crypto, proto, host)
 	}
-	s.cryptoMethod(proto, "randomUUID", 0, func(c goja.FunctionCall) goja.Value {
+	s.cryptoMethod(proto, "randomUUID", 0, func(c sobek.FunctionCall) sobek.Value {
 		if c.This != crypto {
 			panic(vm.NewTypeError("invalid Crypto receiver"))
 		}
@@ -117,21 +117,21 @@ func (s *Sandbox) fillRandom(dst []byte) {
 	}
 }
 
-func (s *Sandbox) cryptoPrototype(name string) *goja.Object {
+func (s *Sandbox) cryptoPrototype(name string) *sobek.Object {
 	p := s.vm.NewObject()
-	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
-	_ = ctor.DefineDataProperty("name", s.vm.ToValue(name), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
+	ctor := s.vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
+	_ = ctor.DefineDataProperty("name", s.vm.ToValue(name), sobek.FLAG_FALSE, sobek.FLAG_TRUE, sobek.FLAG_FALSE)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
-	_ = p.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue(name), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+	_ = p.DefineDataPropertySymbol(sobek.SymToStringTag, s.vm.ToValue(name), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 	defineFrozen(s.vm.GlobalObject(), name, ctor)
 	return p
 }
 
 // Keep host methods hardened while exposing the Web IDL method names and arities.
-func (s *Sandbox) cryptoMethod(proto *goja.Object, name string, arity int, fn func(goja.FunctionCall) goja.Value) {
-	method := s.vm.ToValue(fn).(*goja.Object)
-	_ = method.DefineDataProperty("length", s.vm.ToValue(arity), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
-	_ = method.DefineDataProperty("name", s.vm.ToValue(name), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
+func (s *Sandbox) cryptoMethod(proto *sobek.Object, name string, arity int, fn func(sobek.FunctionCall) sobek.Value) {
+	method := s.vm.ToValue(fn).(*sobek.Object)
+	_ = method.DefineDataProperty("length", s.vm.ToValue(arity), sobek.FLAG_FALSE, sobek.FLAG_TRUE, sobek.FLAG_FALSE)
+	_ = method.DefineDataProperty("name", s.vm.ToValue(name), sobek.FLAG_FALSE, sobek.FLAG_TRUE, sobek.FLAG_FALSE)
 	defineFrozen(proto, name, method)
 }

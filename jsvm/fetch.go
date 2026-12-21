@@ -6,7 +6,7 @@ package jsvm
 import (
 	"errors"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 )
 
 // fetch(url, init?) returns a Promise. The sandbox never touches a socket:
@@ -14,12 +14,12 @@ import (
 // settles the promise when the host calls back on the VM goroutine. Only the
 // subset of the Fetch API that reader-mode pages need is modelled: method,
 // headers, body, and a Response with ok/status/headers/text()/json().
-func (s *Sandbox) fetch(call goja.FunctionCall) goja.Value {
+func (s *Sandbox) fetch(call sobek.FunctionCall) sobek.Value {
 	vm := s.vm
 	promise, resolve, reject := vm.NewPromise()
 	req := FetchRequest{URL: call.Argument(0).String(), Method: "GET", Headers: map[string]string{}}
-	if init, ok := call.Argument(1).(*goja.Object); ok {
-		if v := init.Get("credentials"); v != nil && !goja.IsUndefined(v) {
+	if init, ok := call.Argument(1).(*sobek.Object); ok {
+		if v := init.Get("credentials"); v != nil && !sobek.IsUndefined(v) {
 			switch v.String() {
 			case "omit":
 				req.OmitCookies = true
@@ -29,13 +29,13 @@ func (s *Sandbox) fetch(call goja.FunctionCall) goja.Value {
 				return vm.ToValue(promise)
 			}
 		}
-		if m := init.Get("method"); m != nil && !goja.IsUndefined(m) {
+		if m := init.Get("method"); m != nil && !sobek.IsUndefined(m) {
 			req.Method = m.String()
 		}
-		if b := init.Get("body"); b != nil && !goja.IsUndefined(b) && !goja.IsNull(b) {
+		if b := init.Get("body"); b != nil && !sobek.IsUndefined(b) && !sobek.IsNull(b) {
 			req.Body = b.String() // only string bodies; no Blob/FormData/streams
 		}
-		if h, ok := init.Get("headers").(*goja.Object); ok {
+		if h, ok := init.Get("headers").(*sobek.Object); ok {
 			for _, k := range h.Keys() {
 				if len(req.Headers) >= 8 {
 					break
@@ -46,7 +46,7 @@ func (s *Sandbox) fetch(call goja.FunctionCall) goja.Value {
 	}
 	err := s.host.Fetch(req, func(resp FetchResponse, err error) {
 		// Runs on the VM goroutine, outside any Run slice, so settle under one.
-		_ = s.Run(func(vm *goja.Runtime) error {
+		_ = s.Run(func(vm *sobek.Runtime) error {
 			if err != nil {
 				return reject(jsError(vm, err))
 			}
@@ -59,7 +59,7 @@ func (s *Sandbox) fetch(call goja.FunctionCall) goja.Value {
 	return vm.ToValue(promise)
 }
 
-func (s *Sandbox) responseObject(r FetchResponse, method string) *goja.Object {
+func (s *Sandbox) responseObject(r FetchResponse, method string) *sobek.Object {
 	vm := s.vm
 	o := vm.NewObject()
 	defineFrozen(o, "ok", vm.ToValue(r.Status >= 200 && r.Status < 300))
@@ -67,26 +67,26 @@ func (s *Sandbox) responseObject(r FetchResponse, method string) *goja.Object {
 	defineFrozen(o, "statusText", vm.ToValue(r.StatusText))
 	defineFrozen(o, "url", vm.ToValue(r.URL))
 	headers := vm.NewObject()
-	defineFrozen(headers, "get", vm.ToValue(func(c goja.FunctionCall) goja.Value {
+	defineFrozen(headers, "get", vm.ToValue(func(c sobek.FunctionCall) sobek.Value {
 		if v, ok := r.Headers[toLowerASCII(c.Argument(0).String())]; ok {
 			return vm.ToValue(v)
 		}
-		return goja.Null()
+		return sobek.Null()
 	}))
 	defineFrozen(o, "headers", headers)
-	buffer := goja.Null()
+	buffer := sobek.Null()
 	if toLowerASCII(method) != "head" && r.Status != 204 && r.Status != 205 && r.Status != 304 {
 		buffer = vm.ToValue(vm.NewArrayBuffer([]byte(r.Body)))
 	}
-	claim, err := s.responseBody(goja.Undefined(), o, buffer)
+	claim, err := s.responseBody(sobek.Undefined(), o, buffer)
 	if err != nil {
 		panic(err)
 	}
-	consume, _ := goja.AssertFunction(claim)
-	body := func(parse bool) func(goja.FunctionCall) goja.Value {
-		return func(goja.FunctionCall) goja.Value {
+	consume, _ := sobek.AssertFunction(claim)
+	body := func(parse bool) func(sobek.FunctionCall) sobek.Value {
+		return func(sobek.FunctionCall) sobek.Value {
 			p, resolve, reject := vm.NewPromise()
-			available, err := consume(goja.Undefined())
+			available, err := consume(sobek.Undefined())
 			if err != nil || !available.ToBoolean() {
 				_ = reject(vm.NewTypeError("body already consumed"))
 				return vm.ToValue(p)
@@ -97,7 +97,7 @@ func (s *Sandbox) responseObject(r FetchResponse, method string) *goja.Object {
 			}
 			// Use the JSON.parse captured at startup, not whatever the page
 			// has since assigned to globalThis.JSON.parse.
-			v, err := s.jsonParse(goja.Undefined(), vm.ToValue(r.Body))
+			v, err := s.jsonParse(sobek.Undefined(), vm.ToValue(r.Body))
 			if err != nil {
 				_ = reject(errValue(vm, err))
 			} else {
@@ -111,8 +111,8 @@ func (s *Sandbox) responseObject(r FetchResponse, method string) *goja.Object {
 	return o
 }
 
-func errValue(vm *goja.Runtime, err error) goja.Value {
-	var ex *goja.Exception
+func errValue(vm *sobek.Runtime, err error) sobek.Value {
+	var ex *sobek.Exception
 	if errors.As(err, &ex) {
 		return ex.Value()
 	}

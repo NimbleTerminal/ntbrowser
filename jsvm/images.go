@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
@@ -28,11 +28,11 @@ type imageState struct {
 	current                  string
 	// Pending requests retain detached images, including their event handlers.
 	// Settled state contains no wrapper; normal weak DOM lifetime resumes.
-	pin     *goja.Object
+	pin     *sobek.Object
 	decodes []imageDecode
 }
 
-func (s *Sandbox) imageNode(v goja.Value) *dom.Node {
+func (s *Sandbox) imageNode(v sobek.Value) *dom.Node {
 	n := s.node(v)
 	if n.Tag() != "img" {
 		panic(s.vm.NewTypeError("not an HTMLImageElement"))
@@ -62,7 +62,7 @@ func (s *Sandbox) imageChanged(n *dom.Node) {
 		st.width, st.height, st.current = 0, 0, ""
 	}
 	st.pending, st.queued = st.present, true
-	st.pin = s.wrap(n).(*goja.Object)
+	st.pin = s.wrap(n).(*sobek.Object)
 }
 
 func (s *Sandbox) imageAttributeChanged(n *dom.Node, name string) {
@@ -110,11 +110,11 @@ func (s *Sandbox) installImages() {
 	p := s.vm.NewObject()
 	s.imageProto = p
 	_ = p.SetPrototype(s.htmlProto)
-	illegal := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	illegal := s.vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = illegal.Set("prototype", p)
 	defineFrozen(p, "constructor", illegal)
 	defineFrozen(s.vm.GlobalObject(), "HTMLImageElement", illegal)
-	ctor := s.vm.ToValue(func(c goja.ConstructorCall) *goja.Object {
+	ctor := s.vm.ToValue(func(c sobek.ConstructorCall) *sobek.Object {
 		var n *dom.Node
 		s.underPressure(func() (err error) { n, err = s.tree.NewElement("img"); return err })
 		for i, name := range []string{"width", "height"} {
@@ -122,25 +122,25 @@ func (s *Sandbox) installImages() {
 				s.must(s.tree.SetAttr(n, name, strconv.FormatUint(uint64(webIDLUint32(c.Arguments[i])), 10)))
 			}
 		}
-		return s.wrap(n).(*goja.Object)
-	}).(*goja.Object)
+		return s.wrap(n).(*sobek.Object)
+	}).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(s.vm.GlobalObject(), "Image", ctor)
 	for _, name := range []string{"src", "srcset", "sizes", "alt"} {
-		s.accessor(p, name, func(t goja.Value) goja.Value {
+		s.accessor(p, name, func(t sobek.Value) sobek.Value {
 			v, present := s.imageNode(t).Attr(name)
 			if name == "src" && present {
 				v = s.imageURL(v)
 			}
 			return s.vm.ToValue(v)
-		}, func(t, v goja.Value) {
+		}, func(t, v sobek.Value) {
 			n := s.imageNode(t)
 			s.must(s.tree.SetAttr(n, name, v.String()))
 			s.imageAttributeChanged(n, name)
 		})
 	}
 	for _, name := range []string{"width", "height"} {
-		s.accessor(p, name, func(t goja.Value) goja.Value {
+		s.accessor(p, name, func(t sobek.Value) sobek.Value {
 			n := s.imageNode(t)
 			if v, ok := n.Attr(name); ok {
 				if number, err := strconv.ParseUint(strings.TrimSpace(v), 10, 32); err == nil {
@@ -152,19 +152,19 @@ func (s *Sandbox) installImages() {
 				return s.vm.ToValue(st.width)
 			}
 			return s.vm.ToValue(st.height)
-		}, func(t, v goja.Value) {
+		}, func(t, v sobek.Value) {
 			s.must(s.tree.SetAttr(s.imageNode(t), name, strconv.FormatUint(uint64(webIDLUint32(v)), 10)))
 		})
 	}
-	s.accessor(p, "complete", func(t goja.Value) goja.Value {
+	s.accessor(p, "complete", func(t sobek.Value) sobek.Value {
 		st := s.imageState(s.imageNode(t))
 		return s.vm.ToValue(!st.pending || st.src == "")
 	}, nil)
-	s.accessor(p, "naturalWidth", func(t goja.Value) goja.Value { return s.vm.ToValue(s.imageState(s.imageNode(t)).width) }, nil)
-	s.accessor(p, "naturalHeight", func(t goja.Value) goja.Value { return s.vm.ToValue(s.imageState(s.imageNode(t)).height) }, nil)
-	s.accessor(p, "currentSrc", func(t goja.Value) goja.Value { return s.vm.ToValue(s.imageState(s.imageNode(t)).current) }, nil)
+	s.accessor(p, "naturalWidth", func(t sobek.Value) sobek.Value { return s.vm.ToValue(s.imageState(s.imageNode(t)).width) }, nil)
+	s.accessor(p, "naturalHeight", func(t sobek.Value) sobek.Value { return s.vm.ToValue(s.imageState(s.imageNode(t)).height) }, nil)
+	s.accessor(p, "currentSrc", func(t sobek.Value) sobek.Value { return s.vm.ToValue(s.imageState(s.imageNode(t)).current) }, nil)
 
-	s.method(p, "decode", func(c goja.FunctionCall) goja.Value {
+	s.method(p, "decode", func(c sobek.FunctionCall) sobek.Value {
 		n := s.imageNode(c.This)
 		if s.imageDecodes >= s.cfg.MaxListeners {
 			panic(s.vm.NewTypeError("too many pending image decodes"))
@@ -173,7 +173,7 @@ func (s *Sandbox) installImages() {
 		promise, resolve, reject := s.vm.NewPromise()
 		st.decodes = append(st.decodes, imageDecode{st.revision, resolve, reject})
 		st.queued = true
-		st.pin = c.This.(*goja.Object)
+		st.pin = c.This.(*sobek.Object)
 		s.imageDecodes++
 		return s.vm.ToValue(promise)
 	})
@@ -230,9 +230,9 @@ func (s *Sandbox) UpdateImages(load func(string) (width, height int, done bool))
 				continue
 			}
 			s.imageDecodes--
-			err := s.Run(func(vm *goja.Runtime) error {
+			err := s.Run(func(vm *sobek.Runtime) error {
 				if d.revision == st.revision && st.width > 0 && st.height > 0 {
-					return d.resolve(goja.Undefined())
+					return d.resolve(sobek.Undefined())
 				}
 				e := vm.NewTypeError("Image could not be decoded")
 				_ = e.Set("name", "EncodingError")
@@ -266,7 +266,7 @@ func (s *Sandbox) UpdateImages(load func(string) (width, height int, done bool))
 	return false
 }
 
-func webIDLUint32(v goja.Value) uint32 {
+func webIDLUint32(v sobek.Value) uint32 {
 	f := v.ToFloat()
 	if math.IsNaN(f) || math.IsInf(f, 0) || f == 0 {
 		return 0

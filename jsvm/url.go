@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	weburl "github.com/nlnwa/whatwg-url/url"
 )
 
@@ -23,7 +23,7 @@ const (
 
 type urlState struct {
 	u      *weburl.Url
-	params *goja.Object // lazily created, linked URLSearchParams
+	params *sobek.Object // lazily created, linked URLSearchParams
 }
 
 type searchParamsState struct {
@@ -41,23 +41,23 @@ func (st *searchParamsState) recount() {
 
 func (s *Sandbox) installURL() {
 	vm := s.vm
-	s.urlSym = goja.NewSymbol("ntbrowser.url")
-	s.paramsSym = goja.NewSymbol("ntbrowser.searchParams")
+	s.urlSym = sobek.NewSymbol("ntbrowser.url")
+	s.paramsSym = sobek.NewSymbol("ntbrowser.searchParams")
 
 	// ---- URLSearchParams
 	pp := vm.NewObject()
-	paramsState := func(v goja.Value) *searchParamsState {
-		if o, ok := v.(*goja.Object); ok {
+	paramsState := func(v sobek.Value) *searchParamsState {
+		if o, ok := v.(*sobek.Object); ok {
 			if st, ok := o.GetSymbol(s.paramsSym).Export().(*searchParamsState); ok {
 				return st
 			}
 		}
 		panic(vm.NewTypeError("not a URLSearchParams"))
 	}
-	newParams := func(st *searchParamsState) *goja.Object {
+	newParams := func(st *searchParamsState) *sobek.Object {
 		o := vm.NewObject()
 		_ = o.SetPrototype(pp)
-		_ = o.DefineDataPropertySymbol(s.paramsSym, vm.ToValue(st), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+		_ = o.DefineDataPropertySymbol(s.paramsSym, vm.ToValue(st), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 		return o
 	}
 	update := func(st *searchParamsState) {
@@ -73,27 +73,27 @@ func (s *Sandbox) installURL() {
 			panic(vm.NewTypeError("search parameters too large"))
 		}
 	}
-	paramsCtor := func(call goja.ConstructorCall) *goja.Object {
+	paramsCtor := func(call sobek.ConstructorCall) *sobek.Object {
 		st := &searchParamsState{}
 		init := call.Argument(0)
 		switch {
-		case goja.IsUndefined(init) || goja.IsNull(init):
+		case sobek.IsUndefined(init) || sobek.IsNull(init):
 		case init.ExportType() != nil && init.ExportType().Kind().String() == "string":
 			st.pairs = parseSearchParams(strings.TrimPrefix(init.String(), "?"))
 		default:
-			o, ok := init.(*goja.Object)
+			o, ok := init.(*sobek.Object)
 			if !ok {
 				st.pairs = parseSearchParams(strings.TrimPrefix(init.String(), "?"))
 				break
 			}
-			if iter := o.GetSymbol(goja.SymIterator); iter != nil && !goja.IsUndefined(iter) {
-				vm.ForOf(o, func(v goja.Value) bool {
-					pair, ok := v.(*goja.Object)
+			if iter := o.GetSymbol(sobek.SymIterator); iter != nil && !sobek.IsUndefined(iter) {
+				vm.ForOf(o, func(v sobek.Value) bool {
+					pair, ok := v.(*sobek.Object)
 					if !ok {
 						panic(vm.NewTypeError("URLSearchParams sequence entries must be pairs"))
 					}
 					var kv []string
-					vm.ForOf(pair, func(e goja.Value) bool { kv = append(kv, e.String()); return len(kv) <= 2 })
+					vm.ForOf(pair, func(e sobek.Value) bool { kv = append(kv, e.String()); return len(kv) <= 2 })
 					if len(kv) != 2 {
 						panic(vm.NewTypeError("URLSearchParams sequence entries must be pairs"))
 					}
@@ -111,25 +111,25 @@ func (s *Sandbox) installURL() {
 		o := newParams(st)
 		return o
 	}
-	ctor := vm.ToValue(paramsCtor).(*goja.Object)
+	ctor := vm.ToValue(paramsCtor).(*sobek.Object)
 	_ = ctor.Set("prototype", pp)
 	defineFrozen(pp, "constructor", ctor)
 	defineFrozen(vm.GlobalObject(), "URLSearchParams", ctor)
-	s.method(pp, "append", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "append", func(c sobek.FunctionCall) sobek.Value {
 		st := paramsState(c.This)
 		p := weburl.NameValuePair{Name: c.Argument(0).String(), Value: c.Argument(1).String()}
 		st.pairs = append(st.pairs, p)
 		st.bytes += len(p.Name) + len(p.Value) + 2
 		checkSize(st)
 		update(st)
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(pp, "delete", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "delete", func(c sobek.FunctionCall) sobek.Value {
 		st := paramsState(c.This)
 		name := c.Argument(0).String()
 		kept := st.pairs[:0]
 		for _, p := range st.pairs {
-			if p.Name == name && (len(c.Arguments) < 2 || goja.IsUndefined(c.Argument(1)) || p.Value == c.Argument(1).String()) {
+			if p.Name == name && (len(c.Arguments) < 2 || sobek.IsUndefined(c.Argument(1)) || p.Value == c.Argument(1).String()) {
 				continue
 			}
 			kept = append(kept, p)
@@ -137,17 +137,17 @@ func (s *Sandbox) installURL() {
 		st.pairs = kept
 		st.recount()
 		update(st)
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(pp, "get", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "get", func(c sobek.FunctionCall) sobek.Value {
 		for _, p := range paramsState(c.This).pairs {
 			if p.Name == c.Argument(0).String() {
 				return vm.ToValue(p.Value)
 			}
 		}
-		return goja.Null()
+		return sobek.Null()
 	})
-	s.method(pp, "getAll", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "getAll", func(c sobek.FunctionCall) sobek.Value {
 		var out []any
 		for _, p := range paramsState(c.This).pairs {
 			if p.Name == c.Argument(0).String() {
@@ -156,15 +156,15 @@ func (s *Sandbox) installURL() {
 		}
 		return vm.NewArray(out...)
 	})
-	s.method(pp, "has", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "has", func(c sobek.FunctionCall) sobek.Value {
 		for _, p := range paramsState(c.This).pairs {
-			if p.Name == c.Argument(0).String() && (len(c.Arguments) < 2 || goja.IsUndefined(c.Argument(1)) || p.Value == c.Argument(1).String()) {
+			if p.Name == c.Argument(0).String() && (len(c.Arguments) < 2 || sobek.IsUndefined(c.Argument(1)) || p.Value == c.Argument(1).String()) {
 				return vm.ToValue(true)
 			}
 		}
 		return vm.ToValue(false)
 	})
-	s.method(pp, "set", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "set", func(c sobek.FunctionCall) sobek.Value {
 		st := paramsState(c.This)
 		name, val := c.Argument(0).String(), c.Argument(1).String()
 		kept := st.pairs[:0]
@@ -185,21 +185,21 @@ func (s *Sandbox) installURL() {
 		st.recount()
 		checkSize(st)
 		update(st)
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(pp, "sort", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "sort", func(c sobek.FunctionCall) sobek.Value {
 		st := paramsState(c.This)
 		sort.SliceStable(st.pairs, func(i, j int) bool { return utf16Less(st.pairs[i].Name, st.pairs[j].Name) })
 		update(st)
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	s.method(pp, "toString", func(c goja.FunctionCall) goja.Value {
+	s.method(pp, "toString", func(c sobek.FunctionCall) sobek.Value {
 		return vm.ToValue(serializeSearchParams(paramsState(c.This).pairs))
 	})
-	s.accessor(pp, "size", func(t goja.Value) goja.Value { return vm.ToValue(len(paramsState(t).pairs)) }, nil)
-	s.method(pp, "forEach", func(c goja.FunctionCall) goja.Value {
+	s.accessor(pp, "size", func(t sobek.Value) sobek.Value { return vm.ToValue(len(paramsState(t).pairs)) }, nil)
+	s.method(pp, "forEach", func(c sobek.FunctionCall) sobek.Value {
 		st := paramsState(c.This)
-		fn, ok := goja.AssertFunction(c.Argument(0))
+		fn, ok := sobek.AssertFunction(c.Argument(0))
 		if !ok {
 			panic(vm.NewTypeError("forEach callback must be a function"))
 		}
@@ -209,17 +209,17 @@ func (s *Sandbox) installURL() {
 				panic(err)
 			}
 		}
-		return goja.Undefined()
+		return sobek.Undefined()
 	})
-	iterate := func(pick func(weburl.NameValuePair) any) func(c goja.FunctionCall) goja.Value {
-		return func(c goja.FunctionCall) goja.Value {
+	iterate := func(pick func(weburl.NameValuePair) any) func(c sobek.FunctionCall) sobek.Value {
+		return func(c sobek.FunctionCall) sobek.Value {
 			st := paramsState(c.This)
 			items := make([]any, len(st.pairs))
 			for i, p := range st.pairs {
 				items[i] = pick(p)
 			}
 			arr := vm.NewArray(items...)
-			values, _ := goja.AssertFunction(arr.Get("values"))
+			values, _ := sobek.AssertFunction(arr.Get("values"))
 			it, err := values(arr)
 			if err != nil {
 				panic(err)
@@ -231,20 +231,20 @@ func (s *Sandbox) installURL() {
 	s.method(pp, "entries", entries)
 	s.method(pp, "keys", iterate(func(p weburl.NameValuePair) any { return p.Name }))
 	s.method(pp, "values", iterate(func(p weburl.NameValuePair) any { return p.Value }))
-	_ = pp.DefineDataPropertySymbol(goja.SymIterator, pp.Get("entries"), goja.FLAG_TRUE, goja.FLAG_FALSE, goja.FLAG_TRUE)
-	_ = pp.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("URLSearchParams"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_TRUE)
+	_ = pp.DefineDataPropertySymbol(sobek.SymIterator, pp.Get("entries"), sobek.FLAG_TRUE, sobek.FLAG_FALSE, sobek.FLAG_TRUE)
+	_ = pp.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("URLSearchParams"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_TRUE)
 
 	// ---- URL
 	up := vm.NewObject()
-	stateOf := func(v goja.Value) *urlState {
-		if o, ok := v.(*goja.Object); ok {
+	stateOf := func(v sobek.Value) *urlState {
+		if o, ok := v.(*sobek.Object); ok {
 			if st, ok := o.GetSymbol(s.urlSym).Export().(*urlState); ok {
 				return st
 			}
 		}
 		panic(vm.NewTypeError("not a URL"))
 	}
-	parse := func(c []goja.Value) (*weburl.Url, error) {
+	parse := func(c []sobek.Value) (*weburl.Url, error) {
 		if len(c) == 0 {
 			panic(vm.NewTypeError("URL input required"))
 		}
@@ -252,7 +252,7 @@ func (s *Sandbox) installURL() {
 		if len(raw) > 8192 {
 			return nil, errors.New("url too long")
 		}
-		if len(c) > 1 && !goja.IsUndefined(c[1]) {
+		if len(c) > 1 && !sobek.IsUndefined(c[1]) {
 			base, err := weburl.Parse(c[1].String())
 			if err != nil {
 				return nil, err
@@ -261,35 +261,35 @@ func (s *Sandbox) installURL() {
 		}
 		return weburl.Parse(raw)
 	}
-	urlCtor := func(call goja.ConstructorCall) *goja.Object {
+	urlCtor := func(call sobek.ConstructorCall) *sobek.Object {
 		u, err := parse(call.Arguments)
 		if err != nil {
 			panic(vm.NewTypeError("Invalid URL"))
 		}
 		o := vm.NewObject()
 		_ = o.SetPrototype(up)
-		_ = o.DefineDataPropertySymbol(s.urlSym, vm.ToValue(&urlState{u: u}), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+		_ = o.DefineDataPropertySymbol(s.urlSym, vm.ToValue(&urlState{u: u}), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 		return o
 	}
-	uctor := vm.ToValue(urlCtor).(*goja.Object)
+	uctor := vm.ToValue(urlCtor).(*sobek.Object)
 	_ = uctor.Set("prototype", up)
 	defineFrozen(up, "constructor", uctor)
 	defineFrozen(vm.GlobalObject(), "URL", uctor)
-	s.method(uctor, "canParse", func(c goja.FunctionCall) goja.Value { _, err := parse(c.Arguments); return vm.ToValue(err == nil) })
-	canParse := uctor.Get("canParse").(*goja.Object)
-	_ = canParse.DefineDataProperty("length", vm.ToValue(1), goja.FLAG_FALSE, goja.FLAG_TRUE, goja.FLAG_FALSE)
-	s.method(uctor, "parse", func(c goja.FunctionCall) goja.Value {
+	s.method(uctor, "canParse", func(c sobek.FunctionCall) sobek.Value { _, err := parse(c.Arguments); return vm.ToValue(err == nil) })
+	canParse := uctor.Get("canParse").(*sobek.Object)
+	_ = canParse.DefineDataProperty("length", vm.ToValue(1), sobek.FLAG_FALSE, sobek.FLAG_TRUE, sobek.FLAG_FALSE)
+	s.method(uctor, "parse", func(c sobek.FunctionCall) sobek.Value {
 		u, err := parse(c.Arguments)
 		if err != nil {
-			return goja.Null()
+			return sobek.Null()
 		}
 		o := vm.NewObject()
 		_ = o.SetPrototype(up)
-		_ = o.DefineDataPropertySymbol(s.urlSym, vm.ToValue(&urlState{u: u}), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+		_ = o.DefineDataPropertySymbol(s.urlSym, vm.ToValue(&urlState{u: u}), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 		return o
 	})
-	href := func(t goja.Value) goja.Value { return vm.ToValue(stateOf(t).u.Href(false)) }
-	s.accessor(up, "href", href, func(t, v goja.Value) {
+	href := func(t sobek.Value) sobek.Value { return vm.ToValue(stateOf(t).u.Href(false)) }
+	s.accessor(up, "href", href, func(t, v sobek.Value) {
 		st := stateOf(t)
 		u, err := weburl.Parse(v.String())
 		if err != nil {
@@ -298,9 +298,9 @@ func (s *Sandbox) installURL() {
 		st.u = u
 		s.resetLinkedParams(st)
 	})
-	s.method(up, "toString", func(c goja.FunctionCall) goja.Value { return href(c.This) })
-	s.method(up, "toJSON", func(c goja.FunctionCall) goja.Value { return href(c.This) })
-	s.accessor(up, "origin", func(t goja.Value) goja.Value { return vm.ToValue(anchorOrigin(stateOf(t).u)) }, nil)
+	s.method(up, "toString", func(c sobek.FunctionCall) sobek.Value { return href(c.This) })
+	s.method(up, "toJSON", func(c sobek.FunctionCall) sobek.Value { return href(c.This) })
+	s.accessor(up, "origin", func(t sobek.Value) sobek.Value { return vm.ToValue(anchorOrigin(stateOf(t).u)) }, nil)
 	for _, part := range []struct {
 		name string
 		get  func(*weburl.Url) string
@@ -317,7 +317,7 @@ func (s *Sandbox) installURL() {
 		{"hash", (*weburl.Url).Hash, (*weburl.Url).SetHash},
 	} {
 		part := part
-		s.accessor(up, part.name, func(t goja.Value) goja.Value { return vm.ToValue(part.get(stateOf(t).u)) }, func(t, v goja.Value) {
+		s.accessor(up, part.name, func(t sobek.Value) sobek.Value { return vm.ToValue(part.get(stateOf(t).u)) }, func(t, v sobek.Value) {
 			st := stateOf(t)
 			part.set(st.u, v.String())
 			if part.name == "search" {
@@ -325,7 +325,7 @@ func (s *Sandbox) installURL() {
 			}
 		})
 	}
-	s.accessor(up, "searchParams", func(t goja.Value) goja.Value {
+	s.accessor(up, "searchParams", func(t sobek.Value) sobek.Value {
 		st := stateOf(t)
 		if st.params == nil {
 			ps := &searchParamsState{pairs: parseSearchParams(strings.TrimPrefix(st.u.Search(), "?")), url: st}
@@ -334,7 +334,7 @@ func (s *Sandbox) installURL() {
 		}
 		return st.params
 	}, nil)
-	_ = up.DefineDataPropertySymbol(goja.SymToStringTag, vm.ToValue("URL"), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_TRUE)
+	_ = up.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("URL"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_TRUE)
 }
 
 // resetLinkedParams re-reads a URL's searchParams after its search changed.

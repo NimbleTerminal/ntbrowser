@@ -4,7 +4,7 @@ package jsvm
 
 import (
 	"fmt"
-	"github.com/dop251/goja"
+	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"strings"
 )
@@ -20,10 +20,10 @@ type ScriptRequest struct {
 }
 type scriptState struct {
 	started, ordered bool
-	pin              *goja.Object
+	pin              *sobek.Object
 }
 
-func (s *Sandbox) scriptNode(v goja.Value) *dom.Node {
+func (s *Sandbox) scriptNode(v sobek.Value) *dom.Node {
 	n := s.node(v)
 	if n.Tag() != "script" {
 		panic(s.vm.NewTypeError("not an HTMLScriptElement"))
@@ -43,7 +43,7 @@ func (s *Sandbox) installScripts() {
 	p := s.vm.NewObject()
 	s.scriptProto = p
 	_ = p.SetPrototype(s.htmlProto)
-	ctor := s.vm.ToValue(func(goja.ConstructorCall) *goja.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*goja.Object)
+	ctor := s.vm.ToValue(func(sobek.ConstructorCall) *sobek.Object { panic(s.vm.NewTypeError("Illegal constructor")) }).(*sobek.Object)
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(s.vm.GlobalObject(), "HTMLScriptElement", ctor)
@@ -53,7 +53,7 @@ func (s *Sandbox) installScripts() {
 	// module polyfills such as es-module-shims, which need Blob URLs and
 	// dynamic import() and could only fail noisily here. Exact match, as
 	// specified: no trimming or case folding.
-	defineFrozen(ctor, "supports", s.vm.ToValue(func(c goja.FunctionCall) goja.Value {
+	defineFrozen(ctor, "supports", s.vm.ToValue(func(c sobek.FunctionCall) sobek.Value {
 		if len(c.Arguments) == 0 {
 			panic(s.vm.NewTypeError("type required"))
 		}
@@ -65,13 +65,13 @@ func (s *Sandbox) installScripts() {
 	}))
 	for _, name := range []string{"src", "type", "integrity", "crossOrigin", "referrerPolicy", "nonce"} {
 		attr := strings.ToLower(name)
-		s.accessor(p, name, func(t goja.Value) goja.Value {
+		s.accessor(p, name, func(t sobek.Value) sobek.Value {
 			value, present := s.scriptNode(t).Attr(attr)
 			if name == "src" && present {
 				value = s.imageURL(value)
 			}
 			return s.vm.ToValue(value)
-		}, func(t, v goja.Value) {
+		}, func(t, v sobek.Value) {
 			n := s.scriptNode(t)
 			s.must(s.tree.SetAttr(n, attr, v.String()))
 			if name == "src" {
@@ -81,7 +81,7 @@ func (s *Sandbox) installScripts() {
 	}
 	for _, name := range []string{"defer", "noModule"} {
 		attr := strings.ToLower(name)
-		s.accessor(p, name, func(t goja.Value) goja.Value { _, ok := s.scriptNode(t).Attr(attr); return s.vm.ToValue(ok) }, func(t, v goja.Value) {
+		s.accessor(p, name, func(t sobek.Value) sobek.Value { _, ok := s.scriptNode(t).Attr(attr); return s.vm.ToValue(ok) }, func(t, v sobek.Value) {
 			n := s.scriptNode(t)
 			if v.ToBoolean() {
 				s.must(s.tree.SetAttr(n, attr, ""))
@@ -90,12 +90,12 @@ func (s *Sandbox) installScripts() {
 			}
 		})
 	}
-	s.accessor(p, "text", func(t goja.Value) goja.Value { return s.vm.ToValue(dom.TextContent(s.scriptNode(t))) }, s.setText)
-	s.accessor(p, "async", func(t goja.Value) goja.Value {
+	s.accessor(p, "text", func(t sobek.Value) sobek.Value { return s.vm.ToValue(dom.TextContent(s.scriptNode(t))) }, s.setText)
+	s.accessor(p, "async", func(t sobek.Value) sobek.Value {
 		n := s.scriptNode(t)
 		_, attr := n.Attr("async")
 		return s.vm.ToValue(!s.scriptState(n).ordered || attr)
-	}, func(t, v goja.Value) {
+	}, func(t, v sobek.Value) {
 		n := s.scriptNode(t)
 		s.scriptState(n).ordered = true
 		if v.ToBoolean() {
@@ -156,14 +156,14 @@ func (s *Sandbox) prepareScript(n *dom.Node) {
 		defer func() { s.currentScript = previous }()
 		err := s.evalInserted(s.cfg.Location+"#dynamic-inline", text)
 		if err != nil {
-			if _, ok := err.(*goja.InterruptedError); ok {
+			if _, ok := err.(*sobek.InterruptedError); ok {
 				panic(err)
 			}
 			s.host.Log("error", err.Error())
 		}
 		return
 	}
-	st.pin = s.wrap(n).(*goja.Object)
+	st.pin = s.wrap(n).(*sobek.Object)
 	integrity, _ := n.Attr("integrity")
 	_, asyncAttr := n.Attr("async")
 	if s.cfg.LoadScript == nil {
@@ -188,11 +188,11 @@ func (s *Sandbox) evalInserted(name, src string) error {
 	if len(src) > maxScriptBytes {
 		return fmt.Errorf("ntbrowser/jsvm: script over %d bytes", maxScriptBytes)
 	}
-	ast, err := goja.Parse(name, src, sandboxParserOptions()...)
+	ast, err := sobek.Parse(name, src, sandboxParserOptions()...)
 	if err != nil {
 		return classifyCompileError(err)
 	}
-	program, err := goja.CompileAST(ast, false)
+	program, err := sobek.CompileAST(ast, false)
 	if err != nil {
 		return classifyCompileError(err)
 	}
@@ -200,7 +200,7 @@ func (s *Sandbox) evalInserted(name, src string) error {
 		_, err = s.vm.RunProgram(program)
 		return err
 	}
-	return s.Run(func(vm *goja.Runtime) error { _, err := vm.RunProgram(program); return err })
+	return s.Run(func(vm *sobek.Runtime) error { _, err := vm.RunProgram(program); return err })
 }
 
 // CompleteScript runs only on the owning VM goroutine. The loop discards stale

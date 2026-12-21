@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 package jsvm
 
-import "github.com/dop251/goja"
+import "github.com/grafana/sobek"
 
 // Constructor dictionaries describe synthetic event data. They do not create
 // device producers or confer a trusted reader activation.
 func (s *Sandbox) installSpecialEvents() {
-	protos := map[string]*goja.Object{"Event": s.eventProto, "CustomEvent": s.customEventProto}
+	protos := map[string]*sobek.Object{"Event": s.eventProto, "CustomEvent": s.customEventProto}
 	s.specialEventProtos = protos
-	s.specialEventDefaults = map[*goja.Object]map[string]any{}
+	s.specialEventDefaults = map[*sobek.Object]map[string]any{}
 	type definition struct {
 		name, parent string
 		fields       map[string]any
@@ -39,9 +39,9 @@ func (s *Sandbox) installSpecialEvents() {
 		defaults[d.name] = fields
 		s.specialEventDefaults[p] = fields
 		for key := range d.fields {
-			s.accessor(p, key, func(t goja.Value) goja.Value { return value(s.brand(t, "Event"), key) }, nil)
+			s.accessor(p, key, func(t sobek.Value) sobek.Value { return value(s.brand(t, "Event"), key) }, nil)
 		}
-		ctor := s.vm.ToValue(func(c goja.ConstructorCall) *goja.Object {
+		ctor := s.vm.ToValue(func(c sobek.ConstructorCall) *sobek.Object {
 			if len(c.Arguments) == 0 {
 				panic(s.vm.NewTypeError("missing event type"))
 			}
@@ -49,14 +49,14 @@ func (s *Sandbox) installSpecialEvents() {
 			e := s.newEvent(c.Argument(0).String(), flag(o, "bubbles"), flag(o, "cancelable"), flag(o, "composed"), c.This.Prototype())
 			s.initializeSpecialEvent(e, p, o)
 			return e
-		}).(*goja.Object)
+		}).(*sobek.Object)
 		_ = ctor.Set("prototype", p)
-		_ = ctor.SetPrototype(s.vm.Get(d.parent).(*goja.Object))
+		_ = ctor.SetPrototype(s.vm.Get(d.parent).(*sobek.Object))
 		defineFrozen(p, "constructor", ctor)
 		defineFrozen(s.vm.GlobalObject(), d.name, ctor)
-		_ = p.DefineDataPropertySymbol(goja.SymToStringTag, s.vm.ToValue(d.name), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_FALSE)
+		_ = p.DefineDataPropertySymbol(sobek.SymToStringTag, s.vm.ToValue(d.name), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_FALSE)
 		if d.name == "KeyboardEvent" || d.name == "MouseEvent" {
-			s.method(p, "getModifierState", func(c goja.FunctionCall) goja.Value {
+			s.method(p, "getModifierState", func(c sobek.FunctionCall) sobek.Value {
 				st := s.brand(c.This, "Event")
 				key := map[string]string{"Control": "ctrlKey", "Shift": "shiftKey", "Alt": "altKey", "Meta": "metaKey"}[c.Argument(0).String()]
 				return s.vm.ToValue(key != "" && flag(st, key))
@@ -65,14 +65,14 @@ func (s *Sandbox) installSpecialEvents() {
 	}
 }
 
-func (s *Sandbox) initializeSpecialEvent(e, proto, options *goja.Object) {
+func (s *Sandbox) initializeSpecialEvent(e, proto, options *sobek.Object) {
 	st := s.brand(e, "Event")
 	for key, def := range s.specialEventDefaults[proto] {
 		v := value(options, key)
-		if goja.IsUndefined(v) {
+		if sobek.IsUndefined(v) {
 			v = s.vm.ToValue(def)
 		}
-		if key == "ports" && goja.IsNull(v) && s.emptyMessagePorts != nil {
+		if key == "ports" && sobek.IsNull(v) && s.emptyMessagePorts != nil {
 			v = s.emptyMessagePorts
 		}
 		switch def.(type) {
