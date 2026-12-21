@@ -3,6 +3,7 @@
 package browsercmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,6 +26,9 @@ func diagnosticFile(st *state, sandboxed bool) (*os.File, error) {
 		return f, nil
 	}
 	f, err := os.OpenFile(st.Config.Diagnostics, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil, fmt.Errorf("--diagnostics %s already exists: a capture is always a new file, never overwritten or followed through a link; remove it or choose a new path", st.Config.Diagnostics)
+	}
 	if err != nil {
 		return nil, err
 	}
