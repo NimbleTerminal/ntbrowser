@@ -126,7 +126,11 @@ type Page struct {
 
 	scriptPermissions map[uint64]*scriptPermission
 
-	dynamicOrdered []*dynamicScript
+	moduleLoads        map[string]*moduleLoad
+	deferredModules    []*deferredModule
+	classicDone        bool
+	dynamicOrdered     []*dynamicScript
+	dynamicOrderedBusy bool
 
 	pendingLocation  *ScriptNavigateMsg
 	locationRequests int
@@ -535,6 +539,7 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 		page.paintCtx, page.paintCancel = context.WithCancel(l.ctx)
 		cfg.DynamicScripts = l.cfg.Profile.ScriptsOn()
 		cfg.LoadScript = func(req jsvm.ScriptRequest) { l.loadDynamicScript(page, gen, req) }
+		cfg.ImportModule = func(req jsvm.DynamicImportRequest) { l.loadDynamicImport(page, gen, req) }
 		cfg.Navigate = nil
 		if l.cfg.Profile.ScriptsOn() && l.cfg.Profile.NavigationOpen() && l.cfg.Profile.ScriptNavigation != "" && l.cfg.Profile.ScriptNavigation != profile.ScriptNavOff {
 			cfg.Navigate = func(href, mode string) error {
@@ -613,6 +618,8 @@ func (l *Loop) dropPage(page *Page) {
 		request.timer.Stop()
 	}
 	page.scriptPermissions = nil
+	page.moduleLoads = nil
+	page.deferredModules = nil
 	page.dynamicOrdered = nil
 	if page.subres != nil {
 		page.subres.Close()
@@ -634,31 +641,53 @@ func (l *Loop) runScripts(page *Page, i int) {
 		page.loaded = true
 		return // the scripts gate: not even DOMContentLoaded
 	}
+	generation := l.navGen.Load()
 	for ; i < len(page.Tree.Scripts); i++ {
-		sc := page.Tree.Scripts[i]
-		l.cfg.Trace.Record("script", map[string]any{"page": page.Base, "index": i, "src": sc.Src, "inline_bytes": len(sc.Inline), "external_allowed": l.cfg.Profile.Scripts == profile.ScriptsExternal})
-		switch {
-		case sc.Inline != "":
-			l.evalScript(page, fmt.Sprintf("%s#inline-%d", page.Base, i), sc.Inline, sc.ID)
-		case sc.Src != "" && l.cfg.Profile.Scripts == profile.ScriptsExternal:
-			next := i + 1
-			generation := l.navGen.Load()
-			l.fetchScript(page, generation, sc.Src, sc.Integrity, sc.CrossOrigin, func(resp netpolicy.Response, err error) {
-				if err != nil {
-					l.report(err)
-				} else {
-					l.evalScript(page, sc.Src, resp.Body, sc.ID)
-				}
-				l.runScripts(page, next)
-			})
+		if page.killed || page.Sandbox.Disabled() {
 			return
 		}
+		sc := page.Tree.Scripts[i]
+		l.cfg.Trace.Record("script", map[string]any{"page": page.Base, "index": i, "kind": sc.Kind, "src": sc.Src, "inline_bytes": len(sc.Inline), "external_allowed": l.cfg.Profile.Scripts == profile.ScriptsExternal})
+		switch sc.Kind {
+		case dom.ScriptImportMap:
+			if sc.HasSrc {
+				l.send(LogMsg{"warn", "external importmap scripts are not supported"})
+				_, err := page.Sandbox.Dispatch(jsvm.Event{Type: "error", Target: sc.ID, NoBubble: true, AllowDetached: true, NonCancelable: true})
+				l.report(err)
+				continue
+			}
+			if err := page.Sandbox.AddImportMap(sc.Inline, page.Base); err != nil {
+				l.report(err)
+			}
+		case dom.ScriptModule:
+			l.startParserModule(page, generation, i, sc)
+		default:
+			switch {
+			case !sc.HasSrc && sc.Inline != "":
+				l.evalScript(page, fmt.Sprintf("%s#inline-%d", page.Base, i), sc.Inline, sc.ID)
+			case sc.HasSrc && sc.Src != "" && l.cfg.Profile.Scripts == profile.ScriptsExternal:
+				next := i + 1
+				l.fetchScript(page, generation, sc.Src, sc.Integrity, sc.CrossOrigin, func(resp netpolicy.Response, err error) {
+					if err != nil {
+						l.report(err)
+					} else {
+						name := sc.Src
+						if resp.URL != "" {
+							name = resp.URL
+						}
+						l.evalScript(page, name, resp.Body, sc.ID)
+					}
+					l.runScripts(page, next)
+					l.afterTask()
+				})
+				return
+			}
+		}
 	}
-	if !page.loaded {
-		page.loaded = true
+	if !page.classicDone && !page.killed && !page.Sandbox.Disabled() {
+		page.classicDone = true
 		l.report(page.Sandbox.SetDocumentReady("interactive"))
-		_, err := page.Sandbox.Dispatch(jsvm.Event{Type: "DOMContentLoaded", NonCancelable: true})
-		l.report(err)
+		l.drainDeferredModules(page, generation)
 	}
 }
 
@@ -1736,12 +1765,6 @@ func (l *Loop) evalScript(page *Page, name, source string, script dom.NodeID) {
 		result = err.Error()
 	}
 	l.cfg.Trace.Record("script_result", map[string]string{"url": name, "result": result})
-	if errors.Is(err, jsvm.ErrModuleSyntax) {
-		// Module scripts are skipped by type; a classic bootstrap that reaches
-		// for import() is the same gap and gets the same quiet notice.
-		l.send(LogMsg{"warn", fmt.Sprintf("script skipped: %s uses import(), and ES modules are not supported", name)})
-		return
-	}
 	if errors.Is(err, jsvm.ErrUnsupportedSyntax) {
 		l.send(LogMsg{"warn", fmt.Sprintf("script skipped: %s uses %s", name, err)})
 		return

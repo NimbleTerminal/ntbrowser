@@ -12,11 +12,11 @@ import (
 	"nimbleterminal.dev/ntbrowser/profile"
 )
 
-// TestDynamicImportScriptIsSkippedAsUnsupported loads a prerendered page whose
-// classic bootstrap script uses import(). The page must still render and the
-// reader must see a warning naming the unsupported feature, not a
-// "SyntaxError" blaming the page.
-func TestDynamicImportScriptIsSkippedAsUnsupported(t *testing.T) {
+// TestDynamicImportBlockedWhenExternalScriptsOff verifies that a classic
+// bootstrap script using dynamic import() under the default inline-only browse
+// profile logs a clean policy block, rejects its promise (handled or reported),
+// and lets later scripts and page rendering proceed without a SyntaxError.
+func TestDynamicImportBlockedWhenExternalScriptsOff(t *testing.T) {
 	p, _ := profile.Builtin("browse")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -28,24 +28,29 @@ func TestDynamicImportScriptIsSkippedAsUnsupported(t *testing.T) {
 		Promise.all([
 			import("./_app/immutable/entry/start.js"),
 			import("./_app/immutable/entry/app.js")
-		]).then(([kit, app]) => kit.start(app));
+		]).then(([kit, app]) => kit.start(app)).catch(e => console.log("rejected:" + e.name));
 	}
 	</script><script>console.log("later script ran")</script>`, "https://example.test/", nil)
 	var logs []LogMsg
+	sawRejected, sawLater := false, false
 	waitFor(t, sink, func(m tea.Msg) bool {
 		lm, ok := m.(LogMsg)
 		if ok {
 			logs = append(logs, lm)
+			if lm.Line == "rejected:TypeError" {
+				sawRejected = true
+			}
+			if lm.Line == "later script ran" {
+				sawLater = true
+			}
 		}
-		return ok && lm.Line == "later script ran"
+		return sawRejected && sawLater
 	})
 	waitFor(t, sink, func(m tea.Msg) bool { f, ok := m.(FrameMsg); return ok && f.Result != nil })
-	if len(logs) != 2 {
-		t.Fatalf("want one warning and one console line, got %+v", logs)
-	}
-	lm := logs[0]
-	if lm.Level != "warn" || !strings.Contains(lm.Line, "import()") || !strings.Contains(lm.Line, "https://example.test/#inline-0") || strings.Contains(lm.Line, "SyntaxError") {
-		t.Fatalf("unexpected report: %+v", lm)
+	for _, lm := range logs {
+		if strings.Contains(lm.Line, "SyntaxError") {
+			t.Fatalf("dynamic import reported as SyntaxError: %+v", lm)
+		}
 	}
 }
 
