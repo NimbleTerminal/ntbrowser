@@ -1,6 +1,6 @@
 # ntbrowser
 
-A secure, non-JIT terminal web runtime: a hardened pure-Go JavaScript interpreter (Goja) drives a mutable DOM that ntbrowser owns, and [nthtml](https://github.com/NimbleTerminal/nthtml) renders it in the terminal.
+A secure, non-JIT terminal web runtime: a hardened pure-Go JavaScript interpreter (Sobek, a Goja fork with ES modules) drives a mutable DOM that ntbrowser owns, and [nthtml](https://github.com/NimbleTerminal/nthtml) renders it in the terminal.
 
 `ntbrowser` is a terminal reader mode and small-application runtime. It takes an HTML page that may carry JavaScript, runs that JavaScript inside a pure-Go bytecode interpreter with no path to the operating system, lets the script change the page through a narrow proxy API, and shows the result through `nthtml`'s Bubble Tea viewer. The point is a "cognitive shield": the user gets the page's content and legitimate interactivity, and nothing the page does can reach files, sockets, the environment, or the terminal's escape-sequence surface.
 
@@ -464,10 +464,11 @@ CSS allowance, 32,768 CSS rules, and page images of up to 8 MiB each
 animated GIF still shows its first frame. Tune these using `--stylesheets`, `--stylesheet-bytes`, and
 `--stylesheet-total-bytes` (zero shares the DOM allowance), and `--css-rules`. ntbrowser retains
 its 16-sheet / 256 KiB / 4,096-rule defaults. Script-mutable DOM limits remain unchanged.
-CSS rule-count and matching limits still apply. ES modules/import maps are not
-supported, so GitHub's script-driven controls are not yet available; a classic
-script that calls `import()` is skipped with a `warn` status line rather than
-reported as a page syntax error.
+CSS rule-count and matching limits still apply. ES modules (`<script type="module">`,
+static `import`/`export`, `import.meta.url`, dynamic `import()`, top-level
+`await`, and `<script type="importmap">`) run under the same script, origin,
+MIME, SRI and size policies as classic scripts, and classic `nomodule`
+fallbacks are skipped. Workers and JSON/CSS module imports are not supported.
 
 The heap guard defaults to 512 MiB in glynx and 256 MiB in ntbrowser, measured
 as **process-wide Go heap**, including the renderer. Set `--heap-budget-mib=768`
@@ -539,7 +540,7 @@ this gate does not enable scripts when `scripts=off`, or grant additional
 network, file or navigation access. String timers remain unsupported.
 
 Generated code uses the same runtime, execution watchdog and heap checks, with
-source maps disabled. Goja does not expose a generated-source size limit or
+source maps disabled. Sobek does not expose a generated-source size limit or
 interruptible parsing/compilation: the 1 MiB host-script limit does not cap eval
 or Function strings, and the watchdog cannot interrupt their compilation.
 This opt-in is a profile capability, not an implementation of website CSP.
@@ -736,7 +737,7 @@ origin also apply. Quota failure throws an error named `QuotaExceededError`
 and leaves existing values unchanged. Removal and clear release quota; no
 origin is silently evicted. Entry order is insertion order; overwriting keeps
 position. Method-based access preserves lone UTF-16 surrogates. Named-property
-keys follow Goja's string-property conversion, and the dynamic object does not
+keys follow Sobek's string-property conversion, and the dynamic object does not
 support arbitrary accessor/symbol own-property descriptors.
 
 No StorageEvent machinery or opener/tab cloning is implemented: ntbrowser has
@@ -747,15 +748,13 @@ DOMException class hierarchy.
 
 ## Dynamically inserted scripts
 
-Classic `<script>` elements created by JavaScript now support `src`, `text`,
-`type`, `async`, `defer`, `noModule`, `onload`/`onerror`, and event listeners.
-`HTMLScriptElement.supports()` reports `classic`, `module` and `importmap` as
-recognized types, since the sandbox accepts all three (module and import-map
-scripts stay inert); pages therefore skip module polyfills such as
-es-module-shims, which could only fail here. A script that stops on a global
-this browser leaves out by design (`XMLHttpRequest`, `WebSocket`, `Worker`,
-`WebAssembly`, shared memory) is reported at `warn` level as a browser gap, not
-as a page error.
+Classic and module `<script>` elements created by JavaScript support `src`,
+`text`, `type`, `async`, `defer`, `noModule`, `onload`/`onerror`, and event
+listeners. `HTMLScriptElement.supports()` reports `classic`, `module` and
+`importmap` as supported types; classic scripts with `nomodule` are skipped.
+A script that stops on a global this browser leaves out by design
+(`XMLHttpRequest`, `WebSocket`, `Worker`, `WebAssembly`, shared memory) is
+reported at `warn` level as a browser gap, not as a page error.
 `document.head` is available. Connecting an eligible script (including inside a
 subtree), adding its text, or setting its connected `src` prepares it once.
 Removing, moving, or changing a prepared script does not execute it again.
@@ -772,20 +771,24 @@ while execution errors are reported separately. Events are non-bubbling and
 can reach a pending script removed from the DOM. Navigation cancels requests
 and discards old-page completions.
 
-Inserted inline source additionally requires `--dynamic-code=on`, preventing
-`script.text` from bypassing that gate. It executes synchronously in the
-inserting callback's watchdog slice, through the hardened compiler. A blocked
+Inserted inline source (classic or module) additionally requires `--dynamic-code=on`,
+preventing `script.text` from bypassing that gate. Inline classic scripts execute
+synchronously in the inserting callback's watchdog slice, while module scripts
+link and execute asynchronously after their static dependency graph settles. A blocked
 inline script produces a warning. Parser-loaded inline scripts keep their
-existing behavior. Dynamic script limits are 32 pending external elements and
-256 prepared elements per document; exceeding either throws `TypeError`.
-Existing source, DOM, listener and heap budgets still apply.
+existing behavior (parser-loaded module scripts are deferred by default and execute
+in document order before `DOMContentLoaded`, while `async` modules execute as soon
+as their module graph loads). Dynamic script limits are 32 pending loads and
+256 prepared elements per document (plus 512 compiled modules per page); exceeding
+a dynamic script cap throws `TypeError`. Existing source, DOM, listener and heap budgets still apply.
 
-This is a classic-script subset: modules/import maps remain inert. Integrity
-metadata is verified as described below; reflected `referrerPolicy` and `nonce`
+Inline `<script type="importmap">` maps bare, prefix and scoped module specifiers
+before module resolution begins; resolved URLs still pass every script network gate.
+Integrity metadata is verified as described below; reflected `referrerPolicy` and `nonce`
 do not grant additional authority. There is no CSP
 implementation. Dynamic scripts do not delay `DOMContentLoaded`; `defer` has
 no extra scheduling effect on them. `document.currentScript` identifies a
-running dynamic script; parser-script execution still reports null. Parsed
+running classic script and is `null` inside modules. Parsed
 script nodes remain discoverable but never replay through insertion or mutation.
 All script elements are omitted from rendered HTML.
 
@@ -994,7 +997,7 @@ at once. RSA generation accepts 1024–4096 bits with exponent 65537.
 PBKDF2 work is limited to two million PRF blocks including salt processing.
 
 To rerun the algorithm vectors, point `NTBROWSER_WEBCRYPTO_WPT` at the
-`WebCryptoAPI` directory in a local web-platform-tests checkout. The Goja
+`WebCryptoAPI` directory in a local web-platform-tests checkout. The Sobek
 test adapter runs all shards of the selected suites with an in-memory host.
 The verified upstream revision is `4ba9d1b8e4b714685cc82e6ed0e432e917d85573`.
 
@@ -1272,9 +1275,9 @@ Same-origin `contentWindow.scrollTo/scrollBy` uses the same gate.
 Window proxies follow navigation; retained document/node wrappers do not.
 
 Frame-tree turns are serialized to make synchronous DOM operations safe;
-Goja values never cross runtime boundaries. The bridge does not run foreign
+Sobek values never cross runtime boundaries. The bridge does not run foreign
 event callbacks, expose arbitrary window globals, adopt nodes between documents,
-or prepare executable classic scripts. Creating/editing/moving executable
+or prepare executable scripts. Creating/editing/moving executable
 script nodes is rejected; innerHTML fragment scripts remain inert. Resource
 and iframe effects continue through the target profile's existing gates.
 Event-listener registration and activation through foreign wrappers fail with

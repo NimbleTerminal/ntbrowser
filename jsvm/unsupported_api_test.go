@@ -34,8 +34,7 @@ func TestExcludedGlobalsReportAsUnsupportedAPI(t *testing.T) {
 }
 
 // TestScriptElementSupportsRecognizedTypes: HTMLScriptElement.supports names
-// the script types the sandbox accepts, so pages do not install module
-// polyfills that cannot run here; module scripts themselves stay inert.
+// the script types the sandbox executes or applies (classic, module, importmap).
 func TestScriptElementSupportsRecognizedTypes(t *testing.T) {
 	s, _ := eventSandbox(t, Config{})
 	eventEval(t, s, `

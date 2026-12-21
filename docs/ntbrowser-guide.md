@@ -125,8 +125,10 @@ private. For a reproducible run, add `--seed N` to fix `Math.random` and
 ## What is not there
 
 ntbrowser is a reader and small-application runtime, not a general browser:
-no ES modules, XMLHttpRequest, WebSocket, Workers or WebAssembly; no downloads,
-popups or new windows; no bookmarks or history across runs. A page that needs
-one of these shows its fallback or a warning in the status line, and the rest
-of the page keeps working. For day-to-day browsing use glynx, which opens the
-same gates by default that this binary makes you open by hand.
+no XMLHttpRequest, WebSocket, Workers or WebAssembly; no JSON/CSS module
+imports; no downloads, popups or new windows; no bookmarks or history across
+runs. External ES module imports require `--scripts=external` (enabled by
+default in glynx). A page that needs an unsupported API shows its fallback or a
+warning in the status line, and the rest of the page keeps working. For
+day-to-day browsing use glynx, which opens the same gates by default that this
+binary makes you open by hand.

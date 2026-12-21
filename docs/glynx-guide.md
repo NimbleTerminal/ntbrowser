@@ -180,8 +180,10 @@ it does hold page content, so treat it as private. See
 
 ## Limits worth knowing
 
-- **No ES modules.** `<script type="module">` and `import()` are skipped with
-  a warning in the status line. Pages that need them show their fallback.
+- **No JSON/CSS module imports.** ES modules (`<script type="module">`,
+  `import()`, and `<script type="importmap">`) work under the script policy and
+  `nomodule` fallbacks are skipped; JSON/CSS module attributes and module
+  workers are not supported.
 - **No XMLHttpRequest, WebSocket, Worker or WebAssembly.** A script that
   touches one stops with a warning; the rest of the page keeps working.
 - **No downloads, popups or new windows.** Links open in the current view;
