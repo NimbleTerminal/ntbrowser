@@ -107,6 +107,9 @@ func (l *Loop) sched() *scheduled {
 }
 
 type Page struct {
+	// sentTitle is the title last sent to the host (TitleMsg), so a frame
+	// after a script retitles the page sends the new one.
+	sentTitle    string
 	pointerUntil time.Time
 	clientRects  map[dom.NodeID]image.Rectangle
 	scheduled
@@ -581,7 +584,8 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 		l.page = page
 		l.startSubresources(page)
 		l.reconcileFrames()
-		l.send(TitleMsg{tree.Title()})
+		page.sentTitle = tree.Title()
+		l.send(TitleMsg{page.sentTitle})
 		l.runScripts(page, 0)
 		l.scheduleFrame()
 	}
@@ -1416,6 +1420,10 @@ func (l *Loop) commitFrame(f *frameJob) {
 			l.frameNavigation.Store(f.navigation)
 		}
 		f.page.firstFrame = false
+	}
+	if title := f.page.Tree.Title(); title != f.page.sentTitle {
+		f.page.sentTitle = title
+		l.send(TitleMsg{title})
 	}
 	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
 }

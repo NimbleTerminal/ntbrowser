@@ -748,7 +748,14 @@ func (s *Sandbox) documentObject() *goja.Object {
 			s.cfg.CookieWrite(v.String())
 		}
 	})
-	s.accessor(d, "title", func(goja.Value) goja.Value { return vm.ToValue(s.tree.Title()) }, nil)
+	// Setting document.title replaces the <title> element's text through
+	// setText (budgets, pins, observers). With no <title> it does nothing:
+	// creating one is new node allocation the host has no use for yet.
+	s.accessor(d, "title", func(goja.Value) goja.Value { return vm.ToValue(s.tree.Title()) }, func(_ goja.Value, v goja.Value) {
+		if el := s.tree.TitleElement(); el != nil {
+			s.setText(s.wrap(el), v)
+		}
+	})
 	return d
 }
 

@@ -402,10 +402,27 @@ func (t *Tree) charge(delta int) error {
 // ---- mutation API: the only entry points the JS bridge is allowed to call ----
 
 func (t *Tree) Root() *Node          { return t.root }
-func (t *Tree) Title() string        { return t.title }
 func (t *Tree) Dirty() bool          { return t.dirty }
 func (t *Tree) ClearDirty()          { t.dirty = false }
 func (t *Tree) Node(id NodeID) *Node { return t.nodes[id] }
+
+// Title is the document's title: the text of its first HTML <title> element
+// as it is now (a script may have retitled the page), else the title parsed
+// from the source. Page-controlled: the host cleans it at the terminal.
+func (t *Tree) Title() string {
+	if el := t.TitleElement(); el != nil {
+		return TextContent(el)
+	}
+	return t.title
+}
+
+// TitleElement is the document's first HTML <title> element (not an SVG or
+// MathML title, nor one in inert template content), or nil.
+func (t *Tree) TitleElement() *Node {
+	return t.find(t.root, func(n *Node) bool {
+		return n.kind == Element && n.tag == "title" && !n.svg && !n.mathML && !n.inertDocument
+	})
+}
 
 func (t *Tree) Body() *Node {
 	return t.find(t.root, func(n *Node) bool { return n.tag == "body" })
