@@ -48,12 +48,13 @@ type Config struct {
 	FrameAlive                       func(uint64) bool
 	PostFrame                        func(FramePost) error
 
-	MaxMessagePorts int                 // live ports (default 128)
-	MaxMessages     int                 // queued messages per page (default 256)
-	MaxMessageBytes int                 // total queued clone charge (default 4 MiB)
-	MaxCodecBytes   int                 // text codec input/output cap per call (default 2 MiB)
-	DynamicScripts  bool                // host-authorized classic script insertion
-	LoadScript      func(ScriptRequest) // VM-thread admission; completion through CompleteScript
+	MaxMessagePorts int                        // live ports (default 128)
+	MaxMessages     int                        // queued messages per page (default 256)
+	MaxMessageBytes int                        // total queued clone charge (default 4 MiB)
+	MaxCodecBytes   int                        // text codec input/output cap per call (default 2 MiB)
+	DynamicScripts  bool                       // host-authorized script insertion
+	LoadScript      func(ScriptRequest)        // VM-thread admission; completion through CompleteScript
+	ImportModule    func(DynamicImportRequest) // VM-thread dynamic import() admission; completion through CompleteDynamicImport
 
 	SessionStorage   *sessionstorage.Area          // bound to one origin by the host; nil is closed
 	LocalStorage     *sessionstorage.Area          // the host's local store for this origin; nil is closed
@@ -242,6 +243,7 @@ type Sandbox struct {
 	disclosureTask     int
 	disclosureOverflow bool
 	popoverChanging    map[dom.NodeID]bool
+	moduleFields
 	mutationFields
 	frameFields
 	messageFields
@@ -379,6 +381,7 @@ func New(cfg Config, tree *dom.Tree, host Host) *Sandbox {
 	s.installMessages()
 	s.installWindowMessages()
 	s.installMutations()
+	s.installModules()
 	dom.Walk(tree.Root(), func(n *dom.Node) {
 		if n.Tag() == "img" {
 			s.imageChanged(n)
@@ -620,6 +623,7 @@ func (s *Sandbox) Close() {
 	}
 	s.wd.disarm()
 	// Then every feature's state goes at once.
+	s.moduleFields = moduleFields{}
 	s.mutationFields = mutationFields{}
 	s.frameFields = frameFields{}
 	s.messageFields = messageFields{}
@@ -627,6 +631,7 @@ func (s *Sandbox) Close() {
 	s.resourceFields = resourceFields{}
 	s.bindingFields = newBindingFields()
 	s.cfg.LoadScript = nil
+	s.cfg.ImportModule = nil
 	s.cfg.SessionStorage = nil
 	s.cfg.LocalStorage = nil
 	s.performanceNow = nil
@@ -670,14 +675,16 @@ func (s *Sandbox) Eval(name, src string) error {
 	}
 	ast, err := sobek.Parse(name, src, sandboxParserOptions()...)
 	if err != nil {
-		if usesDynamicImport(src, err) {
-			return fmt.Errorf("%w: the script uses import()", ErrModuleSyntax)
-		}
 		return classifyCompileError(err)
 	}
 	prg, err := sobek.CompileAST(ast, false)
 	if err != nil {
 		return classifyCompileError(err)
+	}
+	if len(s.programURLs) < MaxModules {
+		if base := scriptBaseURL(name, ""); base != "" {
+			s.programURLs[prg] = base
+		}
 	}
 	return s.Run(func(vm *sobek.Runtime) error { _, err := vm.RunProgram(prg); return err })
 }
@@ -906,22 +913,6 @@ func unsupportedFeature(err error) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(feature), true
-}
-
-// usesDynamicImport reports whether a parse failure sits on an import( call,
-// the one piece of module syntax a classic script may legitimately contain.
-// The parser reports the reserved word's own byte offset, so the check reads a
-// few bytes there and never rescans the source.
-func usesDynamicImport(src string, err error) bool {
-	var syntax *sobek.CompilerSyntaxError
-	if !errors.As(err, &syntax) || syntax.Message != "Unexpected reserved word" || syntax.Offset < 0 || syntax.Offset >= len(src) {
-		return false
-	}
-	rest, ok := strings.CutPrefix(src[syntax.Offset:], "import")
-	if !ok {
-		return false
-	}
-	return strings.HasPrefix(strings.TrimLeft(rest, " \t\r\n"), "(")
 }
 
 // Reap applies pending GC reports now (the loop calls it after runtime.GC

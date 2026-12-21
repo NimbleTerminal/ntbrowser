@@ -11,32 +11,53 @@ import (
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
-// TestEvalFlagsDynamicImportAsModuleSyntax covers the SvelteKit bootstrap
-// shape: a classic inline script whose only unparseable construct is a
-// dynamic import() call. Goja has no module loader, so the script is reported
-// as unsupported module syntax rather than as a syntax error in the page.
-func TestEvalFlagsDynamicImportAsModuleSyntax(t *testing.T) {
-	s, _, _ := formSandbox(t, "")
+// TestEvalSupportsDynamicImportFromClassicScript covers the SvelteKit bootstrap
+// shape: a classic inline script that uses dynamic import() calls while static
+// import/export statements in classic scripts remain SyntaxErrors.
+func TestEvalSupportsDynamicImportFromClassicScript(t *testing.T) {
+	s, tree, _ := formSandbox(t, `<script id="boot"></script>`)
 	defer s.Close()
-	src := "\n\t\t\t\t{\n\t\t\t\t\tconst element = document.currentScript;\n\t\t\t\t\tPromise.all([\n\t\t\t\t\t\timport(\"./_app/immutable/entry/start.js\"),\n\t\t\t\t\t\timport (\"./_app/immutable/entry/app.js\")\n\t\t\t\t\t]).then(([kit, app]) => kit.start(app, element));\n\t\t\t\t}\n"
-	err := s.Eval("https://example.test/#inline-0", src)
-	if !errors.Is(err, ErrModuleSyntax) {
-		t.Fatalf("dynamic import not classified as module syntax: %v", err)
-	}
-	if strings.Contains(err.Error(), "SyntaxError") {
-		t.Fatalf("module syntax reported as a syntax error: %v", err)
+	s.cfg.Location = "https://example.test/app/index.html"
+	var requests []DynamicImportRequest
+	s.cfg.ImportModule = func(req DynamicImportRequest) {
+		requests = append(requests, req)
 	}
 
-	// Genuine syntax errors, including other misuses of the import keyword,
-	// keep their SyntaxError reports.
-	for _, bad := range []string{"var import;", "import;", "foo(", "var enum;", "abc.import = 1; (", "import x from './a.js'", "import"} {
+	src := "\n\t\t\t\t{\n\t\t\t\t\tconst element = document.currentScript;\n\t\t\t\t\tPromise.all([\n\t\t\t\t\t\timport(\"./_app/immutable/entry/start.js\"),\n\t\t\t\t\t\timport (\"./_app/immutable/entry/app.js\")\n\t\t\t\t\t]).then(([kit, app]) => { globalThis.started = kit.start(app.name, element.id); });\n\t\t\t\t}\n"
+	if err := s.EvalScript("https://example.test/app/index.html#inline-0", src, tree.ByID("boot").ID()); err != nil {
+		t.Fatalf("dynamic import in classic script failed: %v", err)
+	}
+	if len(requests) != 2 ||
+		requests[0].URL != "https://example.test/app/_app/immutable/entry/start.js" ||
+		requests[1].URL != "https://example.test/app/_app/immutable/entry/app.js" {
+		t.Fatalf("unexpected dynamic import requests: %+v", requests)
+	}
+	if _, err := s.CompileModule(requests[0].URL, requests[0].URL, `const modCur = document.currentScript; export function start(name, bootID) { return [name, bootID, String(modCur)].join(":"); }`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompileModule(requests[1].URL, requests[1].URL, `export const name = "kit-ok";`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteDynamicImport(requests[0].ID, requests[0].URL, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteDynamicImport(requests[1].ID, requests[1].URL, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.vm.Get("started").String(); got != "kit-ok:boot:null" {
+		t.Fatalf("got %q, want kit-ok:boot:null", got)
+	}
+
+	// Genuine syntax errors, including static import/export or import.meta in
+	// classic scripts, keep their SyntaxError reports.
+	for _, bad := range []string{"var import;", "import;", "foo(", "var enum;", "abc.import = 1; (", "import x from './a.js'", "export const x = 1", "import.meta.url", "import"} {
 		err := s.Eval("https://example.test/#inline-1", bad)
-		if err == nil || errors.Is(err, ErrModuleSyntax) || !strings.Contains(err.Error(), "SyntaxError") {
+		if err == nil || !strings.Contains(err.Error(), "SyntaxError") {
 			t.Fatalf("%q: want a plain SyntaxError, got %v", bad, err)
 		}
 	}
 	// An identifier that merely starts with "import" is ordinary code.
-	if err := s.Eval("https://example.test/#inline-2", "var imports = 1; imports(2)"); err == nil || errors.Is(err, ErrModuleSyntax) || !strings.Contains(err.Error(), "TypeError") {
+	if err := s.Eval("https://example.test/#inline-2", "var imports = 1; imports(2)"); err == nil || !strings.Contains(err.Error(), "TypeError") {
 		t.Fatalf("identifier prefix misclassified: %v", err)
 	}
 }

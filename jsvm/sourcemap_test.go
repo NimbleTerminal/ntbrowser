@@ -74,4 +74,30 @@ func TestSourceMapCommentNeverTouchesFilesystem(t *testing.T) {
 	if got := srcName(err); strings.Contains(got, "SECRET_SOURCE.js") {
 		t.Fatalf("sandbox applied a page-supplied source map: src=%q", got)
 	}
+
+	// Control for modules: unhardened sobek.ParseModule reads the map file.
+	modRec, err := sobek.ParseModule("page.mjs", "export const x = 1;\nthrow new Error('boom')\n//# sourceMappingURL=file://"+mapPath+"\n", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := modRec.Link(); err != nil {
+		t.Fatal(err)
+	}
+	p := modRec.Evaluate(sobek.New())
+	if p.State() != sobek.PromiseStateRejected {
+		t.Fatal("expected module rejection")
+	}
+	if got := srcName(p.Result().Export().(error)); !strings.Contains(got, "SECRET_SOURCE.js") {
+		t.Fatalf("module control failed: unhardened ParseModule did not apply source map (src=%q)", got)
+	}
+
+	// Sandbox module path: same module source, map must be ignored.
+	if _, err := s.CompileModule("https://example.test/page.mjs", "https://example.test/page.mjs", "export const x = 1;\nthrow new Error('boom')\n//# sourceMappingURL=file://"+mapPath+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	var modErr error
+	s.EvaluateModule("https://example.test/page.mjs", func(e error) { modErr = e })
+	if modErr == nil || strings.Contains(modErr.Error(), "SECRET_SOURCE.js") {
+		t.Fatalf("sandbox module path applied a page-supplied source map: %v", modErr)
+	}
 }

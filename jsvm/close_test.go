@@ -82,6 +82,13 @@ func TestCloseReleasesEveryReference(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.AddImportMap(`{"imports":{"pkg":"https://example.test/pkg.mjs"}}`, "https://example.test/"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompileModule("https://example.test/pkg.mjs", "https://example.test/pkg.mjs", `export const v = 1;`); err != nil {
+		t.Fatal(err)
+	}
+	s.EvaluateModule("https://example.test/pkg.mjs", nil)
 	before := sandboxHeld(s)
 	if len(before) < 20 {
 		t.Fatalf("the page set up only %d reference fields; the test would prove little: %v", len(before), before)
