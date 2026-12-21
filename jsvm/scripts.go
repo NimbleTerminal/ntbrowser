@@ -3,20 +3,25 @@
 package jsvm
 
 import (
+	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/grafana/sobek"
 	"nimbleterminal.dev/ntbrowser/dom"
-	"strings"
 )
 
 const MaxDynamicScripts = 256
 const MaxPendingScripts = 32
 
 type ScriptRequest struct {
-	ID             dom.NodeID
-	URL, Integrity string
-	CrossOrigin    string
-	Async          bool
+	ID          dom.NodeID
+	Kind        dom.ScriptKind
+	HasSrc      bool
+	URL, Inline string
+	Integrity   string
+	CrossOrigin string
+	Async       bool
 }
 type scriptState struct {
 	started, ordered bool
@@ -47,12 +52,8 @@ func (s *Sandbox) installScripts() {
 	_ = ctor.Set("prototype", p)
 	defineFrozen(p, "constructor", ctor)
 	defineFrozen(s.vm.GlobalObject(), "HTMLScriptElement", ctor)
-	// The sandbox recognizes classic, module and import-map scripts: classic
-	// ones run, the other two are accepted and left inert (Goja has no module
-	// loader). Reporting all three as supported keeps pages from installing
-	// module polyfills such as es-module-shims, which need Blob URLs and
-	// dynamic import() and could only fail noisily here. Exact match, as
-	// specified: no trimming or case folding.
+	// The sandbox supports classic, module and import-map scripts. Exact match,
+	// as specified by HTMLScriptElement.supports(): no trimming or case folding.
 	defineFrozen(ctor, "supports", s.vm.ToValue(func(c sobek.FunctionCall) sobek.Value {
 		if len(c.Arguments) == 0 {
 			panic(s.vm.NewTypeError("type required"))
@@ -117,21 +118,51 @@ func (s *Sandbox) prepareScript(n *dom.Node) {
 	if st.started {
 		return
 	}
-	typ, _ := n.Attr("type")
-	switch strings.ToLower(strings.TrimSpace(typ)) {
-	case "", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript":
-	default:
-		return // modules and data blocks remain inert
+	typ, hasType := n.Attr("type")
+	kind, ok := dom.ClassifyScriptType(typ, hasType)
+	if !ok {
+		return // data blocks remain inert
 	}
 	src, external := n.Attr("src")
 	text := dom.TextContent(n)
 	if !external && text == "" {
 		return
 	}
+	if kind == dom.ScriptClassic {
+		if _, noModule := n.Attr("nomodule"); noModule {
+			st.started = true
+			n.MarkScriptStarted()
+			return
+		}
+	}
 	if s.scriptCount >= MaxDynamicScripts {
 		panic(s.vm.NewTypeError("dynamic script limit exceeded"))
 	}
-	if external {
+	if kind == dom.ScriptImportMap {
+		st.started = true
+		n.MarkScriptStarted()
+		s.scriptCount++
+		if external {
+			s.host.Log("warn", "external importmap scripts are not supported")
+			_, err := s.Dispatch(Event{Type: "error", Target: n.ID(), NoBubble: true, AllowDetached: true, NonCancelable: true})
+			if err != nil {
+				s.host.Log("error", err.Error())
+			}
+			return
+		}
+		if err := s.AddImportMap(text, s.cfg.Location); err != nil {
+			s.host.Log("error", err.Error())
+		}
+		return
+	}
+	if kind == dom.ScriptModule && !external && !s.cfg.AllowDynamicCode {
+		st.started = true
+		n.MarkScriptStarted()
+		s.scriptCount++
+		s.host.Log("warn", "dynamic inline module script blocked: dynamic-code is off")
+		return
+	}
+	if external || kind == dom.ScriptModule {
 		pending := 0
 		for _, state := range s.scripts {
 			if state.pin != nil {
@@ -145,7 +176,7 @@ func (s *Sandbox) prepareScript(n *dom.Node) {
 	st.started = true
 	n.MarkScriptStarted()
 	s.scriptCount++
-	if !external {
+	if !external && kind == dom.ScriptClassic {
 		if !s.cfg.AllowDynamicCode {
 			s.host.Log("warn", "dynamic inline script blocked: dynamic-code is off")
 			return
@@ -167,21 +198,42 @@ func (s *Sandbox) prepareScript(n *dom.Node) {
 	integrity, _ := n.Attr("integrity")
 	_, asyncAttr := n.Attr("async")
 	if s.cfg.LoadScript == nil {
-		s.CompleteScript(n.ID(), "", "", fmt.Errorf("dynamic script loading disabled"))
+		if kind == dom.ScriptModule {
+			s.CompleteModuleScript(n.ID(), "", external, fmt.Errorf("dynamic script loading disabled"), nil)
+		} else {
+			s.CompleteScript(n.ID(), "", "", fmt.Errorf("dynamic script loading disabled"))
+		}
 		return
 	}
-	if strings.TrimSpace(src) != "" {
-		src = s.imageURL(src)
-	} else {
-		src = ""
+	resolvedSrc := ""
+	if external {
+		if strings.TrimSpace(src) != "" {
+			resolvedSrc = s.imageURL(src)
+		}
 	}
 	corsMode, present := n.Attr("crossorigin")
 	if !present {
-		corsMode = "none"
+		if kind == dom.ScriptModule {
+			corsMode = "anonymous"
+		} else {
+			corsMode = "none"
+		}
 	} else if !strings.EqualFold(corsMode, "use-credentials") {
 		corsMode = "anonymous"
 	}
-	s.cfg.LoadScript(ScriptRequest{CrossOrigin: corsMode, ID: n.ID(), URL: src, Integrity: integrity, Async: !st.ordered || asyncAttr})
+	req := ScriptRequest{
+		Kind:        kind,
+		HasSrc:      external,
+		CrossOrigin: corsMode,
+		ID:          n.ID(),
+		URL:         resolvedSrc,
+		Integrity:   integrity,
+		Async:       !st.ordered || asyncAttr,
+	}
+	if !external {
+		req.Inline = text
+	}
+	s.cfg.LoadScript(req)
 }
 
 func (s *Sandbox) evalInserted(name, src string) error {
@@ -232,4 +284,51 @@ func (s *Sandbox) CompleteScript(id dom.NodeID, name, source string, loadErr err
 			s.host.Log("error", err.Error())
 		}
 	}
+}
+
+// CompleteModuleScript evaluates a dynamically inserted module script after its
+// static dependency graph has been loaded on the VM goroutine, then fires its
+// element event (error on graph failure, load on external module completion)
+// and invokes done once evaluation settles.
+func (s *Sandbox) CompleteModuleScript(id dom.NodeID, moduleKey string, external bool, loadErr error, done func()) {
+	if done == nil {
+		done = func() {}
+	}
+	if s.disabled {
+		done()
+		return
+	}
+	st := s.scripts[id]
+	if st == nil || st.pin == nil {
+		done()
+		return
+	}
+	if loadErr != nil {
+		st.pin = nil
+		if !s.disabled {
+			_, err := s.Dispatch(Event{Type: "error", Target: id, NoBubble: true, AllowDetached: true, NonCancelable: true})
+			if err != nil {
+				s.host.Log("error", err.Error())
+			}
+		}
+		done()
+		return
+	}
+	s.EvaluateModule(moduleKey, func(evalErr error) {
+		st.pin = nil
+		if evalErr != nil {
+			level := "error"
+			if errors.Is(evalErr, ErrUnsupportedAPI) || errors.Is(evalErr, ErrUnsupportedSyntax) {
+				level = "warn"
+			}
+			s.host.Log(level, evalErr.Error())
+		}
+		if external && !s.disabled {
+			_, err := s.Dispatch(Event{Type: "load", Target: id, NoBubble: true, AllowDetached: true, NonCancelable: true})
+			if err != nil {
+				s.host.Log("error", err.Error())
+			}
+		}
+		done()
+	})
 }

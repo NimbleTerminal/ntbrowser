@@ -147,3 +147,36 @@ func TestParseChargesBytes(t *testing.T) {
 		t.Fatalf("oversize page parsed: %v", err)
 	}
 }
+
+func TestParseExtractsModuleImportMapAndSkipsClassicNoModule(t *testing.T) {
+	tr := mustTree(t, `<!doctype html><html><head>
+		<script type="importmap">{"imports":{"a":"/a.mjs"}}</script>
+		<script nomodule>window.legacyInline = true;</script>
+		<script nomodule src="/legacy.js"></script>
+		<script type="text/javascript" nomodule>window.legacyTyped = true;</script>
+		<script type="MODULE" src="/app.mjs" async></script>
+		<script type="module" nomodule>import "/still-runs.mjs";</script>
+		<script type="application/json">{"inert":true}</script>
+		<script type="   ">window.whitespaceType = true;</script>
+		<script defer src="/classic.js"></script>
+	</head><body><p>ok</p></body></html>`, Limits{})
+
+	if len(tr.Scripts) != 4 {
+		t.Fatalf("got %d scripts, want 4: %+v", len(tr.Scripts), tr.Scripts)
+	}
+	if s := tr.Scripts[0]; s.Kind != ScriptImportMap || s.HasSrc || !strings.Contains(s.Inline, `"imports"`) {
+		t.Fatalf("script[0] importmap: %+v", s)
+	}
+	if s := tr.Scripts[1]; s.Kind != ScriptModule || !s.HasSrc || s.Src != "/app.mjs" || !s.Async || s.CrossOrigin != "anonymous" {
+		t.Fatalf("script[1] external async module: %+v", s)
+	}
+	if s := tr.Scripts[2]; s.Kind != ScriptModule || s.HasSrc || !strings.Contains(s.Inline, "/still-runs.mjs") {
+		t.Fatalf("script[2] inline module with nomodule attr must still run: %+v", s)
+	}
+	if s := tr.Scripts[3]; s.Kind != ScriptClassic || !s.HasSrc || s.Src != "/classic.js" || !s.Defer || s.CrossOrigin != "none" {
+		t.Fatalf("script[3] classic script: %+v", s)
+	}
+	if out := tr.Serialize(); strings.Contains(out, "<script") || strings.Contains(out, "still-runs") {
+		t.Fatalf("scripts leaked into serialized HTML: %s", out)
+	}
+}

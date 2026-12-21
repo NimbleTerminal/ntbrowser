@@ -220,11 +220,21 @@ type Tree struct {
 	ids        map[string]bool // Serialize's id-uniqueness table, nil outside it
 }
 
+type ScriptKind uint8
+
+const (
+	ScriptClassic ScriptKind = iota
+	ScriptModule
+	ScriptImportMap
+)
+
 type Script struct {
 	ID                     NodeID // the script element, for document.currentScript
+	Kind                   ScriptKind
+	HasSrc, Async, Defer   bool
 	Integrity, CrossOrigin string
 
-	Inline string // inline source; empty when Src is set
+	Inline string // inline source; empty when HasSrc is true
 	Src    string // external src as written; the host decides whether to fetch it
 }
 
@@ -352,18 +362,35 @@ func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 			}
 			if n.tag == "script" {
 				n.parserScript = true
-				typ, _ := n.Attr("type")
-				if !n.inertDocument && !n.mathML && isJSType(typ) {
-					src, _ := n.Attr("src")
+				typ, hasType := n.Attr("type")
+				kind, ok := ClassifyScriptType(typ, hasType)
+				_, noModule := n.Attr("nomodule")
+				if !n.inertDocument && !n.mathML && ok && !(kind == ScriptClassic && noModule) {
+					src, hasSrc := n.Attr("src")
+					_, asyncAttr := n.Attr("async")
+					_, deferAttr := n.Attr("defer")
 					integrity, _ := n.Attr("integrity")
 					cors, present := n.Attr("crossorigin")
 					if !present {
-						cors = "none"
+						if kind == ScriptModule {
+							cors = "anonymous"
+						} else {
+							cors = "none"
+						}
 					} else if !strings.EqualFold(cors, "use-credentials") {
 						cors = "anonymous"
 					}
-					sc := Script{ID: n.ID(), Src: src, Integrity: integrity, CrossOrigin: cors}
-					if src == "" {
+					sc := Script{
+						ID:          n.ID(),
+						Kind:        kind,
+						HasSrc:      hasSrc,
+						Src:         src,
+						Async:       asyncAttr,
+						Defer:       deferAttr,
+						Integrity:   integrity,
+						CrossOrigin: cors,
+					}
+					if !hasSrc {
 						sc.Inline = TextContent(n)
 					}
 					t.Scripts = append(t.Scripts, sc)
@@ -374,9 +401,34 @@ func (t *Tree) ingest(parent *Node, src *html.Node, depth int) error {
 	return nil
 }
 
-func isJSType(v string) bool {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "", "text/javascript", "application/javascript", "text/ecmascript": // not "module": Goja has no ES modules
+// ClassifyScriptType implements the HTML script-block type rules: missing or
+// empty type attributes select classic JavaScript; otherwise ASCII-trimmed,
+// case-folded JavaScript MIME essences select classic, "module" selects an ES
+// module, and "importmap" selects an import map. Everything else (including a
+// whitespace-only non-empty type attribute or JSON data block) is inert.
+func ClassifyScriptType(raw string, present bool) (ScriptKind, bool) {
+	if !present || raw == "" {
+		return ScriptClassic, true
+	}
+	trimmed := strings.ToLower(strings.Trim(raw, " \t\n\r\f"))
+	switch trimmed {
+	case "module":
+		return ScriptModule, true
+	case "importmap":
+		return ScriptImportMap, true
+	}
+	if isClassicJSMIME(trimmed) {
+		return ScriptClassic, true
+	}
+	return 0, false
+}
+
+func isClassicJSMIME(essence string) bool {
+	switch essence {
+	case "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript",
+		"application/x-ecmascript", "application/x-javascript", "text/javascript1.0", "text/javascript1.1",
+		"text/javascript1.2", "text/javascript1.3", "text/javascript1.4", "text/javascript1.5",
+		"text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript":
 		return true
 	}
 	return false

@@ -303,6 +303,28 @@ func normalizeSpecifierKey(key, baseURL string) string {
 	return key
 }
 
+// ResolveScriptURL resolves a <script src> attribute against baseURL using the
+// WHATWG URL parser so <script type="module" src="a.mjs"> and `import "./a.mjs"`
+// share the exact same canonical module-map key.
+func (s *Sandbox) ResolveScriptURL(rawSrc, baseURL string) (string, error) {
+	s.moduleMapLocked = true
+	trimmed := strings.Trim(rawSrc, " \t\n\r\f")
+	if trimmed == "" {
+		return "", errors.New("empty script src")
+	}
+	if len(trimmed) > maxModuleSpecifier {
+		return "", errors.New("script URL too long")
+	}
+	if baseURL == "" {
+		baseURL = scriptBaseURL(s.cfg.Location, s.cfg.Location)
+	}
+	u, err := parseURLRef(baseURL, trimmed)
+	if err != nil {
+		return "", err
+	}
+	return u.Href(false), nil
+}
+
 // ResolveModuleSpecifier resolves an untrusted module specifier against
 // baseURL using the document's import map (if any) and WHATWG URL rules.
 func (s *Sandbox) ResolveModuleSpecifier(specifier, baseURL string) (string, error) {

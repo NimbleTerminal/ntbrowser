@@ -21,7 +21,7 @@ func TestInsertedScriptsLifecycle(t *testing.T) {
 	if strings.Contains(tree.Serialize(), "runs++") || strings.Contains(tree.Serialize(), "<script") {
 		t.Fatal("script leaked into render")
 	}
-	imageEval(t, s, `let empty=document.createElement("script");document.body.appendChild(empty);empty.appendChild(document.createTextNode("runs++"));let holder=document.createElement("div");let nested=document.createElement("script");nested.text="runs++";holder.appendChild(nested);document.body.appendChild(holder);let module=document.createElement("script");module.type="module";module.text="runs+=100";document.body.appendChild(module);`)
+	imageEval(t, s, `let empty=document.createElement("script");document.body.appendChild(empty);empty.appendChild(document.createTextNode("runs++"));let holder=document.createElement("div");let nested=document.createElement("script");nested.text="runs++";holder.appendChild(nested);document.body.appendChild(holder);let dataBlock=document.createElement("script");dataBlock.type="application/json";dataBlock.text="{\"runs\":100}";document.body.appendChild(dataBlock);let fallback=document.createElement("script");fallback.noModule=true;fallback.text="runs+=100";document.body.appendChild(fallback);`)
 	if got := evalString(t, s, `runs`); got != "3" {
 		t.Fatal(got)
 	}
@@ -38,9 +38,11 @@ func TestInsertedInlineRequiresDynamicGateAndKeepsWatchdog(t *testing.T) {
 	s, _, _ := formSandbox(t, "")
 	defer s.Close()
 	s.cfg.DynamicScripts = true
-	imageEval(t, s, `var ran=false;let a=document.createElement("script");a.text="ran=true";document.body.appendChild(a);`)
-	if evalString(t, s, `ran`) != "false" {
-		t.Fatal("dynamic-code gate bypassed")
+	var requests []ScriptRequest
+	s.cfg.LoadScript = func(r ScriptRequest) { requests = append(requests, r) }
+	imageEval(t, s, `var ran=false;let a=document.createElement("script");a.text="ran=true";document.body.appendChild(a);let m=document.createElement("script");m.type="module";m.text="globalThis.ran=true";document.body.appendChild(m);`)
+	if evalString(t, s, `ran`) != "false" || len(requests) != 0 {
+		t.Fatalf("dynamic-code gate bypassed: ran=%s requests=%+v", evalString(t, s, `ran`), requests)
 	}
 	s.cfg.AllowDynamicCode = true
 	s.cfg.Slice = 5 * time.Millisecond
@@ -88,13 +90,17 @@ func TestScriptPreparationTriggersAndSnapshot(t *testing.T) {
 	s.cfg.AllowDynamicCode = true
 	var requests []ScriptRequest
 	s.cfg.LoadScript = func(r ScriptRequest) { requests = append(requests, r) }
-	imageEval(t, s, `let sc=document.createElement("script");if(!sc.async)throw Error("force async missing");sc.setAttribute("async","");sc.removeAttribute("async");if(sc.async)throw Error("force async not cleared");sc.type="module";sc.src="/first.js";document.head.appendChild(sc);sc.type="text/javascript";`)
+	imageEval(t, s, `let sc=document.createElement("script");if(!sc.async)throw Error("force async missing");sc.setAttribute("async","");sc.removeAttribute("async");if(sc.async)throw Error("force async not cleared");sc.type="application/json";sc.src="/first.js";document.head.appendChild(sc);sc.type="text/javascript";`)
 	if len(requests) != 0 {
 		t.Fatal("type mutation started script")
 	}
 	imageEval(t, s, `sc.setAttribute("src","/second.js");sc.src="/third.js";sc.remove();document.head.appendChild(sc);`)
-	if len(requests) != 1 || requests[0].URL != "/second.js" || requests[0].Async {
+	if len(requests) != 1 || requests[0].URL != "/second.js" || requests[0].Async || requests[0].Kind != 0 {
 		t.Fatalf("preparation snapshot: %+v", requests)
+	}
+	imageEval(t, s, `let mod=document.createElement("script");mod.type="module";mod.async=false;mod.src="/mod.mjs";document.head.appendChild(mod);let noMod=document.createElement("script");noMod.noModule=true;noMod.src="/legacy.js";document.head.appendChild(noMod);`)
+	if len(requests) != 2 || requests[1].URL != "/mod.mjs" || requests[1].Async || requests[1].CrossOrigin != "anonymous" {
+		t.Fatalf("module/nomodule preparation: %+v", requests)
 	}
 }
 

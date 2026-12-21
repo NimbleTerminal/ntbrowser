@@ -29,10 +29,10 @@ func TestParseSurvivesInvalidUTF8AndNUL(t *testing.T) {
 	}
 }
 
-// Goja cannot execute ES modules; module scripts are not collected.
-func TestModuleScriptsAreSkipped(t *testing.T) {
-	tr, _ := Parse(strings.NewReader(`<script type="module">import x from "y"</script><script>1</script>`), Limits{})
-	if len(tr.Scripts) != 1 || tr.Scripts[0].Inline != "1" {
+// Module scripts are collected while classic nomodule fallbacks are skipped.
+func TestModuleScriptsCollectedAndNoModuleSkipped(t *testing.T) {
+	tr, _ := Parse(strings.NewReader(`<script type="module">import x from "y"</script><script nomodule>legacy()</script><script>1</script>`), Limits{})
+	if len(tr.Scripts) != 2 || tr.Scripts[0].Kind != ScriptModule || tr.Scripts[0].Inline != `import x from "y"` || tr.Scripts[1].Kind != ScriptClassic || tr.Scripts[1].Inline != "1" {
 		t.Fatalf("scripts: %+v", tr.Scripts)
 	}
 }
