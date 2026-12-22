@@ -349,7 +349,8 @@ func TestScriptSubmitAndRequestSubmit(t *testing.T) {
 		setTimeout(() => f.submit(), 300);
 	</script>`)
 	waitLog(t, sink, "submit event") // requestSubmit fired it and was prevented
-	if nav := waitNavigate(t, sink); nav.Href != "https://example.test/s?q=1" {
+	// Script marks it as not the reader's: the app refuses it a video.
+	if nav := waitNavigate(t, sink); nav.Href != "https://example.test/s?q=1" || !nav.Script {
 		t.Fatalf("%+v", nav)
 	}
 }

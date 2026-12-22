@@ -24,9 +24,10 @@ import (
 )
 
 const (
-	helperStopped = "media helper stopped; restart ntbrowser"
-	seekStep      = 5 * time.Second
-	progressEvery = 250 * time.Millisecond
+	helperStopped      = "media helper stopped; restart ntbrowser"
+	scriptMediaBlocked = "page tried to start a video · blocked"
+	seekStep           = 5 * time.Second
+	progressEvery      = 250 * time.Millisecond
 )
 
 type (

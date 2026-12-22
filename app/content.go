@@ -97,6 +97,10 @@ func load(ctx context.Context, stop context.CancelFunc, f *netpolicy.Fetcher, u 
 	msg.finalURL = o.URL
 	switch pres := content.Decide(termSurface{player: video != nil}, n, p.Media); pres {
 	case content.PresentPlayer:
+		if msg.by != byReader {
+			msg.line = scriptMediaBlocked // from the headers; the body stays unread
+			return msg
+		}
 		download(ctx, body, n, video, &msg)
 	case content.PresentRefused:
 		msg.line = n.Kind.String() + " is off in this profile"

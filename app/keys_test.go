@@ -115,12 +115,12 @@ func TestReloadAndBackToFileStartPage(t *testing.T) {
 	}
 	// Reload while on it.
 	m.hIndex, m.current = 0, mustURL(t, m.start)
-	msg = m.navigate(m.current.String(), m.hIndex, m.admittedReach())().(pageLoadedMsg)
+	msg = m.navigate(m.current.String(), m.hIndex, m.admittedReach(), byReader)().(pageLoadedMsg)
 	if msg.err != nil {
 		t.Fatalf("reload of file start page: %v", msg.err)
 	}
 	// A link to another local file is still refused.
-	msg = m.navigate("file:///etc/passwd", pushNew, reachAny)().(pageLoadedMsg)
+	msg = m.navigate("file:///etc/passwd", pushNew, reachAny, byReader)().(pageLoadedMsg)
 	if msg.err == nil {
 		t.Fatal("a file: link other than the start page was accepted")
 	}

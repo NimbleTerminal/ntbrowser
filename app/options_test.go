@@ -54,7 +54,7 @@ func TestOptionsRespectProfileGates(t *testing.T) {
 // refused, and one model's reader is never another's.
 func TestLocalReaderIsPerModel(t *testing.T) {
 	load := func(m *Model) pageLoadedMsg {
-		return m.navigate("file:///tmp/page.html", pushNew, reachAny)().(pageLoadedMsg)
+		return m.navigate("file:///tmp/page.html", pushNew, reachAny, byReader)().(pageLoadedMsg)
 	}
 	with := New(nil, profile.Profile{}, Options{Start: "file:///tmp/page.html", OpenLocal: func(path string) (io.ReadCloser, error) {
 		return io.NopCloser(strings.NewReader("<p>local " + path + "</p>")), nil

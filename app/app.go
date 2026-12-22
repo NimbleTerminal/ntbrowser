@@ -51,6 +51,7 @@ type pageLoadedMsg struct {
 	base *url.URL
 	seq  uint64 // navigation sequence; only the latest navigation may land
 	hist int    // history index to make current, or pushNew
+	by   cause  // who caused it: only the reader may start video
 	err  error
 
 	// What navigation found, when it is not a page: a line for the status
@@ -236,7 +237,7 @@ func (m *Model) Init() tea.Cmd {
 	if m.start == "" {
 		return tea.Batch(m.session.Init(), scheme, m.openAddress())
 	}
-	return tea.Batch(m.session.Init(), scheme, m.navigate(m.start, pushNew, reachAny))
+	return tea.Batch(m.session.Init(), scheme, m.navigate(m.start, pushNew, reachAny, byReader))
 }
 
 func (m *Model) pageBodyLimit() int {
@@ -274,7 +275,10 @@ func (m *Model) holdFrames() bool {
 // never produce it because document.ResolveURL rejects local schemes. The
 // page Location requests use the additional script-navigation gate in
 // location.go; reader navigation continues through NavMode in Update.
-func (m *Model) navigate(href string, hist int, to reach) tea.Cmd {
+//
+// by follows the navigation to its response, through redirects: a video that
+// script asked for is refused there (load), a page is not.
+func (m *Model) navigate(href string, hist int, to reach, by cause) tea.Cmd {
 	m.pendingNav = ""
 	m.pendingScript = nil
 	m.scriptPermissions = nil
@@ -327,7 +331,7 @@ func (m *Model) navigate(href string, hist int, to reach) tea.Cmd {
 		}
 		f := netpolicy.New(policy)
 		defer cancel()
-		msg := load(ctx, cancel, f, u.String(), gates, int64(m.pageBodyLimit()), video, pageLoadedMsg{seq: seq, hist: hist})
+		msg := load(ctx, cancel, f, u.String(), gates, int64(m.pageBodyLimit()), video, pageLoadedMsg{seq: seq, hist: hist, by: by})
 		msg.base, _ = url.Parse(msg.finalURL)
 		return msg
 	}
@@ -343,6 +347,15 @@ const (
 	reachAny                  // any public origin, like a browser
 )
 
+// cause is who started a navigation. The zero value is the one that may do
+// less.
+type cause uint8
+
+const (
+	byScript cause = iota // form.submit(), location: may not start video
+	byReader              // a link, a key, the address, or a prompt the reader accepted
+)
+
 // admittedReach is the navigation policy for a URL the user already admitted
 // (Back, Forward, Reload): only -nav allowlist keeps redirects confined.
 func (m *Model) admittedReach() reach {
@@ -355,8 +368,9 @@ func (m *Model) admittedReach() reach {
 // admit applies the NavMode to a link the page did not prevent, or to a form
 // submission (same gate, its own confirmation wording).
 func (m *Model) admit(v loop.NavigateMsg) tea.Cmd {
-	href, form := v.Href, v.Form
+	href, form, by := v.Href, v.Form, byReader
 	if v.Script {
+		by = byScript
 		if m.pendingNav != "" {
 			return nil
 		}
@@ -393,15 +407,15 @@ func (m *Model) admit(v loop.NavigateMsg) tea.Cmd {
 			}
 			return nil
 		}
-		return m.navigate(href, pushNew, reachAllowed) // same-origin: a redirect off-origin is refused, not silently followed
+		return m.navigate(href, pushNew, reachAllowed, by) // same-origin: a redirect off-origin is refused, not silently followed
 	default:
 		m.setStatus(statusFailure, "blocked: navigation is off in this profile")
 		return nil
 	}
 	if m.nav == NavFree {
-		return m.navigate(href, pushNew, reachAny)
+		return m.navigate(href, pushNew, reachAny, by)
 	}
-	return m.navigate(href, pushNew, reachAllowed)
+	return m.navigate(href, pushNew, reachAllowed, by)
 }
 
 func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
@@ -948,9 +962,9 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 			m.pendingNav = ""
 			if plan != nil {
 				m.scriptNavCount = 0
-				return v, m.executeScriptNavigation(*plan), true
+				return v, m.executeScriptNavigation(*plan, byReader), true // the reader saw the address and agreed
 			}
-			return v, m.navigate(href, pushNew, reachAny), true // the reader confirmed: any origin
+			return v, m.navigate(href, pushNew, reachAny, byReader), true // the reader confirmed: any origin
 		case "esc":
 			m.pendingScript = nil
 			m.pendingNav = ""
@@ -996,7 +1010,7 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 		case "ctrl+r":
 			m.scriptNavCount = 0
 			if m.current != nil {
-				return v, m.navigate(m.current.String(), m.hIndex, m.admittedReach()), true
+				return v, m.navigate(m.current.String(), m.hIndex, m.admittedReach(), byReader), true
 			}
 			return v, nil, true
 		}
@@ -1059,7 +1073,7 @@ func (m *Model) step(delta int) tea.Cmd {
 	if i < 0 || i >= len(m.history) {
 		return nil
 	}
-	return m.navigate(m.history[i], i, m.admittedReach()) // hIndex moves when the load succeeds
+	return m.navigate(m.history[i], i, m.admittedReach(), byReader) // hIndex moves when the load succeeds
 }
 
 func (m *Model) View() tea.View {

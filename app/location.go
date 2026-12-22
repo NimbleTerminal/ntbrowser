@@ -84,9 +84,9 @@ func (m *Model) scriptNavigate(v loop.ScriptNavigateMsg) tea.Cmd {
 	if m.nav == NavConfirm && same {
 		plan.reach = reachOrigin
 	}
-	return m.executeScriptNavigation(plan)
+	return m.executeScriptNavigation(plan, byScript)
 }
-func (m *Model) executeScriptNavigation(plan scriptPlan) tea.Cmd {
+func (m *Model) executeScriptNavigation(plan scriptPlan, by cause) tea.Cmd {
 	v := plan.request
 	if m.current == nil || v.Navigation != m.documentNav || v.Source != m.current.String() {
 		return nil
@@ -111,5 +111,5 @@ func (m *Model) executeScriptNavigation(plan scriptPlan) tea.Cmd {
 		m.loop.CommitFragment(m.documentNav, v.Href)
 		return cmd
 	}
-	return m.navigate(v.Href, plan.hist, plan.reach)
+	return m.navigate(v.Href, plan.hist, plan.reach, by)
 }

@@ -241,7 +241,7 @@ func TestDownloadCancelled(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 	r := videoModel(t, srv.URL)
-	cmd := r.m.navigate(srv.URL+"/v.mp4", pushNew, reachAny)
+	cmd := r.m.navigate(srv.URL+"/v.mp4", pushNew, reachAny, byReader)
 	done := make(chan tea.Msg, 1)
 	go func() { done <- cmd() }()
 	deadline := time.Now().Add(patience)
@@ -278,7 +278,7 @@ func TestSecondActivationIgnored(t *testing.T) {
 	defer close(release)
 	r := videoModel(t, srv.URL)
 	r.m.current = mustURL(t, srv.URL+"/")
-	cmd := r.m.navigate(srv.URL+"/v.mp4", pushNew, reachAny)
+	cmd := r.m.navigate(srv.URL+"/v.mp4", pushNew, reachAny, byReader)
 	go cmd()
 	deadline := time.Now().Add(patience)
 	for dirEntries(t, r.dir) == 0 {
@@ -443,7 +443,7 @@ func TestStalledDownloadTimesOut(t *testing.T) {
 	}))
 	defer srv.Close()
 	r := videoModel(t, srv.URL)
-	msg := r.m.navigate(srv.URL+"/v.mp4", pushNew, reachAny)().(pageLoadedMsg)
+	msg := r.m.navigate(srv.URL+"/v.mp4", pushNew, reachAny, byReader)().(pageLoadedMsg)
 	if msg.video != "" || dirEntries(t, r.dir) != 0 {
 		t.Fatalf("%+v files %d", msg, dirEntries(t, r.dir))
 	}

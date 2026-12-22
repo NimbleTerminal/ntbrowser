@@ -84,7 +84,7 @@ func openProfile(media profile.Media) profile.Profile {
 // run navigates and feeds the result back, as Bubble Tea would.
 func run(t *testing.T, m *Model, u string) pageLoadedMsg {
 	t.Helper()
-	msg := m.navigate(u, pushNew, reachAny)().(pageLoadedMsg)
+	msg := m.navigate(u, pushNew, reachAny, byReader)().(pageLoadedMsg)
 	m.Update(msg)
 	return msg
 }
@@ -177,7 +177,7 @@ func TestBackFromImageRestoresPage(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Esc did not go back")
 	}
-	m.Update(m.navigate(m.history[0], 0, reachAny)().(pageLoadedMsg))
+	m.Update(m.navigate(m.history[0], 0, reachAny, byReader)().(pageLoadedMsg))
 	if m.media != nil || !shown.closed || m.current.Path != "/" {
 		t.Fatalf("media %+v closed %v", m.media, shown.closed)
 	}

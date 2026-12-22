@@ -51,12 +51,12 @@ func TestPageBytesRaisesNavigationCap(t *testing.T) {
 	go l.Run()
 	m := New(l, testProfile(nil, true, NavFree), Options{})
 	m.pageBytes = 2 << 20
-	loaded, ok := runCmd(m.navigate(srv.URL+"/", pushNew, reachAny))
+	loaded, ok := runCmd(m.navigate(srv.URL+"/", pushNew, reachAny, byReader))
 	if !ok || loaded.err != nil || len(loaded.html) < 3<<19 {
 		t.Fatalf("1.5 MiB page under a 2 MiB budget: ok=%v err=%v len=%d", ok, loaded.err, len(loaded.html))
 	}
 	m.pageBytes = 0
-	loaded, ok = runCmd(m.navigate(srv.URL+"/", pushNew, reachAny))
+	loaded, ok = runCmd(m.navigate(srv.URL+"/", pushNew, reachAny, byReader))
 	if !ok || !errors.Is(loaded.err, netpolicy.ErrTooLarge) {
 		t.Fatalf("default cap: ok=%v err=%v", ok, loaded.err)
 	}
