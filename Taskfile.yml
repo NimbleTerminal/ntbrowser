@@ -96,9 +96,9 @@ tasks:
         cmd: go test -mod=readonly -run='^$' -fuzz='^{{index (splitList ":" .ITEM) 1}}$' -fuzztime="$NTBROWSER_FUZZ_DURATION" -parallel=2 {{index (splitList ":" .ITEM) 0}}
 
   bench:
-    desc: Benchmark stylesheet admission, image selection, and a page render
+    desc: Benchmark stylesheet admission, image selection, JS runtime, and a page render
     cmds:
-      - go test -bench='Benchmark(StylesheetAdmission|ImageSource|DocumentRender)' -benchmem -count=1 -run='^$' ./subres ./dom ./loop
+      - go test -bench='Benchmark(StylesheetAdmission|ImageSource|Sandbox|ESM|DocumentRender)' -benchmem -count=1 -run='^$' ./subres ./dom ./jsvm ./loop
 
   build:
     desc: Build everything and the binary into bin/

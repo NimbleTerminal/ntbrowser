@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/grafana/sobek"
 	weburl "github.com/nlnwa/whatwg-url/url"
@@ -58,6 +59,20 @@ type scopedMap struct {
 	mappings map[string]string
 }
 
+// moduleNoopProgram is immutable empty bytecode used to drain Sobek's Promise
+// job queue under the watchdog after FinishLoadingImportModule.
+var moduleNoopProgram = sync.OnceValue(func() *sobek.Program {
+	ast, err := sobek.Parse("ntbrowser:noop", "", sandboxParserOptions()...)
+	if err != nil {
+		panic(err)
+	}
+	prg, err := sobek.CompileAST(ast, false)
+	if err != nil {
+		panic(err)
+	}
+	return prg
+})
+
 // moduleFields groups ES module and import-map state on Sandbox so Close
 // releases every reference in one assignment.
 type moduleFields struct {
@@ -71,30 +86,12 @@ type moduleFields struct {
 	pendingImports  map[uint64]dynamicImportState
 	nextImportID    uint64
 	promiseThen     sobek.Callable
-	noopProgram     *sobek.Program
 }
 
 func (s *Sandbox) installModules() {
 	vm := s.vm
-	s.modules = map[string]*compiledModule{}
-	s.moduleFailures = map[string]error{}
-	s.moduleURLs = map[sobek.ModuleRecord]string{}
-	s.moduleEdges = map[sobek.ModuleRecord]map[string]sobek.ModuleRecord{}
-	s.programURLs = map[*sobek.Program]string{}
-	s.pendingImports = map[uint64]dynamicImportState{}
-
 	promiseProto := s.promiseCtor.Get("prototype").ToObject(vm)
 	s.promiseThen, _ = sobek.AssertFunction(promiseProto.Get("then"))
-
-	ast, err := sobek.Parse("ntbrowser:noop", "", sandboxParserOptions()...)
-	if err != nil {
-		panic(err)
-	}
-	prg, err := sobek.CompileAST(ast, false)
-	if err != nil {
-		panic(err)
-	}
-	s.noopProgram = prg
 
 	vm.SetGetImportMetaProperties(func(m sobek.ModuleRecord) []sobek.MetaProperty {
 		return []sobek.MetaProperty{
@@ -413,6 +410,9 @@ func (s *Sandbox) RecordModuleFailure(key string, err error) {
 	if s.disabled || err == nil || len(s.moduleFailures) >= MaxModules {
 		return
 	}
+	if s.moduleFailures == nil {
+		s.moduleFailures = map[string]error{}
+	}
 	if _, exists := s.moduleFailures[key]; !exists {
 		s.moduleFailures[key] = err
 	}
@@ -460,6 +460,10 @@ func (s *Sandbox) CompileModule(key, moduleURL, source string) (requested []stri
 		return nil, parseErr
 	}
 	cm := &compiledModule{key: key, url: moduleURL, record: record}
+	if s.modules == nil {
+		s.modules = map[string]*compiledModule{}
+		s.moduleURLs = map[sobek.ModuleRecord]string{}
+	}
 	s.modules[key] = cm
 	s.moduleURLs[record] = moduleURL
 	return append([]string(nil), record.RequestedModules()...), nil
@@ -494,6 +498,9 @@ func (s *Sandbox) BindModuleImport(parentKey, rawSpecifier, childKey string) err
 	child, ok := s.modules[childKey]
 	if !ok {
 		return fmt.Errorf("unknown imported module %q", childKey)
+	}
+	if s.moduleEdges == nil {
+		s.moduleEdges = map[sobek.ModuleRecord]map[string]sobek.ModuleRecord{}
 	}
 	edges := s.moduleEdges[parent.record]
 	if edges == nil {
@@ -715,6 +722,9 @@ func (s *Sandbox) importModuleDynamically(referrer any, specifierVal sobek.Value
 		s.vm.FinishLoadingImportModule(referrer, specifierVal, pcap, nil, jsError(s.vm, errors.New("too many pending dynamic module imports")))
 		return
 	}
+	if s.pendingImports == nil {
+		s.pendingImports = map[uint64]dynamicImportState{}
+	}
 	s.nextImportID++
 	id := s.nextImportID
 	s.pendingImports[id] = dynamicImportState{
@@ -754,34 +764,31 @@ func (s *Sandbox) CompleteDynamicImport(id uint64, key string, loadErr error) er
 	defer func() { s.currentScript = previousScript }()
 
 	return s.Run(func(vm *sobek.Runtime) error {
+		noop := moduleNoopProgram()
 		if loadErr != nil {
 			vm.FinishLoadingImportModule(st.referrer, st.specifier, st.pcap, nil, rejectValue(vm, loadErr))
-			_, err := vm.RunProgram(s.noopProgram)
+			_, err := vm.RunProgram(noop)
 			return err
 		}
 		cm, exists := s.modules[key]
 		if !exists {
 			vm.FinishLoadingImportModule(st.referrer, st.specifier, st.pcap, nil, jsError(vm, fmt.Errorf("unknown module %q", key)))
-			_, err := vm.RunProgram(s.noopProgram)
+			_, err := vm.RunProgram(noop)
 			return err
 		}
 		if prior := s.graphEvalError(key, map[string]bool{}); prior != nil {
 			vm.FinishLoadingImportModule(st.referrer, st.specifier, st.pcap, nil, rejectValue(vm, prior))
-			_, err := vm.RunProgram(s.noopProgram)
+			_, err := vm.RunProgram(noop)
 			return err
 		}
 		if linkErr := s.linkModule(cm); linkErr != nil && errors.Is(linkErr, ErrUnsupportedSyntax) {
 			cm.evalErr = linkErr
 			vm.FinishLoadingImportModule(st.referrer, st.specifier, st.pcap, nil, jsError(vm, linkErr))
-			_, err := vm.RunProgram(s.noopProgram)
+			_, err := vm.RunProgram(noop)
 			return err
 		}
-		// Attach an internal observer if not yet evaluated so a thrown error in a
-		// transitive dependency is cached on the failing module record.
-		evalPromise := cm.record.Evaluate
-		_ = evalPromise
 		vm.FinishLoadingImportModule(st.referrer, st.specifier, st.pcap, cm.record, nil)
-		_, err := vm.RunProgram(s.noopProgram)
+		_, err := vm.RunProgram(noop)
 		// Inspect the record's evaluation promise (already cached by Sobek's
 		// topLevelCapability) so transitive dependency failures stay sticky.
 		if linkErr := cm.linkErr; linkErr == nil {

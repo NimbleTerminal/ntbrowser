@@ -681,8 +681,11 @@ func (s *Sandbox) Eval(name, src string) error {
 	if err != nil {
 		return classifyCompileError(err)
 	}
-	if len(s.programURLs) < MaxModules {
+	if len(s.programURLs) < MaxModules && (s.cfg.AllowDynamicCode || strings.Contains(src, "import")) {
 		if base := scriptBaseURL(name, ""); base != "" {
+			if s.programURLs == nil {
+				s.programURLs = map[*sobek.Program]string{}
+			}
 			s.programURLs[prg] = base
 		}
 	}
