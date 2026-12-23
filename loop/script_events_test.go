@@ -96,6 +96,8 @@ func TestParserScriptsFireLoadAndError(t *testing.T) {
 			[]string{"error x false true null", "a runs", "load a false true null", "DCL", "END"}},
 		{"refused type", `<script id="x" src="/b.txt"></script>`,
 			[]string{"error x false true null", "DCL", "END"}},
+		{"empty src", `<script id="x" src=""></script><script id="a" src="/a.js"></script>`,
+			[]string{"error x false true null", "a runs", "load a false true null", "DCL", "END"}},
 		{"a script that throws was loaded", `<script id="x" src="/throw.js"></script>`,
 			[]string{"load x false true null", "DCL", "END"}},
 		{"properties", `<script>const a = document.getElementById("a"); a.onload = () => console.log("onload")</script><script id="a" src="/a.js"></script>`,
@@ -123,4 +125,12 @@ func TestParserScriptErrorListenerInsertsFallback(t *testing.T) {
 			t.Errorf("%q not seen once in:\n%s", want, got)
 		}
 	}
+}
+
+// With inline scripts only, an external one is refused like a missing file.
+func TestParserScriptRefusedByProfileFiresError(t *testing.T) {
+	l, sink, f := scriptTestLoop(t, testProfile, "http://page.test")
+	l.LoadPage(`<!doctype html><body>`+watchScripts+`<script id="x" src="/a.js"></script>`, "http://page.test/", f)
+	waitLog(t, sink, "error x false true null")
+	waitLog(t, sink, "END")
 }

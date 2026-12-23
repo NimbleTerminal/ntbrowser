@@ -679,15 +679,13 @@ func (l *Loop) runScripts(page *Page, i int) {
 						}
 						l.evalScript(page, name, resp.Body, sc.ID)
 					}
-					// A script that loaded but threw still fires load.
-					if !page.killed && !page.Sandbox.Disabled() {
-						_, evErr := page.Sandbox.Dispatch(jsvm.Event{Type: event, Target: sc.ID, NoBubble: true, AllowDetached: true, NonCancelable: true})
-						l.report(evErr)
-					}
+					l.fireScriptEvent(page, sc.ID, event) // load even when the script threw
 					l.runScripts(page, next)
 					l.afterTask()
 				})
 				return
+			case sc.HasSrc: // no address, or the profile runs inline scripts only
+				l.fireScriptEvent(page, sc.ID, "error")
 			}
 		}
 	}
@@ -696,6 +694,16 @@ func (l *Loop) runScripts(page *Page, i int) {
 		l.report(page.Sandbox.SetDocumentReady("interactive"))
 		l.drainDeferredModules(page, generation)
 	}
+}
+
+// fireScriptEvent dispatches load or error at an external script of the page's
+// HTML, also when a listener has removed it.
+func (l *Loop) fireScriptEvent(page *Page, id dom.NodeID, event string) {
+	if page.killed || page.Sandbox.Disabled() {
+		return
+	}
+	_, err := page.Sandbox.Dispatch(jsvm.Event{Type: event, Target: id, NoBubble: true, AllowDetached: true, NonCancelable: true})
+	l.report(err)
 }
 
 // Done is closed once Run has returned; the host waits on it at exit so the
