@@ -654,6 +654,35 @@ func (s frameSink) Send(msg tea.Msg) {
 	})
 }
 
+// unseenFor is how long an iframe's document waits for its page to take up its
+// last picture before it paints another. Pictures that nobody sees cost as much
+// as others: without this, four large iframes that repaint all the time put
+// ntbrowser over its heap budget. The wait ends by itself, for an iframe that
+// is not displayed.
+const unseenFor = 250 * time.Millisecond
+
+// frameWait is how long the next frame must wait.
+func (l *Loop) frameWait() time.Duration {
+	wait := l.cfg.MinFrame - time.Since(l.lastFrame)
+	if !l.unseen.IsZero() {
+		wait = max(wait, unseenFor-time.Since(l.unseen))
+	}
+	return wait
+}
+
+// pictureTaken tells an iframe's document that its page paints the picture gen.
+func (l *Loop) pictureTaken(gen uint64) {
+	l.tryPost(func() {
+		if l.unseen.IsZero() || gen != l.unseenGen {
+			return
+		}
+		l.unseen = time.Time{}
+		if l.pendingFrame || l.page != nil && l.page.Tree.Dirty() {
+			l.scheduleFrame()
+		}
+	})
+}
+
 type documentLoadedMsg struct{}
 
 var noFrameYet = image.NewRGBA(image.Rect(0, 0, 1, 1))
@@ -683,6 +712,9 @@ func (l *Loop) frameImages(p *Page, opts *document.Options) (map[dom.NodeID]dom.
 		}
 		html[node] = dom.FrameImage{Source: key, Width: size.X, Height: size.Y}
 		if f.image != nil {
+			if f.child != nil {
+				f.child.pictureTaken(f.generation)
+			}
 			shown[node] = framePresentation{f.offset, f.revision, f, f.image, f.generation, f.videos}
 		}
 	}

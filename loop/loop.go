@@ -270,6 +270,8 @@ type Loop struct {
 	renderInFlight bool
 	pendingFrame   bool
 	lastFrame      time.Time
+	unseen         time.Time // when an iframe's document sent its page a picture that is not taken up yet
+	unseenGen      uint64
 	frameTimer     *time.Timer
 	timerT         *time.Timer  // armed to the earliest JS timer deadline
 	dropped        atomic.Int64 // input events / log lines dropped under back-pressure
@@ -1190,7 +1192,7 @@ func (l *Loop) scheduleFrame() {
 		l.pendingFrame = true // coalesce: one render at a time, latest tree wins
 		return
 	}
-	if wait := l.cfg.MinFrame - time.Since(l.lastFrame); wait > 0 {
+	if wait := l.frameWait(); wait > 0 {
 		l.frameTimer.Reset(wait)
 		return
 	}
@@ -1201,7 +1203,7 @@ func (l *Loop) startRender() {
 	if l.page == nil || l.renderInFlight {
 		return
 	}
-	if wait := l.cfg.MinFrame - time.Since(l.lastFrame); wait > 0 {
+	if wait := l.frameWait(); wait > 0 {
 		l.frameTimer.Reset(wait)
 		return
 	}
@@ -1499,6 +1501,9 @@ func (l *Loop) commitFrame(f *frameJob) {
 	if title := f.page.Tree.Title(); title != f.page.sentTitle {
 		f.page.sentTitle = title
 		l.send(TitleMsg{title})
+	}
+	if f.embeddedImage != nil && l.cfg.frameDepth > 0 {
+		l.unseen, l.unseenGen = time.Now(), f.gen
 	}
 	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Videos: l.videoBoxes(f), Width: f.opts.Width, Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
 	if f.err == nil && !f.page.killed && l.cfg.Profile.ScriptsOn() {
