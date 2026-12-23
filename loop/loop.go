@@ -668,7 +668,9 @@ func (l *Loop) runScripts(page *Page, i int) {
 			case sc.HasSrc && sc.Src != "" && l.cfg.Profile.Scripts == profile.ScriptsExternal:
 				next := i + 1
 				l.fetchScript(page, generation, sc.Src, sc.Integrity, sc.CrossOrigin, func(resp netpolicy.Response, err error) {
+					event := "load"
 					if err != nil {
+						event = "error"
 						l.report(err)
 					} else {
 						name := sc.Src
@@ -676,6 +678,11 @@ func (l *Loop) runScripts(page *Page, i int) {
 							name = resp.URL
 						}
 						l.evalScript(page, name, resp.Body, sc.ID)
+					}
+					// A script that loaded but threw still fires load.
+					if !page.killed && !page.Sandbox.Disabled() {
+						_, evErr := page.Sandbox.Dispatch(jsvm.Event{Type: event, Target: sc.ID, NoBubble: true, AllowDetached: true, NonCancelable: true})
+						l.report(evErr)
 					}
 					l.runScripts(page, next)
 					l.afterTask()

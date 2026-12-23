@@ -26,6 +26,9 @@
   loaded unseen beneath it.
 - Playback times over an hour show hours.
 - Building the media helper needs Go 1.27.
+- **Fix:** an external `<script src>` in the page's HTML fires `load` once it
+  has run, or `error` when it could not be fetched or was refused. Before, only
+  scripts that the page inserted did.
 
 ## v0.5.1 (2026-12-16)
 
