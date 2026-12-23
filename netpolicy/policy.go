@@ -73,6 +73,8 @@ const (
 	KindNavigate             // top-level navigation: any content type; the caller classifies (content.Classify)
 	KindScript               // classic JavaScript, strict MIME and 2xx status
 	KindFrame                // embedded HTML document, strict MIME and 2xx status
+	KindPlaylist             // an HLS playlist: anything but HTML, 2xx only
+	KindSegment              // HLS media, init segment or key: anything but HTML, 2xx only
 )
 
 type Request struct {
@@ -82,6 +84,11 @@ type Request struct {
 	Headers     map[string]string // filtered against requestHeaderAllow
 	Body        string
 	Kind        Kind
+
+	// The rest is for KindPlaylist and KindSegment only.
+	Range     ByteRange     // KindSegment: the part to fetch; Do returns exactly that or fails
+	BodyLimit int64         // response bytes (0: MaxBody)
+	Total     time.Duration // KindSegment: the whole request, in place of Timeout (0: 30 s)
 }
 
 type Response struct {
@@ -199,12 +206,14 @@ func (p Policy) Allowed(u *url.URL) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: host %q is not allowlisted", ErrDenied, host)
+	return &HostError{Host: host}
 }
 
 // Resolve turns a page-supplied reference into an admitted absolute URL.
-func (f *Fetcher) Resolve(ref string) (*url.URL, error) {
-	if len(ref) > 2048 || strings.ContainsAny(ref, "\x00\r\n\t ") {
+func (f *Fetcher) Resolve(ref string) (*url.URL, error) { return f.resolve(ref, 2048) }
+
+func (f *Fetcher) resolve(ref string, limit int) (*url.URL, error) {
+	if len(ref) > limit || strings.ContainsAny(ref, "\x00\r\n\t ") {
 		return nil, fmt.Errorf("%w: malformed reference", ErrDenied)
 	}
 	u, err := url.Parse(ref)
@@ -288,9 +297,10 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 			return ""
 		}(), "method": r.Method, "kind": int(r.Kind), "resource": bodyResource(r.Kind), "status": status, "content_type": contentType, "final_url": finalURL, "error": e, "duration_ms": time.Since(started).Milliseconds()})
 	}()
-	if ctx.Value(scriptSlotKey{}) == true {
-		// Script preparation already bounds pending loads. A busy connection
-		// pool must not permanently fail a module required by the document.
+	if ctx.Value(scriptSlotKey{}) == true || r.Kind.media() {
+		// Script preparation and the HLS session bound their own pending loads.
+		// A busy connection pool must not permanently fail a module required by
+		// the document, or drop a segment.
 		select {
 		case f.sem <- struct{}{}:
 		case <-ctx.Done():
@@ -304,7 +314,14 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 		}
 	}
 	release := func() { <-f.sem }
-	u, err := f.Resolve(r.URL)
+	urlLimit := 2048
+	if r.Kind.media() {
+		urlLimit = mediaURLBytes // signed CDN addresses are long
+	}
+	u, err := f.resolve(r.URL, urlLimit)
+	if err == nil && r.Range != (ByteRange{}) && (r.Kind != KindSegment || !r.Range.valid()) {
+		err = fmt.Errorf("%w: byte range", ErrDenied)
+	}
 	if err != nil {
 		release()
 		return nil, err
@@ -323,9 +340,26 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 	}
 	// The timeout covers reaching the headers, and for everything but a
 	// navigation the body too: a navigation's caller owns a possibly long read.
-	ctx, cancel := context.WithCancel(ctx)
-	deadline := time.AfterFunc(f.p.Timeout, cancel)
-	done := func() { deadline.Stop(); cancel(); release() }
+	// A segment has its own two limits after the headers: progress and total.
+	ctx, cancel := context.WithCancelCause(ctx)
+	var expired error
+	total := (*time.Timer)(nil)
+	if r.Kind == KindSegment {
+		expired = ErrStalled
+		if r.Total <= 0 {
+			r.Total = defaultMediaTotal
+		}
+		total = time.AfterFunc(r.Total, func() { cancel(ErrStalled) })
+	}
+	deadline := time.AfterFunc(f.p.Timeout, func() { cancel(expired) })
+	done := func() {
+		deadline.Stop()
+		if total != nil {
+			total.Stop()
+		}
+		cancel(nil)
+		release()
+	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), strings.NewReader(r.Body))
 	if err != nil {
 		done()
@@ -337,6 +371,9 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 		if requestHeaderAllow[strings.ToLower(k)] && len(v) <= 1024 && !strings.ContainsAny(v, "\r\n") {
 			req.Header.Set(k, v)
 		}
+	}
+	if r.Range.Length > 0 {
+		req.Header.Set("Range", "bytes="+r.Range.String())
 	}
 	if state, ok := ctx.Value(scriptIntegrityKey{}).(*scriptIntegrityContext); ok && state.cors {
 		own, ok := origin.OfURL(state.origin)
@@ -358,7 +395,7 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 		}
 	}
 	status, contentType, finalURL = resp.StatusCode, resp.Header.Get("Content-Type"), resp.Request.URL.String()
-	if r.Kind == KindNavigate {
+	if r.Kind == KindNavigate || r.Kind == KindSegment {
 		deadline.Stop()
 	}
 	if r.Kind != KindDocument && r.Kind != KindNavigate && (resp.StatusCode < 200 || resp.StatusCode > 299) {
@@ -372,6 +409,17 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 			done()
 			return nil, err
 		}
+	}
+	if r.Kind.media() {
+		if err := r.Range.check(resp); err != nil {
+			resp.Body.Close()
+			done()
+			return nil, err
+		}
+	}
+	if r.Kind == KindSegment {
+		idle := time.AfterFunc(mediaIdle, func() { cancel(ErrStalled) })
+		resp.Body = &mediaBody{ReadCloser: resp.Body, ctx: ctx, idle: idle}
 	}
 	out := &OpenResponse{Status: resp.StatusCode, URL: resp.Request.URL.String(), ContentType: resp.Header.Get("Content-Type"), Length: resp.ContentLength, Headers: map[string]string{}, Body: &openBody{ReadCloser: resp.Body, done: done}}
 	for _, h := range responseHeaderAllow {
@@ -396,12 +444,18 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (result Response, resultErr
 	}
 	defer o.Body.Close()
 	limit := f.p.bodyLimit(r.Kind)
+	if r.Kind.media() && r.BodyLimit > 0 {
+		limit = r.BodyLimit
+	}
 	body, err := io.ReadAll(io.LimitReader(o.Body, limit+1))
 	if err != nil {
 		return Response{}, err
 	}
 	if int64(len(body)) > limit {
 		return Response{}, &BodyLimitError{Resource: bodyResource(r.Kind), URL: o.URL, Limit: limit, Observed: int64(len(body)), AtLeast: true}
+	}
+	if r.Range.Length > 0 && int64(len(body)) != r.Range.Length {
+		return Response{}, fmt.Errorf("%w: %d bytes for the range %s", ErrDenied, len(body), r.Range)
 	}
 	return Response{Status: o.Status, StatusText: http.StatusText(o.Status), URL: o.URL, Headers: o.Headers, Body: string(body)}, nil
 }
@@ -428,6 +482,10 @@ func acceptFor(k Kind) string {
 		return "text/html"
 	case KindNavigate:
 		return "text/html, text/*;q=0.9, */*;q=0.8"
+	case KindPlaylist:
+		return "application/vnd.apple.mpegurl, application/x-mpegurl, */*;q=0.5"
+	case KindSegment:
+		return "*/*"
 	}
 	return "text/*, application/json;q=0.9"
 }
@@ -451,6 +509,13 @@ func javaScriptMIME(essence string) bool {
 // "charset=utf-8" never take part in the comparison.
 func acceptableFor(k Kind, path, ct string) error {
 	switch k {
+	case KindPlaylist, KindSegment:
+		// Servers label segments badly, and the parser and the sandboxed decoder
+		// judge the bytes. HTML is always an error or a login page.
+		if mt, _, _ := strings.Cut(ct, ";"); strings.EqualFold(strings.TrimSpace(mt), "text/html") {
+			return fmt.Errorf("%w: a web page in place of media", ErrDenied)
+		}
+		return nil
 	case KindScript:
 		mt, _, err := mime.ParseMediaType(ct)
 		if err == nil && javaScriptMIME(mt) {

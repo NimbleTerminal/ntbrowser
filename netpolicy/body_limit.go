@@ -59,6 +59,10 @@ func bodyResource(k Kind) string {
 		return "iframe"
 	case KindScript:
 		return "script"
+	case KindPlaylist:
+		return "playlist"
+	case KindSegment:
+		return "segment"
 	default:
 		return "fetch/document"
 	}
