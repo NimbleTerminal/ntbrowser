@@ -61,7 +61,8 @@ func (s *Session) onList(r listResult) error {
 		if s.moving {
 			return s.moveFailed(r.err)
 		}
-		if (final(r.err) || s.listFails >= maxTries) && s.leave() {
+		late := s.list != nil && time.Since(r.began) > s.list.Target // no use in waiting as long again
+		if (final(r.err) || late || s.listFails >= maxTries) && s.leave() {
 			return nil
 		}
 		if final(r.err) {
@@ -75,14 +76,38 @@ func (s *Session) onList(r listResult) error {
 		return nil
 	}
 	s.listFails = 0
+	astray := false
 	if s.moving {
-		if s.list != nil && !s.live && len(r.media.Segments) > 0 {
-			s.next = s.place(r.media)
+		if j := s.pending(); j != nil { // of the quality that was left
+			s.drop(j)
+		}
+		if s.list != nil && len(r.media.Segments) > 0 {
+			if s.live {
+				astray = !s.numberedAlike(r.media, r.began)
+			} else {
+				s.next = s.place(r.media)
+			}
 		}
 		s.variant, s.moving, s.forced, s.older = r.from, false, false, 0
 	}
 	s.adopt(r.media, r.began)
+	if astray {
+		s.goLive()
+	}
 	return nil
+}
+
+// numberedAlike says whether another quality's live playlist seems to count its
+// segments as the current one does. Nothing promises it, but all qualities end
+// at about the same moment, so the numbers there tell, give or take one.
+func (s *Session) numberedAlike(m *Media, began time.Time) bool {
+	n := len(s.list.Segments)
+	if n == 0 {
+		return false
+	}
+	each := max(length(s.list)/time.Duration(n), time.Millisecond)
+	was, is := s.list.Segments[n-1].Seq, m.Segments[len(m.Segments)-1].Seq
+	return is+1 >= was && is <= was+1+uint64(max(began.Sub(s.listedAt), 0)/each)
 }
 
 // adopt takes a newer playlist: RFC 8216 6.3.4 sets when to ask again, and
@@ -129,7 +154,20 @@ func (s *Session) adopt(m *Media, began time.Time) {
 		s.paused = false
 		s.goLive()
 	case s.next < first, s.older >= maxOlder, end+maxOlderSegs < s.next:
-		s.goLive()
+		j := s.pending()
+		if s.goLive(); j != nil {
+			s.missed(j)
+		}
+	}
+}
+
+// missed notes a live segment that left the playlist before it had been
+// fetched. One may be the machine's fault, which was asleep; a failure, or two
+// with nothing in between, is the quality's.
+func (s *Session) missed(j *job) {
+	s.misses++
+	if !s.tooSlow(j, time.Since(j.began)) && (j.tries > 0 || s.misses > 1) {
+		s.leave()
 	}
 }
 

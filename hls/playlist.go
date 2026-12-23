@@ -258,6 +258,9 @@ func (p *parser) finish() (Playlist, error) {
 func (p *parser) resolve(ref string) (string, error) {
 	u, err := url.Parse(ref)
 	if err != nil {
+		u, err = url.Parse("./" + ref) // a colon in the first part, as in 18:00:00.ts
+	}
+	if err != nil {
 		return "", broken("address")
 	}
 	abs := p.base.ResolveReference(u).String()
@@ -312,6 +315,9 @@ func (p *parser) parseKey(list string) (*Key, error) {
 	k := &Key{}
 	if k.URL, err = p.resolve(a["URI"]); err != nil {
 		return nil, err
+	}
+	if !strings.HasPrefix(k.URL, "http") { // a data: address is the key itself, and requests are logged
+		return nil, fmt.Errorf("%w: a key that is not on a server", ErrUnsupported)
 	}
 	if iv, ok := a["IV"]; ok {
 		digits, found := strings.CutPrefix(strings.ToLower(iv), "0x")

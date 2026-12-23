@@ -71,6 +71,7 @@ type chooser struct {
 	speed    float64           // bits per second, a moving average
 	good     int               // segments in a row fast enough for the next quality up
 	slow     bool              // the last one took longer to fetch than to play
+	fallback bool              // cur was not chosen: others failed
 }
 
 func newChooser(vs []Variant) *chooser {
@@ -125,8 +126,8 @@ func (c *chooser) measured(size int, took, plays time.Duration) {
 }
 
 // next chooses the quality of the next segment: down as far as needed at once,
-// up one at a time. fragmented says that any change restarts the decoder.
-func (c *chooser) next(height int, buffered, target time.Duration, limit int64, fragmented bool, now time.Time) int {
+// up one at a time. restarts says that any change restarts the decoder.
+func (c *chooser) next(height int, buffered, target time.Duration, limit int64, restarts bool, now time.Time) int {
 	if c.speed == 0 {
 		return c.cur
 	}
@@ -144,11 +145,11 @@ func (c *chooser) next(height int, buffered, target time.Duration, limit int64, 
 		}
 		return c.cur
 	case best < c.cur:
-		if fragmented && float64(c.now().Bandwidth) <= budget && allowed(c.cur) {
+		if restarts && !c.fallback && float64(c.now().Bandwidth) <= budget && allowed(c.cur) {
 			return c.cur // only the picture is smaller
 		}
 	case best > c.cur:
-		if c.good < goodInARow || (fragmented && c.now().Height >= height) {
+		if c.good < goodInARow || (restarts && c.now().Height >= height) {
 			return c.cur
 		}
 		for i := c.cur + 1; i < best; i++ {
@@ -193,6 +194,7 @@ func final(err error) bool {
 // no use.
 func (s *Session) moveTo(i int, forced bool) {
 	s.quality.move(i)
+	s.quality.fallback = forced
 	s.moving, s.forced, s.refreshAt = true, forced, time.Now()
 }
 
@@ -206,6 +208,32 @@ func (s *Session) leave() bool {
 		s.moveTo(i, true)
 	}
 	return ok
+}
+
+// tooSlow learns from a fetch that has taken took and brought nothing. If its
+// segment should have been played by now it goes to a lower quality at once:
+// trying again would take as long.
+func (s *Session) tooSlow(j *job, took time.Duration) bool {
+	q := s.quality
+	if q == nil || took <= j.seg.Duration {
+		return false
+	}
+	// It was no faster than this. How much had come is not known.
+	q.measured(max(int(float64(q.now().Bandwidth)/8*j.seg.Duration.Seconds()), 1), took, j.seg.Duration)
+	now := time.Now()
+	to := s.choose(j.seg, now)
+	if to >= q.cur {
+		return false
+	}
+	q.out[q.cur] = now.Add(outFor)
+	s.moveTo(to, false)
+	return true
+}
+
+// choose asks for the best quality for a segment. A change restarts the
+// decoder if there is an init segment, and always when live (see drains).
+func (s *Session) choose(seg Segment, now time.Time) int {
+	return s.quality.next(s.cfg.Height(), s.end-s.pos, s.list.Target, s.cfg.SegmentLimit, s.live || seg.Init != nil, now)
 }
 
 // moveFailed is a new quality whose playlist cannot be had.

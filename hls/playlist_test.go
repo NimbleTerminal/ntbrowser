@@ -258,6 +258,7 @@ func TestParseRefuses(t *testing.T) {
 		"attribute unquoted":     {"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"avc1\na\n", nil},
 		"attribute without name": {"#EXTM3U\n#EXT-X-STREAM-INF:=1\na\n", nil},
 		"control in address":     {media("#EXTINF:1,\na\x01.ts\n"), nil},
+		"key in the playlist":    {media("#EXT-X-KEY:METHOD=AES-128,URI=\"data:text/plain;base64,AAAAAAAAAAAAAAAAAAAAAA==\"\n#EXTINF:1,\na\n"), ErrUnsupported},
 	} {
 		p, err := Parse([]byte(c.text), base)
 		if err == nil || (c.want != nil && !errors.Is(err, c.want)) {
@@ -316,6 +317,23 @@ func TestParseErrorsDoNotQuoteTheServer(t *testing.T) {
 	} {
 		if _, err := Parse([]byte(text), base); err == nil || strings.Contains(fmt.Sprint(err), "evil") {
 			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+// Segments are often named after the time, and browsers take a colon in a
+// relative address.
+func TestParseColonInAddress(t *testing.T) {
+	for ref, want := range map[string]string{
+		"2026-12-22T18:00:00.ts":     "https://live.test/a/2026-12-22T18:00:00.ts",
+		"seg_18:00:00.ts?t=1:2":      "https://live.test/a/seg_18:00:00.ts?t=1:2",
+		"./18:00.ts":                 "https://live.test/a/18:00.ts",
+		"/b/18:00.ts":                "https://live.test/b/18:00.ts",
+		"https://cdn.test/a/18:0.ts": "https://cdn.test/a/18:0.ts",
+	} {
+		p, err := Parse([]byte(media("#EXTINF:1,\n"+ref+"\n")), "https://live.test/a/list.m3u8")
+		if err != nil || p.Media.Segments[0].URL != want {
+			t.Errorf("%s: %+v, %v", ref, p.Media, err)
 		}
 	}
 }

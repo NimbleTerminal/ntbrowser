@@ -11,8 +11,11 @@ import "time"
 // drains says whether j has to wait for a new stream: RFC 8216 lets anything
 // change at a discontinuity, and an init segment describes all that follows.
 // Segments are decrypted here, so a new key changes nothing for the helper.
+//
+// Live qualities may be numbered differently, so that after a change of quality
+// a segment comes twice. Within one stream that would stop the helper.
 func (e *epoch) drains(j *job) bool {
-	return j.seg.Disc != e.disc || !sameInit(j.seg.Init, e.init)
+	return j.from != e.from || j.seg.Disc != e.disc || !sameInit(j.seg.Init, e.init)
 }
 
 func sameInit(a, b *Init) bool {

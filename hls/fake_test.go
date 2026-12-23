@@ -4,6 +4,7 @@
 package hls
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,6 +34,7 @@ type rig struct {
 	latency time.Duration          // of every request
 	speed   int                    // network speed in bytes per second; 0 is instant
 	partial func(path string) bool // the connection breaks halfway
+	silent  func(path string) bool // the server takes the request and never answers
 	refuse  func(path string) error
 	delay   func(path string) time.Duration // more latency
 	rewrite func(path, body string) string
@@ -118,6 +120,14 @@ func (r *rig) fetch(ctx context.Context, q Request) (Response, error) {
 	if r.delay != nil {
 		latency += r.delay(path)
 	}
+	if q.Total > 0 { // as netpolicy does
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, q.Total)
+		defer cancel()
+	}
+	if r.silent != nil && r.silent(path) {
+		return Response{}, cmp.Or(sleep(ctx, headerTimeout), errors.New("no answer"))
+	}
 	if err := sleep(ctx, latency); err != nil {
 		return Response{}, err
 	}
@@ -126,8 +136,11 @@ func (r *rig) fetch(ctx context.Context, q Request) (Response, error) {
 	if r.rewrite != nil {
 		body = []byte(r.rewrite(path, string(body)))
 	}
-	if r.speed > 0 {
-		if err := sleep(ctx, time.Duration(len(body))*time.Second/time.Duration(r.speed)); err != nil {
+	r.mu.Lock()
+	speed := r.speed
+	r.mu.Unlock()
+	if speed > 0 {
+		if err := sleep(ctx, time.Duration(len(body))*time.Second/time.Duration(speed)); err != nil {
 			return Response{}, err
 		}
 	}
@@ -144,6 +157,15 @@ func (r *rig) fetch(ctx context.Context, q Request) (Response, error) {
 		return Response{URL: q.URL, Body: body[:len(body)/2]}, errors.New("connection reset")
 	}
 	return Response{URL: q.URL, Body: body}, nil
+}
+
+// headerTimeout is how long the browser waits for an answer to begin.
+const headerTimeout = 15 * time.Second
+
+func (r *rig) setSpeed(bitsPerSecond int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.speed = bitsPerSecond / 8
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

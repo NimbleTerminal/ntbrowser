@@ -731,3 +731,33 @@ func TestPhaseNames(t *testing.T) {
 		}
 	}
 }
+
+// A server that restarts may list nothing for a while, also while a segment is
+// still being tried.
+func TestPlaylistGoesEmpty(t *testing.T) {
+	var broken, tried atomic.Bool
+	srv := liveServer()
+	srv.Answer = failing(func(p string) bool {
+		fails := broken.Load() && strings.HasPrefix(p, "/s/")
+		tried.Store(tried.Load() || fails)
+		return fails
+	})
+	run(t, srv, func(r *rig) {
+		r.rewrite = func(path, body string) string {
+			if broken.Load() && tried.Load() && path == "/live.m3u8" {
+				return "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n"
+			}
+			return body
+		}
+	}, func(r *rig) {
+		r.until(Playing, 2*time.Second)
+		time.Sleep(10 * time.Second)
+		broken.Store(true)
+		time.Sleep(20 * time.Second)
+		broken.Store(false)
+		time.Sleep(10 * time.Second)
+		if got := r.state(); got.Phase != Playing {
+			t.Errorf("%+v", got)
+		}
+	})
+}

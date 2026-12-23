@@ -268,7 +268,8 @@ func (r *rig) all() []uint64 {
 	return out
 }
 
-// MPEG-TS changes quality inside one stream, and loses nothing.
+// MPEG-TS changes quality inside one stream, and loses nothing. Live it needs a
+// new one, because the numbers of two qualities may differ.
 func TestQualityChangesInPlace(t *testing.T) {
 	for name, srv := range map[string]*hlstest.Server{"live": liveServer(), "recording": recording(60, 2*time.Second)} {
 		t.Run(name, func(t *testing.T) {
@@ -277,8 +278,17 @@ func TestQualityChangesInPlace(t *testing.T) {
 				if got := r.names(); !reflect.DeepEqual(got, []string{"1096", "2128", "4128", "6320", "8320"}) {
 					t.Errorf("%v", got)
 				}
-				if got := r.all(); r.count() != 1 || !reflect.DeepEqual(got, from(got[0], len(got))) {
+				want := 1
+				if srv.Live {
+					want = 5
+				}
+				if got := r.all(); r.count() != want || !reflect.DeepEqual(got, from(got[0], len(got))) {
 					t.Errorf("%d streams, %v", r.count(), got)
+				}
+				for i, f := range r.streams[:want-1] {
+					if f.early {
+						t.Errorf("stream %d was cut off", i)
+					}
 				}
 				if got := r.state(); got.Height != 1080 || got.Phase != Playing {
 					t.Errorf("%+v", got)
@@ -464,6 +474,21 @@ func TestOutageDoesNotUseUpTheQualities(t *testing.T) {
 	})
 }
 
+// A quality that was only a way out is left for the one that fits, even where
+// a change restarts the decoder.
+func TestFallbackIsNotKept(t *testing.T) {
+	c := chosen(360)
+	play(c, 1, 100e6, 360, 10*time.Second, true)
+	c.move(4)
+	if got := play(c, 1, 100e6, 360, 10*time.Second, true); got[0] != "6320" {
+		t.Errorf("a chosen one: %v", got)
+	}
+	c.fallback = true
+	if got := play(c, 1, 100e6, 360, 10*time.Second, true); got[0] != "1096" {
+		t.Errorf("a way out: %v", got)
+	}
+}
+
 func TestEveryQualityFails(t *testing.T) {
 	srv := ladder(recording(60, 2*time.Second))
 	srv.Answer = failing(func(p string) bool { return strings.HasPrefix(p, "/v/") })
@@ -505,6 +530,253 @@ func TestProtectedQualityIsExplained(t *testing.T) {
 		}
 		if got := r.state(); !errors.Is(got.Err, ErrProtected) {
 			t.Errorf("%+v", got)
+		}
+	})
+}
+
+func slowLadder(live bool, length time.Duration, window int) *hlstest.Server {
+	srv := recording(60, length)
+	if live {
+		srv = liveServer()
+		srv.Window = window
+	}
+	srv.Target, srv.Length = length, length
+	return ladder(srv)
+}
+
+// A quality that never answers is as broken as one that refuses, although a
+// live segment is gone from the playlist before all its tries are used up.
+func TestSilentQualityIsLeft(t *testing.T) {
+	for _, window := range []int{3, 6, 12, 0} {
+		for name, match := range map[string]func(string) bool{
+			"segments": func(p string) bool { return strings.HasPrefix(p, "/s/1096/") },
+			"all":      func(p string) bool { return strings.Contains(p, "1096") },
+			"lowest":   func(p string) bool { return strings.HasPrefix(p, "/s/576/") },
+		} {
+			t.Run(fmt.Sprintf("%s, window %d", name, window), func(t *testing.T) {
+				run(t, slowLadder(window > 0, 6*time.Second, window), func(r *rig) {
+					r.silent = match
+					if name == "lowest" {
+						r.height = 200
+					}
+				}, func(r *rig) {
+					took := r.until(Playing, 5*time.Minute-time.Second)
+					if limit := 70 * time.Second; took > limit {
+						t.Errorf("took %v", took)
+					}
+				})
+			})
+		}
+	}
+}
+
+// The same in the middle, with the old playlist's segment still being tried.
+func TestQualityFallsSilent(t *testing.T) {
+	for name, match := range map[string]func(string) bool{
+		"segments": func(p string) bool { return strings.HasPrefix(p, "/s/1096/") },
+		"all":      func(p string) bool { return strings.Contains(p, "1096") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var dead atomic.Bool
+			run(t, slowLadder(true, 6*time.Second, 6), func(r *rig) {
+				r.silent = func(p string) bool { return dead.Load() && match(p) }
+			}, func(r *rig) {
+				r.until(Playing, 5*time.Second)
+				time.Sleep(30 * time.Second)
+				dead.Store(true)
+				time.Sleep(50 * time.Second)
+				if got := r.state(); got.Phase != Playing || got.Height == 360 {
+					t.Errorf("%+v, %v", got, r.names())
+				}
+				time.Sleep(30 * time.Second)
+				if got := r.names(); len(got) > 1 && got[1] != "576" {
+					t.Errorf("%v", got)
+				}
+			})
+		})
+	}
+}
+
+// From 40 to 0.8 Mbit/s, which is enough for the lowest quality.
+func TestNetworkSlowsDown(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		for _, length := range []time.Duration{6 * time.Second, 10 * time.Second} {
+			t.Run(fmt.Sprintf("live %v, %v", live, length), func(t *testing.T) {
+				run(t, slowLadder(live, length, 6), func(r *rig) { r.height, r.speed = 2000, 40e6/8 }, func(r *rig) {
+					time.Sleep(3 * time.Minute)
+					if got := r.state(); got.Height != 1080 || got.Phase != Playing {
+						t.Fatalf("%+v, %v", got, r.names())
+					}
+					r.setSpeed(8e5)
+					began := time.Now()
+					for r.state().Height > 216 {
+						if time.Since(began) > time.Minute {
+							t.Fatalf("still %+v after %v", r.state(), time.Since(began))
+						}
+						time.Sleep(100 * time.Millisecond)
+					}
+					r.until(Playing, 20*time.Second)
+					waiting := 0
+					for range 120 {
+						time.Sleep(time.Second)
+						if r.state().Phase != Playing {
+							waiting++
+						}
+					}
+					if waiting > 10 {
+						t.Errorf("not playing for %d s of the next 120", waiting)
+					}
+				})
+			})
+		}
+	}
+}
+
+// Too slow even for the lowest quality: a higher one would only be worse.
+func TestSlowNetworkStaysAtTheLowest(t *testing.T) {
+	run(t, slowLadder(true, 6*time.Second, 6), func(r *rig) { r.speed = 4e5 / 8 }, func(r *rig) {
+		time.Sleep(4 * time.Minute)
+		if got := r.names(); got[len(got)-1] != "576" || len(got) > 2 {
+			t.Errorf("%v", got)
+		}
+		if n := len(r.all()); n < 20 {
+			t.Errorf("only %d segments came", n)
+		}
+	})
+}
+
+// Nothing says that live qualities share their sequence numbers.
+func TestLiveQualitiesNumberedDifferently(t *testing.T) {
+	for _, by := range []int{-300, -6, -3, -2, -1, 1, 2, 3, 6, 300} {
+		t.Run(fmt.Sprint(by), func(t *testing.T) {
+			run(t, slowLadder(true, 6*time.Second, 6), func(r *rig) {
+				r.height = 540
+				r.rewrite = func(path, body string) string {
+					add := 1000
+					if path == "/v/2128.m3u8" {
+						add += by
+					}
+					if at := strings.Index(body, "#EXT-X-MEDIA-SEQUENCE:"); at >= 0 {
+						var seq int
+						fmt.Sscanf(body[at:], "#EXT-X-MEDIA-SEQUENCE:%d", &seq)
+						return strings.Replace(body, fmt.Sprintf("SEQUENCE:%d\n", seq), fmt.Sprintf("SEQUENCE:%d\n", seq+add), 1)
+					}
+					return body
+				}
+			}, func(r *rig) {
+				r.until(Playing, 5*time.Second)
+				waiting := 0
+				for range 90 {
+					time.Sleep(time.Second)
+					if r.state().Phase != Playing {
+						waiting++
+					}
+				}
+				if got := r.names(); !reflect.DeepEqual(got, []string{"1096", "2128"}) || waiting > 1 {
+					t.Errorf("%v, not playing for %d s", got, waiting)
+				}
+				at := 0.0 // in segments, where the last stream was left
+				for i := range r.count() {
+					got := r.seqs(i)
+					if !reflect.DeepEqual(got, from(got[0], len(got))) {
+						t.Errorf("stream %d goes back or skips: %v", i, got)
+					}
+					if i > 0 && (float64(got[0]) < at-2 || float64(got[0]) > at+2) {
+						t.Errorf("stream %d begins at %d, the one before was left at %.1f", i, got[0], at)
+					}
+					r.mu.Lock()
+					at = float64(got[0]) + r.streams[i].played.Seconds()/6
+					r.mu.Unlock()
+				}
+			})
+		})
+	}
+}
+
+func TestNumberedAlike(t *testing.T) {
+	list := func(first, n int) *Media { // of 6 s each
+		return parse(t, fmt.Sprintf("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:%d\n%s", first, strings.Repeat("#EXTINF:6,\na\n", n))).Media
+	}
+	at := time.Unix(1000, 0)
+	s := &Session{list: list(100, 6), listedAt: at} // 100 to 105
+	for _, c := range []struct {
+		last  int
+		after time.Duration
+		want  bool
+	}{
+		{103, 0, false}, {104, 0, true}, {105, 0, true}, {106, 0, true}, {107, 0, false},
+		{104, 13 * time.Second, true}, {108, 13 * time.Second, true}, {109, 13 * time.Second, false},
+		{106, -time.Minute, true}, {107, -time.Minute, false}, {0, 0, false},
+	} {
+		if got := s.numberedAlike(list(c.last, 1), at.Add(c.after)); got != c.want {
+			t.Errorf("ends at %d after %v: %v", c.last, c.after, got)
+		}
+	}
+	s.list = list(100, 0)
+	if s.numberedAlike(list(100, 1), at) {
+		t.Error("nothing to compare with")
+	}
+}
+
+// A refused request says nothing about the network.
+func TestQuickFailureIsNotSlow(t *testing.T) {
+	c := chosen(2000)
+	s := &Session{cfg: Config{Height: func() int { return 2000 }, SegmentLimit: 16 << 20}, quality: c, list: &Media{Target: 2 * time.Second}}
+	j := &job{seg: Segment{Duration: 2 * time.Second}}
+	if s.tooSlow(j, 2*time.Second) || c.speed != 0 || c.now().URL != "1096" {
+		t.Errorf("in time: %+v", c)
+	}
+	if !s.tooSlow(j, 2*time.Second+time.Millisecond) || c.now().URL != "576" || !s.moving || s.forced {
+		t.Errorf("late: %+v", c)
+	}
+	if s.tooSlow(j, time.Minute) || c.now().URL != "576" || c.out[c.cur] != (time.Time{}) {
+		t.Errorf("late, with nothing lower: %+v", c)
+	}
+	s.quality = newChooser([]Variant{{URL: "a"}, {URL: "b"}}) // a playlist need not tell the truth
+	if s.quality.move(1); !s.tooSlow(j, time.Minute) || s.quality.cur != 0 {
+		t.Errorf("without bandwidths: %+v", s.quality)
+	}
+}
+
+// Leaving a quality also ends the request that still waits for it.
+func TestLeavingAQualityEndsItsRequest(t *testing.T) {
+	var dead atomic.Bool
+	srv := slowLadder(true, 6*time.Second, 6)
+	run(t, srv, func(r *rig) {
+		r.silent = func(p string) bool {
+			var seq int
+			if _, err := fmt.Sscanf(p, "/s/1096/%d.ts", &seq); err == nil && seq >= 9 {
+				dead.Store(true)
+			}
+			return dead.Load() && strings.HasPrefix(p, "/s/1096/")
+		}
+		r.refuse = func(p string) error {
+			if dead.Load() && p == "/v/1096.m3u8" {
+				return ErrRefused
+			}
+			return nil
+		}
+	}, func(r *rig) {
+		time.Sleep(time.Minute)
+		lists, segments := srv.Requests("/v/576.m3u8"), srv.Requests("/s/576/")
+		if len(lists) == 0 || len(segments) == 0 {
+			t.Fatalf("never left: %v", r.names())
+		}
+		if took := segments[0].At.Sub(lists[0].At); took > time.Second {
+			t.Errorf("the next segment was asked for %v after its playlist", took)
+		}
+		if got := r.all(); !reflect.DeepEqual(got, from(got[0], len(got))) {
+			t.Errorf("%v", got)
+		}
+	})
+}
+
+// Live, more bits for the same lines are not worth a restart either.
+func TestLiveStepsUpOnlyForThePicture(t *testing.T) {
+	run(t, ladder(liveServer()), func(r *rig) { r.height = 1080 }, func(r *rig) {
+		time.Sleep(60 * time.Second)
+		if got := r.names(); !reflect.DeepEqual(got, []string{"1096", "2128", "4128", "6320"}) {
+			t.Errorf("%v", got)
 		}
 	})
 }

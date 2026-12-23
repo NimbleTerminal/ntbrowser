@@ -142,6 +142,7 @@ type Session struct {
 	older     int    // playlists in a row that end before next
 	newest    uint64 // the end of the longest playlist so far
 	recheck   bool   // trust no address until the next playlist
+	misses    int    // live segments in a row that were gone before they were here
 	jump      bool   // go to the live edge with the next playlist
 
 	held        []*job // in order; all but the last are fetched
@@ -163,12 +164,14 @@ type Session struct {
 // job is one segment on its way to the helper.
 type job struct {
 	seg     Segment
+	from    string        // the live playlist that numbered it
 	at      time.Duration // when it plays, on the session's clock
 	init    []byte        // for the start of a stream
 	body    []byte
 	ready   bool
 	writing bool
 	tries   int
+	began   time.Time // the latest try
 	retryAt time.Time
 }
 
@@ -180,6 +183,7 @@ type epoch struct {
 	queue     chan *job // closed when the stream is to end
 	disc      uint64    // of all its segments
 	init      *Init     // and the init segment they need
+	from      string    // and the live playlist that listed them
 	base      time.Duration
 	first     time.Duration // the position of its first picture
 	started   bool
@@ -534,20 +538,23 @@ func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
 		if !ok {
 			return nil
 		}
-		if q := s.quality; q != nil {
-			if to := q.next(s.cfg.Height(), s.end-s.pos, s.list.Target, s.cfg.SegmentLimit, s.list.Segments[i].Init != nil, now); to != q.cur {
+		if s.quality != nil {
+			if to := s.choose(s.list.Segments[i], now); to != s.quality.cur {
 				s.moveTo(to, false)
 				return nil
 			}
 		}
 		j = &job{seg: s.list.Segments[i], at: s.origin + s.list.Segments[i].Start}
+		if s.live {
+			j.from = s.variant.URL
+		}
 		s.held = append(s.held, j)
 		s.next++
 	} else {
 		if now.Before(j.retryAt) {
 			return nil
 		}
-		if _, listed := s.index(j.seg.Seq); s.live && !listed {
+		if _, listed := s.index(j.seg.Seq); s.live && !listed && len(s.list.Segments) > 0 {
 			if s.goLive(); s.leave() {
 				s.refreshAt = now
 			}
@@ -555,7 +562,7 @@ func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
 		}
 	}
 	fctx, cancel := context.WithCancel(ctx)
-	s.fetching, s.cancelFetch = true, cancel
+	s.fetching, s.cancelFetch, j.began = true, cancel, now
 	total, known := max(minTotal, 3*s.list.Target), s.secrets
 	s.wg.Go(func() {
 		defer cancel()
@@ -574,20 +581,23 @@ func (s *Session) onFetched(r fetchResult) error {
 	}
 	if r.err == nil {
 		j.init, j.body, j.ready = r.secrets.body, r.body, true
-		s.hungry, s.lastErr, s.end = time.Time{}, nil, j.at+j.seg.Duration
+		s.hungry, s.lastErr, s.end, s.misses = time.Time{}, nil, j.at+j.seg.Duration, 0
 		if s.quality != nil {
 			s.quality.measured(len(r.body), r.took, j.seg.Duration)
 		}
 		return nil
 	}
 	s.lastErr = r.err
+	if s.tooSlow(j, r.took) {
+		s.drop(j)
+		return nil
+	}
 	if j.tries++; j.tries < maxTries && !final(r.err) {
 		j.retryAt = time.Now().Add(retryDelay << (j.tries - 1))
 		return nil
 	}
 	if s.leave() {
-		s.held = s.held[:len(s.held)-1]
-		s.next = j.seg.Seq // the same one from the other quality
+		s.drop(j)
 		return nil
 	}
 	switch {
@@ -599,6 +609,14 @@ func (s *Session) onFetched(r fetchResult) error {
 		s.held = s.held[:len(s.held)-1]
 	}
 	return nil
+}
+
+// drop gives up the pending job, so that the same segment is fetched again
+// from another quality.
+func (s *Session) drop(j *job) {
+	s.cancelFetch()
+	s.held = s.held[:len(s.held)-1]
+	s.next = j.seg.Seq
 }
 
 // feed gives the helper the next segment, in a new stream if there is none.
@@ -641,7 +659,7 @@ func (s *Session) open(ctx context.Context, j *job) error {
 		s.lastPlay(s.cfg.Play(true))
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	e := &epoch{stream: stream, cancel: cancel, queue: make(chan *job, 1), base: j.at, moved: time.Now(), disc: j.seg.Disc, init: j.seg.Init}
+	e := &epoch{stream: stream, cancel: cancel, queue: make(chan *job, 1), base: j.at, moved: time.Now(), disc: j.seg.Disc, init: j.seg.Init, from: j.from}
 	s.current, s.opened, s.pos = e, time.Now(), j.at
 	s.wg.Go(func() { s.write(ctx, e) })
 	return nil
