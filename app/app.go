@@ -164,6 +164,8 @@ type Model struct {
 
 	// The start of a page's or an iframe's <video> (element_video.go), waiting
 	// for the reader's answer or for the server's.
+	videos       []loop.VideoBox // of the page's newest frame
+	frameWidth   int             // that it was laid out for
 	pendingVideo *loop.VideoMsg
 	tookBack     time.Time // when the page last closed such a question itself
 	loadingVideo *loop.VideoMsg
@@ -461,6 +463,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		if sync := m.syncViewport(); sync != nil {
 			cmd = tea.Batch(cmd, sync)
 		}
+		if place := m.placeVideo(); place != nil {
+			cmd = tea.Batch(cmd, place)
+		}
 	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg, tea.WindowSizeMsg:
@@ -561,6 +566,11 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, m.onVideoCommand(v)
 	case elementLoadedMsg:
 		return m, m.onElementLoaded(v)
+	case videoBoxTimeoutMsg:
+		if m.player != v.of || v.of.where != awaitingBox {
+			return m, nil
+		}
+		return m, m.fillWindow()
 	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg, streamStateMsg:
 		return m, m.onVideo(msg)
 	case loop.FocusMsg:
@@ -647,9 +657,8 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		if m.media != nil {
 			media = m.media.setSize(v.Width, m.viewRows())
 		}
-		if m.player != nil {
-			media = m.player.pic.SetSize(v.Width, m.viewRows())
-			m.sendSize()
+		if m.player != nil && !m.player.inline() {
+			media = m.fillWindow()
 		}
 		if m.viewer != nil {
 			cmd := tea.Batch(media, m.viewer.SetBounds(0, 0, m.pictureCols(), m.viewRows()), m.viewer.Update(msg))
@@ -787,6 +796,7 @@ func (m *Model) onFrame(v loop.FrameMsg) tea.Cmd {
 	if v.Err == nil {
 		m.frameRegions = v.FrameRegions
 		m.linkNodes, m.buttonNodes = v.LinkNodes, v.ButtonNodes
+		m.videos, m.frameWidth = v.Videos, v.Width
 	}
 	oldChunk := m.chunk
 	m.chunk, m.chunkFailed = v.Chunk, v.Err != nil && v.Chunk.Count > 0
@@ -1110,7 +1120,7 @@ func (m *Model) stopLoading(said string) {
 
 // overlay reports a picture or video in the page's place.
 func (m *Model) overlay() bool {
-	return m.player != nil || m.media != nil || len(m.scriptPermissions) > 0
+	return m.player != nil && !m.player.inline() || m.media != nil || len(m.scriptPermissions) > 0
 }
 
 // quit starts shutdown: graphics are cleaned up, then the program ends.
@@ -1143,12 +1153,12 @@ func (m *Model) step(delta int) tea.Cmd {
 
 func (m *Model) View() tea.View {
 	body := ""
-	if m.player != nil {
+	if m.player != nil && !m.player.inline() {
 		body = m.player.pic.View()
 	} else if m.media != nil {
 		body = m.media.view()
 	} else if m.viewer != nil {
-		body = m.viewer.View()
+		body = m.withVideo(m.viewer.View())
 	}
 	// The body always spans the rows above the status lines, so they sit at
 	// the bottom of the terminal while a page loads, under a short page, or

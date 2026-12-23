@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"image"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -351,7 +352,7 @@ func (p *player) elementPhase() (phase jsvm.VideoPhase, failure string) {
 		}
 	}
 	switch {
-	case p.frames == 0:
+	case p.shape == image.Point{}:
 		return jsvm.VideoWaiting, ""
 	case !p.playing:
 		return jsvm.VideoPaused, "" // whatever the helper is busy with

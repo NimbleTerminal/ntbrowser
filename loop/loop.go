@@ -59,6 +59,7 @@ type (
 		LinkNodes    map[string]dom.NodeID // serialized anchor to node in this document snapshot
 		FrameImage   image.Image
 		Videos       []VideoBox // those that can play, of the page and its iframes
+		Width        int        // that the page was laid out for
 		FrameOrigin  image.Point
 		FrameRegions []image.Rectangle
 		Painted      *nthtml.PaintedResult // CSS layout and initial band, installed atomically
@@ -1496,7 +1497,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 		f.page.sentTitle = title
 		l.send(TitleMsg{title})
 	}
-	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Videos: l.videoBoxes(f), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
+	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Videos: l.videoBoxes(f), Width: f.opts.Width, Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
 	if f.err == nil && !f.page.killed && l.cfg.Profile.ScriptsOn() {
 		l.report(f.page.Sandbox.DeliverResizes())
 	}

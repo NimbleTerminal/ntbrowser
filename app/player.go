@@ -237,9 +237,13 @@ type player struct {
 	waiting bool // a frame arrived while pic was busy; the bridge has the newest
 	sized   image.Point
 
+	where          videoPlace
+	place, visible image.Rectangle // of a video in its box, in cells of the window
+	cells          image.Point     // that the picture was given there
+
 	// For the <video> of a page or an iframe (element_video.go).
 	element *loop.VideoMsg // its start, with the newest command obeyed; nil for a link
-	shape   image.Point    // of the first frame
+	shape   image.Point    // of the first frame, from its arrival on
 	seeks   int            // asked of the stream
 	seekTo  *time.Duration // in the file, once the helper has done the last one
 	told    jsvm.VideoState
@@ -259,6 +263,9 @@ func (m *Model) videoArea() image.Point {
 	w, h := 10, 20
 	if g.Mode != ntpicture.PictureGlyph {
 		w, h = m.player.pic.CellPixelSize()
+	}
+	if m.player.where == awaitingBox { // which can only be smaller
+		g.Cells = image.Pt(m.cols, m.viewRows())
 	}
 	return image.Pt(g.Cells.X*w, g.Cells.Y*h)
 }
@@ -286,6 +293,9 @@ func (m *Model) sendSize() {
 	if s := m.player.stream; s != nil {
 		s.height.Store(int64(pictureHeight(m.videoArea())))
 	}
+	if m.player.where == awaitingBox {
+		return // the helper sends no frame before it knows a size
+	}
 	if px := m.framePixels(); px != m.player.sized {
 		m.player.sized = px
 		m.command(m.bridge.client.Resize(px.X, px.Y))
@@ -297,7 +307,7 @@ func (m *Model) sendSize() {
 // reader through videoDeadMsg ("media helper stopped").
 func (m *Model) command(error) {}
 
-// openPlayer puts p in the page's place.
+// openPlayer puts p on the page, or in its place.
 func (m *Model) openPlayer(p *player) tea.Cmd {
 	closing := m.endPlayer(jsvm.VideoReplaced) // never two
 	opts := m.pictureOptions()
@@ -306,9 +316,10 @@ func (m *Model) openPlayer(p *player) tea.Cmd {
 	p.playing, p.dead = true, m.bridge.dead.Load()
 	m.player = p
 	m.clearStatus()
-	cmd := tea.Batch(closing, p.pic.Init(), p.pic.SetSize(m.cols, m.viewRows()))
-	m.sendSize()
-	return cmd
+	if p.element != nil && m.viewer != nil && m.cssPainted {
+		return tea.Batch(closing, p.pic.Init(), m.awaitBox())
+	}
+	return tea.Batch(closing, p.pic.Init(), m.fillWindow())
 }
 
 func (m *Model) startPlayer(name string, element *loop.VideoMsg) tea.Cmd {
@@ -418,7 +429,12 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 			m.bridge.latest.Store(nil)
 			return nil
 		}
-		m.player.waiting = true
+		p := m.player
+		p.waiting = true
+		if frame := m.bridge.latest.Load(); p.shape == (image.Point{}) && frame != nil && frame.Gen == m.bridge.client.Gen() {
+			p.shape = frame.Image.Rect.Size()
+			return tea.Batch(m.showFrame(), m.reportElement())
+		}
 		return m.showFrame()
 	}
 	return m.reportElement()
@@ -427,10 +443,11 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 // showFrame gives the picture the newest frame that waits, once it has shown
 // the one before. A picture drops what it is preparing for anything newer, and
 // a large one takes longer to prepare than the next frame takes to arrive:
-// without the wait, nothing would be seen until the video paused.
+// without the wait, nothing would be seen until the video paused. A video that
+// nobody sees leaves its frames where they are.
 func (m *Model) showFrame() tea.Cmd {
 	p := m.player
-	if !p.waiting || p.pic.Status().Busy {
+	if !p.waiting || p.pic.Status().Busy || p.inline() && p.visible.Empty() {
 		return nil
 	}
 	p.waiting = false
@@ -440,12 +457,7 @@ func (m *Model) showFrame() tea.Cmd {
 	}
 	p.frames++
 	m.sendSize()
-	show := p.pic.SetImageImmutable(frame.Image)
-	if p.frames == 1 {
-		p.shape = frame.Image.Rect.Size()
-		return tea.Batch(show, m.reportElement())
-	}
-	return show
+	return p.pic.SetImageImmutable(frame.Image)
 }
 
 func clock(d time.Duration) string {
