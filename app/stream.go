@@ -19,6 +19,7 @@ import (
 	"nimbleterminal.dev/ntmediabox"
 
 	"nimbleterminal.dev/ntbrowser/hls"
+	"nimbleterminal.dev/ntbrowser/loop"
 	"nimbleterminal.dev/ntbrowser/netpolicy"
 )
 
@@ -82,8 +83,11 @@ type streamSource struct {
 	limit  int64 // bytes of a segment
 }
 
-func (m *Model) streamSource(to reach) streamSource {
+func (m *Model) streamSource(to reach, cookies bool) streamSource {
 	s := streamSource{bridge: m.bridge, policy: m.policy, reach: mediaReach(m.nav, to), limit: maxSegmentBytes}
+	if !cookies {
+		s.policy.Cookies = nil
+	}
 	s.policy.Timeout = navTimeout
 	if n := m.profile.MaxMediaBytes; n > 0 {
 		s.limit = min(s.limit, n)
@@ -290,8 +294,8 @@ func streamStatus(of hls.Stream, st ntmediabox.Status) hls.Status {
 func pictureHeight(area image.Point) int { return min(area.Y, area.X*9/16) }
 
 // startStream plays a stream in the page's place.
-func (m *Model) startStream(s *stream) tea.Cmd {
-	cmd := m.openPlayer(&player{stream: s})
+func (m *Model) startStream(s *stream, element *loop.VideoMsg) tea.Cmd {
+	cmd := m.openPlayer(&player{stream: s, element: element})
 	s.start()
 	return cmd
 }
@@ -301,9 +305,6 @@ func (m *Model) streamKey(key string) {
 	p := m.player
 	s := p.stream.session
 	switch key {
-	case "space":
-		p.playing = !p.playing
-		s.Pause(!p.playing)
 	case "left":
 		s.Step(-seekStep)
 	case "right":

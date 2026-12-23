@@ -114,6 +114,7 @@ type Model struct {
 	history        []string
 	hIndex         int // index of current in history; -1 before the first load
 	pendingNav     string
+	navPrompt      string // the question about pendingNav, clean; the status line may move on
 	pendingScript  *scriptPlan
 	scriptNavCount int
 	documentNav    uint64
@@ -160,9 +161,17 @@ type Model struct {
 	navStopped  bool // the reader stopped it; whatever it still brings is dropped
 	downloading atomic.Bool
 	notEnforced bool
-	input       textinput.Model
-	area        textarea.Model
-	choice      int
+
+	// The start of a page's or an iframe's <video> (element_video.go), waiting
+	// for the reader's answer or for the server's.
+	pendingVideo *loop.VideoMsg
+	loadingVideo *loop.VideoMsg
+	videoSeq     uint64 // counts requests, as navSeq does navigations
+	videoCancel  context.CancelFunc
+
+	input  textinput.Model
+	area   textarea.Model
+	choice int
 }
 
 // viewerOptions tunes the nthtml viewer for a page that re-flows often and
@@ -297,22 +306,14 @@ func (m *Model) navigate(href string, hist int, to reach, by cause) tea.Cmd {
 		startKey = su.String()
 	}
 	firstPage, openLocal := m.hIndex < 0, m.openLocal
-	policy := m.policy
-	if to == reachOrigin {
-		policy.AllowHosts = nil
-	}
-	policy.Origin, policy.AnyOrigin, policy.MaxBody = m.current, to == reachAny, int64(m.pageBodyLimit())
-	policy.Timeout = navTimeout
+	policy := m.fetchPolicy(to)
 	gates := m.profile
 	if m.navCancel != nil {
 		m.navCancel() // a newer navigation wins; an unfinished download stops
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.navCancel, m.navURL, m.navStopped = cancel, href, false
-	var video *videoTarget
-	if m.bridge != nil {
-		video = &videoTarget{streams: m.streamSource(to), dir: m.mediaDir, cap: m.profile.MaxMediaBytes, active: &m.downloading, dead: m.bridge.dead.Load(), progress: func(n int64) { m.bridge.send(videoProgressMsg{n}) }}
-	}
+	video := m.videoTarget(to, true, &m.downloading)
 	fetch := func() tea.Msg {
 		u, err := url.Parse(href)
 		if err != nil {
@@ -338,10 +339,29 @@ func (m *Model) navigate(href string, hist int, to reach, by cause) tea.Cmd {
 		msg.base, _ = url.Parse(msg.finalURL)
 		return msg
 	}
-	if by == byReader && m.player != nil { // the reader is going somewhere else
-		return tea.Batch(m.closePlayer(), fetch)
+	if by == byReader { // going somewhere else
+		if leave := m.leaveVideo(); leave != nil {
+			return tea.Batch(leave, fetch)
+		}
 	}
 	return fetch
+}
+
+// fetchPolicy is for one request for the reader and its redirects.
+func (m *Model) fetchPolicy(to reach) netpolicy.Policy {
+	policy := m.policy
+	if to == reachOrigin {
+		policy.AllowHosts = nil
+	}
+	policy.Origin, policy.AnyOrigin, policy.MaxBody = m.current, to == reachAny, int64(m.pageBodyLimit())
+	policy.Timeout = navTimeout
+	return policy
+}
+
+// askNavigation leaves an address to the reader.
+func (m *Model) askNavigation(href, question string) {
+	m.pendingNav, m.navPrompt = href, clean(question)
+	m.setStatus(statusPlain, question)
 }
 
 // reach is how far a navigation and its redirects may go. The zero value is
@@ -378,13 +398,14 @@ func (m *Model) admit(v loop.NavigateMsg) tea.Cmd {
 	href, form, by := v.Href, v.Form, byReader
 	if v.Script {
 		by = byScript
-		if m.pendingNav != "" {
+		if m.prompting() {
 			return nil
 		}
 	} else {
 		m.scriptNavCount = 0
 		m.pendingNav = ""
 		m.pendingScript = nil
+		m.dropVideoPrompt(jsvm.VideoStopped)
 	}
 	if m.downloading.Load() && href == m.navURL {
 		return nil // already on its way; anything else replaces the download
@@ -406,11 +427,10 @@ func (m *Model) admit(v loop.NavigateMsg) tea.Cmd {
 		}
 	case NavConfirm:
 		if !sameOrigin {
-			m.pendingNav = href
 			if form {
-				m.setStatus(statusPlain, "Submit form to "+u.Host+"? Enter to send · Esc to stay") // the host, not the values in the URL
+				m.askNavigation(href, "Submit form to "+u.Host+"? Enter to send · Esc to stay") // the host, not the values in the URL
 			} else {
-				m.setStatus(statusPlain, "Open "+href+"? Enter to open · Esc to stay")
+				m.askNavigation(href, "Open "+href+"? Enter to open · Esc to stay")
 			}
 			return nil
 		}
@@ -534,10 +554,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		}
 		return m, m.admit(v)
 	case loop.VideoMsg:
-		if v.Kind == jsvm.VideoPlay && !v.Framed() {
-			return m, m.admit(loop.NavigateMsg{Href: v.Href})
-		}
-		return m, nil
+		return m, m.onVideoCommand(v)
+	case elementLoadedMsg:
+		return m, m.onElementLoaded(v)
 	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg, streamStateMsg:
 		return m, m.onVideo(msg)
 	case loop.FocusMsg:
@@ -691,11 +710,11 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 	}
 	if v.video != "" {
 		m.loadState = tea.ProgramStateDone
-		return m.startPlayer(v.video) // an overlay: history and the page stay
+		return m.startPlayer(v.video, nil) // an overlay: history and the page stay
 	}
 	if v.stream != nil {
 		m.loadState = tea.ProgramStateDone
-		return m.startStream(v.stream) // likewise
+		return m.startStream(v.stream, nil) // likewise
 	}
 	m.current = v.base
 	m.policy.Trace.Record("navigation_commit", map[string]any{"url": v.base.String(), "sequence": v.seq})
@@ -710,7 +729,7 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 		m.hIndex = v.hist
 		m.history[v.hist] = v.base.String() // a redirect may have moved it
 	}
-	cmds := []tea.Cmd{m.closeMedia(), m.leaveForms()}
+	cmds := []tea.Cmd{m.closeMedia(), m.leaveForms(), m.leaveElement()}
 	if v.img != nil {
 		m.loadState = tea.ProgramStateDone
 		view, cmd := newMediaView(v.img, v.player, m.pictureOptions(), m.cols, m.viewRows())
@@ -776,7 +795,7 @@ func (m *Model) onFrame(v loop.FrameMsg) tea.Cmd {
 	}
 	warnings := append(statusWarnings(v.Result.Warnings), v.Warnings...) // nthtml's, then the loader's
 	switch {
-	case m.status.sticky() || m.pendingNav != "":
+	case m.status.sticky() || m.prompting():
 		// Reflow and resource warnings do not resolve a page/script failure
 		// or answer a pending navigation confirmation.
 	case len(warnings) > 0:
@@ -958,19 +977,16 @@ func (m *Model) onMouseWheel(v tea.MouseWheelMsg) (cmd tea.Cmd, handled bool) {
 // the browser's own keys. handled is false when the viewer should see next,
 // which is the key itself or the one a glynx browsing key stands for.
 func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, handled bool) {
-	if m.downloading.Load() && v.String() == "esc" {
-		m.stopLoading("download cancelled")
-		return v, nil, true
-	}
-	if m.player != nil {
-		if handled, cmd := m.playerKey(v); handled {
-			return v, cmd, true
-		}
-	}
+	// A question comes before the video: the two bottom lines show it.
 	if m.scriptPermissionKey(v.String()) {
 		return v, nil, true
 	}
 	searching := m.viewer != nil && m.viewer.SearchInputActive()
+	if !searching {
+		if handled, cmd := m.videoPromptKey(v.String()); handled {
+			return v, cmd, true
+		}
+	}
 	if m.pendingNav != "" && !searching {
 		switch v.String() {
 		case "enter":
@@ -990,8 +1006,24 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 			return v, nil, true
 		}
 	}
+	if v.String() == "esc" {
+		if m.loadingVideo != nil && !searching && m.mode == modeBrowse {
+			m.dropVideoRequest(jsvm.VideoStopped)
+			m.setStatus(statusPlain, "stopped loading")
+			return v, nil, true
+		}
+		if m.downloading.Load() {
+			m.stopLoading("download cancelled")
+			return v, nil, true
+		}
+	}
+	if m.player != nil {
+		if handled, cmd := m.playerKey(v); handled {
+			return v, tea.Batch(cmd, m.reportElement()), true
+		}
+	}
 	if !searching {
-		if m.glynx && m.mode == modeBrowse && !m.overlay() && !m.embeddedFocus && m.pendingNav == "" {
+		if m.glynx && m.mode == modeBrowse && !m.overlay() && !m.embeddedFocus && !m.prompting() {
 			switch v.String() {
 			case "g":
 				return v, m.openAddress(), true
@@ -1083,7 +1115,7 @@ func (m *Model) quit() tea.Cmd {
 	if m.navCancel != nil {
 		m.navCancel()
 	}
-	closeCmd := tea.Batch(m.closePlayer(), m.closeMedia())
+	closeCmd := tea.Batch(m.leaveVideo(), m.closeMedia())
 	if m.viewer != nil {
 		closeCmd = tea.Batch(closeCmd, m.viewer.Close())
 	}
@@ -1123,13 +1155,13 @@ func (m *Model) View() tea.View {
 	// Everything on these two lines passed clean() when stored; truncation
 	// only measures width. No page text reaches here unfiltered.
 	status := statusLine(m.status, m.cols)
-	if line, ok := m.formStatus(); ok && m.pendingNav == "" && len(m.scriptPermissions) == 0 {
-		status = line // the editor or chooser; a confirm prompt always wins (pendingNav)
+	if line, ok := m.formStatus(); ok && !m.prompting() {
+		status = line // the editor or chooser; a question always wins
 	}
 	if m.player != nil {
 		status = ansi.Truncate(m.playerStatus(), max(1, m.cols), "…")
 	}
-	if prompt := m.scriptPermissionStatus(); prompt != "" {
+	if prompt := m.prompt(); prompt != "" {
 		status = ansi.Truncate(prompt, max(1, m.cols), "…")
 	}
 	if m.addressOpen {
@@ -1158,8 +1190,11 @@ func (m *Model) View() tea.View {
 	if h := m.helpLine(); h != "" {
 		help = "\n" + h
 	}
-	if m.player != nil {
+	if m.player != nil && m.pendingNav == "" {
 		help = "\n " + m.playerHelp()
+	}
+	if m.pendingVideo != nil {
+		help = "\n " + m.videoPromptHelp()
 	}
 	if len(m.scriptPermissions) > 0 {
 		help = "\n Alt+O allow once · Alt+S session · Esc deny · q quit"
@@ -1182,8 +1217,11 @@ func (m *Model) View() tea.View {
 		if m.navSeq == 0 {
 			state = tea.ProgramStateIdle
 		}
+		if m.loadingVideo != nil {
+			state = tea.ProgramStateWorking
+		}
 		ps := &tea.ProgramStatus{App: name, State: state, ID: fmt.Sprintf("page/%d", m.navSeq)}
-		if m.pendingNav != "" || len(m.scriptPermissions) != 0 {
+		if m.prompting() {
 			ps.State, ps.Kind = tea.ProgramStateBlocked, tea.ProgramStatusKindPermission
 		}
 		v.ProgramStatus = ps

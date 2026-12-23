@@ -27,7 +27,7 @@ func (m *Model) scriptNavigate(v loop.ScriptNavigateMsg) tea.Cmd {
 	if m.current == nil || v.Navigation != m.documentNav || v.Source != m.current.String() || m.navSeq != m.documentSeq {
 		return nil
 	}
-	if m.pendingNav != "" || len(m.scriptPermissions) > 0 {
+	if m.prompting() {
 		return nil
 	} // scripts cannot replace a reader-visible prompt
 	gate := m.profile.ScriptNavigation
@@ -76,9 +76,8 @@ func (m *Model) scriptNavigate(v loop.ScriptNavigateMsg) tea.Cmd {
 	m.scriptNavCount++
 	m.policy.Trace.Record("script_navigation", v)
 	if gate == profile.ScriptNavConfirm || m.nav == NavConfirm && !same {
-		m.pendingNav = v.Href
 		m.pendingScript = &plan
-		m.setStatus(statusPlain, "Script requests "+v.Mode+" to "+v.Href+"? Enter to allow · Esc to stay")
+		m.askNavigation(v.Href, "Script requests "+v.Mode+" to "+v.Href+"? Enter to allow · Esc to stay")
 		return nil
 	}
 	if m.nav == NavConfirm && same {

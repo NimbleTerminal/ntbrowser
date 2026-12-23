@@ -101,6 +101,16 @@ func load(ctx context.Context, stop context.CancelFunc, f *netpolicy.Fetcher, u 
 	body := &idleReader{r: o.Body, idle: idle}
 	n := &content.Node{Kind: content.Classify(o.ContentType, o.URL), MIME: o.ContentType, URL: o.URL, Size: o.Length}
 	msg.finalURL = o.URL
+	if video != nil && video.only { // from the headers; the body stays unread
+		if o.Status < 200 || o.Status > 299 {
+			msg.line = "the server answered " + strconv.Itoa(o.Status)
+			return msg
+		}
+		if n.Kind != content.Video && n.Kind != content.Stream {
+			msg.line = describe(n, "not a video")
+			return msg
+		}
+	}
 	switch pres := content.Decide(termSurface{player: video != nil}, n, p.Media); pres {
 	case content.PresentPlayer, content.PresentStream:
 		if msg.by != byReader {

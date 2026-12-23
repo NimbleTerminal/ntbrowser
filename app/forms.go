@@ -369,7 +369,7 @@ func (m *Model) helpLine() string {
 
 // onPaste feeds a terminal (bracketed) paste to the editor in edit mode.
 func (m *Model) onPaste(p tea.PasteMsg) (handled bool, cmd tea.Cmd) {
-	if m.mode != modeEdit || m.focus.Control.ReadOnly || m.pendingNav != "" {
+	if m.mode != modeEdit || m.focus.Control.ReadOnly || m.prompting() {
 		return false, nil
 	}
 	before := m.editorValue()

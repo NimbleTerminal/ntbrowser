@@ -20,7 +20,7 @@ func (m *Model) scriptPermission(message loop.ScriptPermissionMsg) {
 		}
 		return
 	}
-	if m.current == nil || message.Source != m.current.String() || message.Navigation != m.documentNav || m.navSeq != m.documentSeq || !m.profile.ScriptPrompts || m.profile.Scripts != profile.ScriptsExternal || m.pendingNav != "" || m.mode != modeBrowse || m.overlay() && len(m.scriptPermissions) == 0 || (m.viewer != nil && m.viewer.SearchInputActive()) || len(m.scriptPermissions) >= 8 {
+	if m.current == nil || message.Source != m.current.String() || message.Navigation != m.documentNav || m.navSeq != m.documentSeq || !m.profile.ScriptPrompts || m.profile.Scripts != profile.ScriptsExternal || m.pendingNav != "" || m.pendingVideo != nil || m.mode != modeBrowse || m.overlay() && len(m.scriptPermissions) == 0 || (m.viewer != nil && m.viewer.SearchInputActive()) || len(m.scriptPermissions) >= 8 {
 		m.loop.DecideScriptPermission(message.ID, message.Navigation, "deny")
 		return
 	}

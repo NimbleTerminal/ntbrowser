@@ -22,6 +22,8 @@ import (
 
 	"nimbleterminal.dev/ntbrowser/content"
 	"nimbleterminal.dev/ntbrowser/hls"
+	"nimbleterminal.dev/ntbrowser/jsvm"
+	"nimbleterminal.dev/ntbrowser/loop"
 )
 
 const (
@@ -106,6 +108,9 @@ func (m *Model) Cleanup() {
 	if m.navCancel != nil {
 		m.navCancel()
 	}
+	if m.videoCancel != nil {
+		m.videoCancel()
+	}
 	if m.player != nil && m.player.stream != nil {
 		m.player.stream.stop()
 	}
@@ -126,12 +131,22 @@ func (m *Model) Cleanup() {
 
 // videoTarget is what load needs to download a video or to open a stream.
 type videoTarget struct {
+	only     bool // nothing but media will do
 	streams  streamSource
 	dir      string
 	cap      int64
 	active   *atomic.Bool
 	dead     bool
 	progress func(int64)
+}
+
+// videoTarget is nil without a helper. active is set while the media arrives.
+func (m *Model) videoTarget(to reach, cookies bool, active *atomic.Bool) *videoTarget {
+	b := m.bridge
+	if b == nil {
+		return nil
+	}
+	return &videoTarget{streams: m.streamSource(to, cookies), dir: m.mediaDir, cap: m.profile.MaxMediaBytes, active: active, dead: b.dead.Load(), progress: func(n int64) { b.send(videoProgressMsg{n}) }}
 }
 
 func randomName() (string, error) {
@@ -220,6 +235,13 @@ type player struct {
 	frames  int
 	waiting bool // a frame arrived while pic was busy; the bridge has the newest
 	sized   image.Point
+
+	// For the <video> of a page or an iframe (element_video.go).
+	element *loop.VideoMsg // its start, with the newest command obeyed; nil for a link
+	shape   image.Point    // of the first frame
+	seeks   int            // asked of the stream
+	told    jsvm.VideoState
+	toldAt  time.Time
 }
 
 func (m *Model) framePixels() image.Point {
@@ -252,7 +274,7 @@ func (m *Model) command(error) {}
 
 // openPlayer puts p in the page's place.
 func (m *Model) openPlayer(p *player) tea.Cmd {
-	closing := m.closePlayer() // never two
+	closing := m.endPlayer(jsvm.VideoReplaced) // never two
 	p.pic = ntpicture.New(m.pictureOptions())
 	p.playing, p.dead = true, m.bridge.dead.Load()
 	m.player = p
@@ -262,8 +284,8 @@ func (m *Model) openPlayer(p *player) tea.Cmd {
 	return cmd
 }
 
-func (m *Model) startPlayer(name string) tea.Cmd {
-	cmd := m.openPlayer(&player{name: name})
+func (m *Model) startPlayer(name string, element *loop.VideoMsg) tea.Cmd {
+	cmd := m.openPlayer(&player{name: name, element: element})
 	m.command(m.bridge.client.OpenMedia(ntmediabox.OpenRequest{
 		Name:   name,
 		Limits: ntmediabox.Limits{MaxFileBytes: m.profile.MaxMediaBytes},
@@ -273,11 +295,15 @@ func (m *Model) startPlayer(name string) tea.Cmd {
 }
 
 // closePlayer stops playback, and removes the file or ends the stream.
-func (m *Model) closePlayer() tea.Cmd {
+func (m *Model) closePlayer() tea.Cmd { return m.endPlayer(jsvm.VideoStopped) }
+
+// endPlayer is closePlayer with what the page is to hear of it.
+func (m *Model) endPlayer(phase jsvm.VideoPhase) tea.Cmd {
 	if m.player == nil {
 		return nil
 	}
 	p := m.player
+	m.tellElement(phase)
 	m.player = nil
 	if p.stream != nil {
 		p.stream.stop()
@@ -294,6 +320,20 @@ func (m *Model) removeDownload(name string) {
 	}
 }
 
+// setPlaying pauses the player or goes on.
+func (m *Model) setPlaying(on bool) {
+	p, c := m.player, m.bridge.client
+	p.playing = on
+	switch {
+	case p.stream != nil:
+		p.stream.session.Pause(!on)
+	case on:
+		m.command(c.Play())
+	default:
+		m.command(c.Pause())
+	}
+}
+
 // playerKey handles a key while a video plays; ctrl+c and q still quit.
 func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	p, c := m.player, m.bridge.client
@@ -305,19 +345,15 @@ func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 			return true, m.quit()
 		}
 		return true, m.closePlayer()
+	case "space":
+		m.setPlaying(!p.playing)
+		return true, nil
 	}
 	if p.stream != nil {
 		m.streamKey(k.String())
 		return true, nil
 	}
 	switch k.String() {
-	case "space":
-		if p.playing {
-			m.command(c.Pause())
-		} else {
-			m.command(c.Play())
-		}
-		p.playing = !p.playing
 	case "left":
 		m.command(c.Seek(max(p.status.Position-seekStep, 0)))
 	case "right":
@@ -355,7 +391,7 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 		m.player.waiting = true
 		return m.showFrame()
 	}
-	return nil
+	return m.reportElement()
 }
 
 // showFrame gives the picture the newest frame that waits, once it has shown
@@ -374,7 +410,12 @@ func (m *Model) showFrame() tea.Cmd {
 	}
 	p.frames++
 	m.sendSize()
-	return p.pic.SetImageImmutable(frame.Image)
+	show := p.pic.SetImageImmutable(frame.Image)
+	if p.frames == 1 {
+		p.shape = frame.Image.Rect.Size()
+		return tea.Batch(show, m.reportElement())
+	}
+	return show
 }
 
 func clock(d time.Duration) string {

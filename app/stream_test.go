@@ -646,7 +646,7 @@ func TestStreamReach(t *testing.T) {
 		}
 	}
 
-	if src := streamModel(t, "https://page.test").m.streamSource(reachAny); src.policy.Timeout != navTimeout || src.limit != maxSegmentBytes {
+	if src := streamModel(t, "https://page.test").m.streamSource(reachAny, true); src.policy.Timeout != navTimeout || src.limit != maxSegmentBytes {
 		t.Errorf("timeout %v, limit %d", src.policy.Timeout, src.limit)
 	}
 
@@ -687,28 +687,34 @@ func TestStreamSegmentLimit(t *testing.T) {
 	r.status(t, "can't play: not allowed by this profile: a segment over 10 KB")
 }
 
-// The key is the one secret a stream has.
-func TestStreamKeyIsNotRecorded(t *testing.T) {
-	key := []byte("\x11\x92\x23\xa4\x35\xb6\x47\xc8\x59\xda\x6b\xec\x7d\xfe\x8f\x10")
+// encrypt makes srv's segments need the key at /s/key.
+func encrypt(t *testing.T, srv *hlstest.Server, key []byte) {
+	t.Helper()
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plain := append(make([]byte, 16<<10), bytes.Repeat([]byte{16}, 16)...)
-	srv := liveSite()
-	srv.Head = "#EXT-X-KEY:METHOD=AES-128,URI=\"/key\",IV=0x000102030405060708090a0b0c0d0e0f\n"
+	srv.Head = "#EXT-X-KEY:METHOD=AES-128,URI=\"/s/key\",IV=0x000102030405060708090a0b0c0d0e0f\n"
 	srv.Media = func(string, uint64) []byte {
 		out := make([]byte, len(plain))
 		cipher.NewCBCEncrypter(block, []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}).CryptBlocks(out, plain)
 		return out
 	}
 	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path == "/key" {
+		if r.URL.Path == "/s/key" {
 			_, _ = w.Write(key)
 			return true
 		}
 		return false
 	}
+}
+
+// The key is the one secret a stream has.
+func TestStreamKeyIsNotRecorded(t *testing.T) {
+	key := []byte("\x11\x92\x23\xa4\x35\xb6\x47\xc8\x59\xda\x6b\xec\x7d\xfe\x8f\x10")
+	srv := liveSite()
+	encrypt(t, srv, key)
 	url := serve(t, srv)
 	r := streamModel(t, url)
 	var log bytes.Buffer

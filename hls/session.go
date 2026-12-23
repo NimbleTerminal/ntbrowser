@@ -99,6 +99,7 @@ type State struct {
 	Played             time.Duration // how much has been shown, for a stream without a position
 	Buffered           time.Duration // held for after the position
 	Width, Height      int           // of the quality being played; 0 when unknown
+	Seeks              int           // how many calls of Seek this comes after
 	Err                error
 }
 
@@ -162,6 +163,7 @@ type Session struct {
 	played  time.Duration
 	lastErr error
 	told    *State
+	seeks   int
 }
 
 // job is one segment on its way to the helper.
@@ -260,8 +262,14 @@ func (s *Session) Pause(on bool) { s.do(func() { s.pause(on) }) }
 func (s *Session) Step(d time.Duration) { s.do(func() { s.step(d) }) }
 
 // Seek goes to a position in a recording: to the segment that holds it, since a
-// stream can only begin with a whole one.
-func (s *Session) Seek(to time.Duration) { s.do(func() { s.seek(to) }) }
+// stream can only begin with a whole one. It reports whether the session has
+// taken the call, and will count it in State.Seeks.
+func (s *Session) Seek(to time.Duration) bool {
+	return s.do(func() {
+		s.seeks++
+		s.seek(to)
+	})
+}
 
 // Live goes to the live edge, and resumes if paused.
 func (s *Session) Live() {
@@ -273,13 +281,14 @@ func (s *Session) Live() {
 	})
 }
 
-func (s *Session) do(f func()) {
+func (s *Session) do(f func()) (taken bool) {
 	s.mu.Lock()
-	if len(s.commands) < maxCommands {
+	if taken = len(s.commands) < maxCommands; taken {
 		s.commands = append(s.commands, f)
 	}
 	s.mu.Unlock()
 	s.poke()
+	return taken
 }
 
 func (s *Session) poke() {
@@ -498,7 +507,7 @@ func (s *Session) stalled(now time.Time) bool {
 }
 
 func (s *Session) state(now time.Time) State {
-	st := State{Live: s.live, Position: s.pos.Truncate(time.Second), Played: s.played.Truncate(time.Second), Width: s.variant.Width, Height: s.variant.Height}
+	st := State{Live: s.live, Position: s.pos.Truncate(time.Second), Played: s.played.Truncate(time.Second), Width: s.variant.Width, Height: s.variant.Height, Seeks: s.seeks}
 	st.Buffered = max(s.end-s.pos, 0).Truncate(time.Second)
 	if !s.live && s.list != nil {
 		st.Duration = length(s.list).Truncate(time.Second)

@@ -529,13 +529,13 @@ func TestPlayerDiscardsStaleMediaMessages(t *testing.T) {
 	}
 	m := newModel(t, NavFree)
 	m.SetMedia(bridge, t.TempDir())
-	m.startPlayer("first")
+	m.startPlayer("first", nil)
 	for _, advance := range []struct {
 		name string
 		fn   func()
 	}{
 		{"seek", func() { bridge.client.Seek(time.Second) }},
-		{"replace", func() { m.startPlayer("second") }},
+		{"replace", func() { m.startPlayer("second", nil) }},
 	} {
 		t.Run(advance.name, func(t *testing.T) {
 			old := bridge.client.Gen()
@@ -593,7 +593,7 @@ func TestFramesWaitForThePicture(t *testing.T) {
 	}
 	red, green, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, color.RGBA{0, 0, 255, 255}
 
-	drain(t, m, m.startPlayer("first"))
+	drain(t, m, m.startPlayer("first", nil))
 	preparing := arrives(red)
 	first := m.player.pic.Status().Generation
 	late := tea.Batch(arrives(green), arrives(blue))
@@ -607,7 +607,7 @@ func TestFramesWaitForThePicture(t *testing.T) {
 
 	arrives(red)
 	arrives(green) // waits, and must not hold up the next video
-	drain(t, m, m.startPlayer("second"))
+	drain(t, m, m.startPlayer("second", nil))
 	drain(t, m, arrives(blue))
 	if view := m.player.pic.View(); m.player.frames != 1 || !strings.Contains(view, "0;0;255") {
 		t.Errorf("the next video shows %d frames:\n%q", m.player.frames, view)

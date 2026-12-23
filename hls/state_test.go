@@ -134,8 +134,13 @@ func TestSeek(t *testing.T) {
 			{0, 0},
 			{300 * time.Second, 29}, // the end itself
 		} {
-			r.s.Seek(c.to)
+			if !r.s.Seek(c.to) {
+				t.Error("not taken")
+			}
 			time.Sleep(time.Second)
+			if got := r.state(); got.Seeks != i+1 {
+				t.Errorf("%d seeks, want %d", got.Seeks, i+1)
+			}
 			if got := r.seqs(i + 1); len(got) == 0 || got[0] != c.want {
 				t.Errorf("to %v: %v, want %d first", c.to, got, c.want)
 			}
