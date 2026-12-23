@@ -9,7 +9,7 @@ env:
 vars:
   EXE: '{{if eq OS "windows"}}.exe{{end}}'
   RACE: '{{if eq OS "darwin"}}-race{{end}}' # needs cgo on Linux
-  WASM_PKGS: ./devtools ./dom ./jsvm ./loop ./netpolicy ./subres ./profile ./content
+  WASM_PKGS: ./devtools ./dom ./jsvm ./loop ./netpolicy ./subres ./profile ./content ./hls
   GOLANGCI_LINT: github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
@@ -88,6 +88,7 @@ tasks:
         ./subres:FuzzImports
         ./subres:FuzzAbsolutize
         ./netpolicy:FuzzResolve
+        ./hls:FuzzParse
         ./internal/browsercmd:FuzzLoadState
     env:
       NTBROWSER_FUZZ_DURATION: '{{.DURATION}}'
