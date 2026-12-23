@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,6 +69,38 @@ func TestRecordingFailsWithItsSegment(t *testing.T) {
 			t.Errorf("%+v", got)
 		}
 	})
+}
+
+// While there is something left to show, a recording waits for the network.
+func TestRecordingOutlastsAnOutage(t *testing.T) {
+	for name, srv := range map[string]*hlstest.Server{"one quality": recording(60, 2*time.Second), "several": ladder(recording(60, 2*time.Second))} {
+		for _, long := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, long %v", name, long), func(t *testing.T) {
+				var dead atomic.Bool
+				srv.Answer = failing(func(string) bool { return dead.Load() })
+				run(t, srv, nil, func(r *rig) {
+					r.until(Playing, time.Second)
+					time.Sleep(10 * time.Second)
+					dead.Store(true)
+					if long {
+						if took := r.until(Failed, time.Minute); took < 29*time.Second {
+							t.Errorf("gave up after %v with 30 s buffered", took)
+						}
+						if got := r.state(); got.Position < 40*time.Second {
+							t.Errorf("not everything was shown: %+v", got)
+						}
+						return
+					}
+					time.Sleep(20 * time.Second)
+					dead.Store(false)
+					time.Sleep(30 * time.Second)
+					if got := r.all(); r.count() != 1 || !reflect.DeepEqual(got, from(0, len(got))) || r.sawPhase(Buffering) || r.sawPhase(Failed) {
+						t.Errorf("%d streams, %v, %+v", r.count(), got, r.state())
+					}
+				})
+			})
+		}
+	}
 }
 
 func tagAt(at uint64, tag string) func(string, uint64) string {

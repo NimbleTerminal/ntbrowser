@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 )
@@ -127,7 +126,10 @@ type Session struct {
 	lists     chan listResult
 	fetched   chan fetchResult
 	written   chan writeResult
-	variant   Variant
+	quality   *chooser // nil when there is no choice
+	variant   Variant  // whose playlist list is
+	moving    bool     // to quality.now(): its playlist has been asked for
+	forced    bool     // because variant is of no use
 	live      bool
 	placed    bool   // next has been chosen
 	next      uint64 // the segment to fetch next
@@ -144,6 +146,7 @@ type Session struct {
 
 	held        []*job // in order; all but the last are fetched
 	fetching    bool
+	end         time.Duration // of the last segment fetched
 	cancelFetch context.CancelFunc
 	secrets     secrets
 	hungry      time.Time // media has been wanted since; zero when it is not
@@ -188,6 +191,7 @@ type epoch struct {
 }
 
 type listResult struct {
+	from  Variant
 	began time.Time
 	media *Media
 	err   error
@@ -197,6 +201,7 @@ type fetchResult struct {
 	job     *job
 	body    []byte
 	secrets secrets
+	took    time.Duration
 	err     error
 }
 
@@ -215,7 +220,11 @@ func New(cfg Config, first Response) (*Session, error) {
 	}
 	s := &Session{cfg: cfg, wake: make(chan struct{}, 1), lists: make(chan listResult, 1), fetched: make(chan fetchResult, 1), written: make(chan writeResult, 1), live: true}
 	if p.Media == nil {
-		s.variant = p.Variants[0]
+		vs := usable(p.Variants)
+		if len(vs) == 0 {
+			return nil, errAudioOnly
+		}
+		s.quality = newChooser(vs)
 		return s, nil
 	}
 	s.variant = Variant{URL: first.URL}
@@ -276,6 +285,10 @@ func (s *Session) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer s.wg.Wait()
 	defer cancel()
+	if s.quality != nil {
+		s.quality.start(s.cfg.Height())
+		s.moving = true
+	}
 	for {
 		if err := s.turn(ctx); err != nil {
 			if ctx.Err() != nil {
@@ -406,6 +419,7 @@ func (s *Session) cut(seq uint64) {
 	s.next, s.placed, s.older = seq, true, 0
 	if i, ok := s.index(seq); ok {
 		s.pos = s.origin + s.list.Segments[i].Start
+		s.end = s.pos
 	}
 }
 
@@ -439,6 +453,12 @@ func (s *Session) pending() *job {
 		return s.held[n-1]
 	}
 	return nil
+}
+
+// dry says that the reader is waiting for the next segment.
+func (s *Session) dry() bool {
+	e := s.current
+	return !s.paused && (e == nil || !e.started || e.buffering)
 }
 
 // starve notices that media is wanted and none comes.
@@ -499,7 +519,7 @@ func (s *Session) tell(st State) {
 
 // fetchNext starts the next request for media, if one is wanted.
 func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
-	if s.fetching || s.recheck || !s.placed {
+	if s.fetching || s.recheck || s.moving || !s.placed {
 		return nil
 	}
 	j := s.pending()
@@ -514,6 +534,12 @@ func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
 		if !ok {
 			return nil
 		}
+		if q := s.quality; q != nil {
+			if to := q.next(s.cfg.Height(), s.end-s.pos, s.list.Target, s.cfg.SegmentLimit, s.list.Segments[i].Init != nil, now); to != q.cur {
+				s.moveTo(to, false)
+				return nil
+			}
+		}
 		j = &job{seg: s.list.Segments[i], at: s.origin + s.list.Segments[i].Start}
 		s.held = append(s.held, j)
 		s.next++
@@ -522,7 +548,9 @@ func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
 			return nil
 		}
 		if _, listed := s.index(j.seg.Seq); s.live && !listed {
-			s.goLive()
+			if s.goLive(); s.leave() {
+				s.refreshAt = now
+			}
 			return nil
 		}
 	}
@@ -531,8 +559,9 @@ func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
 	total, known := max(minTotal, 3*s.list.Target), s.secrets
 	s.wg.Go(func() {
 		defer cancel()
+		began := time.Now()
 		body, learned, err := gather(fctx, s.cfg.Fetch, j.seg, known, s.cfg.SegmentLimit, total)
-		s.fetched <- fetchResult{job: j, body: body, secrets: learned, err: err}
+		s.fetched <- fetchResult{job: j, body: body, secrets: learned, took: time.Since(began), err: err}
 	})
 	return nil
 }
@@ -545,21 +574,30 @@ func (s *Session) onFetched(r fetchResult) error {
 	}
 	if r.err == nil {
 		j.init, j.body, j.ready = r.secrets.body, r.body, true
-		s.hungry, s.lastErr = time.Time{}, nil
+		s.hungry, s.lastErr, s.end = time.Time{}, nil, j.at+j.seg.Duration
+		if s.quality != nil {
+			s.quality.measured(len(r.body), r.took, j.seg.Duration)
+		}
 		return nil
 	}
 	s.lastErr = r.err
-	if errors.Is(r.err, ErrRefused) {
-		return r.err
-	}
-	if j.tries++; j.tries < maxTries {
+	if j.tries++; j.tries < maxTries && !final(r.err) {
 		j.retryAt = time.Now().Add(retryDelay << (j.tries - 1))
 		return nil
 	}
-	if !s.live {
-		return r.err
+	if s.leave() {
+		s.held = s.held[:len(s.held)-1]
+		s.next = j.seg.Seq // the same one from the other quality
+		return nil
 	}
-	s.held = slices.DeleteFunc(s.held, func(h *job) bool { return h == j })
+	switch {
+	case final(r.err), !s.live && s.dry():
+		return r.err
+	case !s.live: // nothing may be left out, but there is time
+		j.retryAt = time.Now().Add(retryDelay << (maxTries - 2))
+	default:
+		s.held = s.held[:len(s.held)-1]
+	}
 	return nil
 }
 

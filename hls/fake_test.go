@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,7 +35,8 @@ type rig struct {
 	partial func(path string) bool // the connection breaks halfway
 	refuse  func(path string) error
 	delay   func(path string) time.Duration // more latency
-	first   time.Duration                   // the position a stream's first picture reports
+	rewrite func(path, body string) string
+	first   time.Duration // the position a stream's first picture reports
 	height  int
 	limit   int64
 
@@ -121,6 +123,9 @@ func (r *rig) fetch(ctx context.Context, q Request) (Response, error) {
 	}
 	r.srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, q.URL, nil))
 	body := w.Body.Bytes()
+	if r.rewrite != nil {
+		body = []byte(r.rewrite(path, string(body)))
+	}
 	if r.speed > 0 {
 		if err := sleep(ctx, time.Duration(len(body))*time.Second/time.Duration(r.speed)); err != nil {
 			return Response{}, err
@@ -177,6 +182,13 @@ func (r *rig) until(p Phase, limit time.Duration) time.Duration {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return time.Since(began)
+}
+
+func (r *rig) sawPhase(p Phase) bool {
+	synctest.Wait()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.states, func(s State) bool { return s.Phase == p })
 }
 
 // helperBuffer is how much media the helper takes before it stops reading.

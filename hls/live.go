@@ -5,7 +5,6 @@ package hls
 
 import (
 	"context"
-	"errors"
 	"time"
 )
 
@@ -17,7 +16,7 @@ const (
 
 // wantsList says whether the playlist is still worth asking for.
 func (s *Session) wantsList() bool {
-	if s.list == nil {
+	if s.list == nil || s.moving {
 		return true
 	}
 	full := s.pending() == nil && len(s.held) == maxHeld
@@ -26,10 +25,10 @@ func (s *Session) wantsList() bool {
 
 func (s *Session) refresh(ctx context.Context, now time.Time) {
 	s.refreshed++
-	from := s.variant.URL
+	from := s.source()
 	s.wg.Go(func() {
-		res := listResult{began: now}
-		r, err := s.cfg.Fetch(ctx, Request{URL: from, Kind: PlaylistRequest, Limit: MaxPlaylistBytes})
+		res := listResult{from: from, began: now}
+		r, err := s.cfg.Fetch(ctx, Request{URL: from.URL, Kind: PlaylistRequest, Limit: MaxPlaylistBytes})
 		if err == nil {
 			var p Playlist
 			if p, err = Parse(r.Body, r.URL); err == nil && p.Media == nil {
@@ -42,13 +41,30 @@ func (s *Session) refresh(ctx context.Context, now time.Time) {
 	})
 }
 
+// source is the quality whose playlist is wanted.
+func (s *Session) source() Variant {
+	if s.moving {
+		return s.quality.now()
+	}
+	return s.variant
+}
+
 func (s *Session) onList(r listResult) error {
 	s.refreshed--
+	if r.from != s.source() {
+		return nil // asked for before the quality changed
+	}
 	s.recheck = false
 	if r.err != nil {
 		s.lastErr = r.err
 		s.listFails++
-		if errors.Is(r.err, ErrRefused) || (s.list == nil && s.listFails >= maxTries) {
+		if s.moving {
+			return s.moveFailed(r.err)
+		}
+		if (final(r.err) || s.listFails >= maxTries) && s.leave() {
+			return nil
+		}
+		if final(r.err) {
 			return r.err
 		}
 		wait := minRefresh
@@ -59,6 +75,12 @@ func (s *Session) onList(r listResult) error {
 		return nil
 	}
 	s.listFails = 0
+	if s.moving {
+		if s.list != nil && !s.live && len(r.media.Segments) > 0 {
+			s.next = s.place(r.media)
+		}
+		s.variant, s.moving, s.forced, s.older = r.from, false, false, 0
+	}
 	s.adopt(r.media, r.began)
 	return nil
 }
