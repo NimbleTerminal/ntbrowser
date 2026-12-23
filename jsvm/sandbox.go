@@ -206,6 +206,7 @@ type bindingFields struct {
 	nodeListProto                                   *sobek.Object
 	collectionProto                                 *sobek.Object
 	mediaLists                                      []*mediaList
+	windowSize                                      image.Point // that the page last heard of
 	urlSym, paramsSym, formDataSym                  *sobek.Symbol
 	anchorProto                                     *sobek.Object
 	relListSym                                      *sobek.Symbol

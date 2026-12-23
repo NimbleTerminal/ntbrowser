@@ -27,3 +27,19 @@ func TestFrameSerializationKeepsDOMAndRasterAuthoritySeparate(t *testing.T) {
 		t.Fatal("serialization budget")
 	}
 }
+
+// An iframe whose style gives a shape and which has no height of its own must
+// not get one from its picture.
+func TestFrameHeightLeftToTheStyle(t *testing.T) {
+	tree, err := Parse(strings.NewReader(`<iframe id=f style="width:100%;aspect-ratio:16/9"></iframe>`), Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tree.ByID("f").ID()
+	if got := tree.SerializeFrames(map[NodeID]FrameImage{id: {Source: "x", Width: 300}}); !strings.Contains(got, `width="300"`) || strings.Contains(got, `height=`) {
+		t.Fatal(got)
+	}
+	if got := tree.SerializeFrames(map[NodeID]FrameImage{id: {Source: "x", Width: 300, Height: 90}}); !strings.Contains(got, `height="90"`) {
+		t.Fatal(got)
+	}
+}

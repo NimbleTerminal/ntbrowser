@@ -4,6 +4,7 @@
 package jsvm
 
 import (
+	"image"
 	"strconv"
 	"strings"
 	"weak"
@@ -31,6 +32,8 @@ func (st MediaState) scale() float64 {
 	}
 	return 1
 }
+
+func (st MediaState) size() image.Point { return image.Pt(st.Width, st.Height) }
 
 func defaultMedia() MediaState { return MediaState{Width: 800, Height: 600, ColorScheme: "light"} }
 
@@ -106,6 +109,13 @@ func (s *Sandbox) installMatchMedia() {
 	// devicePixelRatio is the same host state the resolution queries see:
 	// a layout fact the page already observes, not authority.
 	s.accessor(vm.GlobalObject(), "devicePixelRatio", func(sobek.Value) sobek.Value { return vm.ToValue(s.media().scale()) }, nil)
+	s.windowSize = s.media().size()
+	for name, side := range map[string]func(image.Point) int{
+		"innerWidth":  func(p image.Point) int { return p.X },
+		"innerHeight": func(p image.Point) int { return p.Y },
+	} {
+		s.accessorWith(vm.GlobalObject(), name, func(sobek.Value) sobek.Value { return vm.ToValue(side(s.media().size())) }, nil, true)
+	}
 	s.method(vm.GlobalObject(), "matchMedia", func(c sobek.FunctionCall) sobek.Value {
 		if len(c.Arguments) == 0 {
 			panic(vm.NewTypeError("matchMedia requires a query"))
@@ -142,9 +152,9 @@ func (s *Sandbox) pruneMediaLists() {
 	s.mediaLists = live
 }
 
-// MediaChanged re-evaluates every live MediaQueryList after the host's width
-// or scheme changed and fires change events on those whose result flipped,
-// as one entry under the usual watchdog.
+// MediaChanged follows a change of the host's media state: the window hears
+// resize when its size changed, and then every live MediaQueryList whose result
+// flipped hears change, all as one entry under the usual watchdog.
 func (s *Sandbox) MediaChanged() error {
 	if s.vm == nil || s.disabled {
 		return nil
@@ -158,10 +168,19 @@ func (s *Sandbox) MediaChanged() error {
 			flipped = append(flipped, l)
 		}
 	}
-	if len(flipped) == 0 {
+	resized := st.size() != s.windowSize && s.typeCount["resize"] > 0
+	s.windowSize = st.size()
+	if len(flipped) == 0 && !resized {
 		return nil
 	}
 	return s.Run(func(vm *sobek.Runtime) error {
+		if resized {
+			ev := s.newEvent("resize", false, false, false, s.eventProto)
+			_ = s.brand(ev, "Event").Set("trusted", true)
+			if _, err := s.dispatchEvent(vm.GlobalObject(), ev); err != nil {
+				return err
+			}
+		}
 		for _, l := range flipped {
 			target := l.ref.Value()
 			if target == nil {

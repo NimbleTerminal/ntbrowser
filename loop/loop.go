@@ -242,8 +242,9 @@ type Loop struct {
 	frameNavigation atomic.Uint64
 	locationCommit  atomic.Uint64
 	resizeWidth     atomic.Int64
-	resizeScheme    atomic.Int32  // 0 unchanged, 1 light, 2 dark; applied with resizeWake
-	pageScale       atomic.Uint64 // float64 bits of the device pixel ratio the host lays out for; 0 means 1
+	resizeScheme    atomic.Int32                // 0 unchanged, 1 light, 2 dark; applied with resizeWake
+	pageScale       atomic.Uint64               // float64 bits of the device pixel ratio the host lays out for; 0 means 1
+	frameSize       atomic.Pointer[image.Point] // of an iframe's window; applied with resizeWake
 	resizeWake      chan struct{}
 	cfg             Config
 	sink            Sink
@@ -355,9 +356,13 @@ func (l *Loop) Run() {
 		case <-l.resizeWake:
 			task = func() {
 				width := int(l.resizeWidth.Load())
-				changed := width > 0 && width != l.cfg.Width
+				height := l.cfg.FrameHeight
+				if size := l.frameSize.Load(); size != nil {
+					width, height = size.X, size.Y
+				}
+				changed := width > 0 && width != l.cfg.Width || height != l.cfg.FrameHeight
 				if changed {
-					l.cfg.Width = width
+					l.cfg.Width, l.cfg.FrameHeight = width, height
 				}
 				if scheme := schemeName(l.resizeScheme.Load()); scheme != "" && scheme != l.cfg.ColorScheme {
 					l.cfg.ColorScheme = scheme
@@ -373,9 +378,9 @@ func (l *Loop) Run() {
 					l.pendingFrame = true
 					l.scheduleFrame()
 				}
-				if (changed || l.pendingFrame) && l.page != nil && !l.page.killed && l.page.Sandbox != nil {
-					// matchMedia lists follow the new width or scheme; their
-					// change events run as one watchdog entry.
+				if l.page != nil && !l.page.killed && l.page.Sandbox != nil {
+					// The window and matchMedia lists follow the new size or
+					// scheme; their events run as one watchdog entry.
 					l.report(l.page.Sandbox.MediaChanged())
 					l.afterTask()
 				}
@@ -1017,7 +1022,9 @@ func (l *Loop) mediaState() jsvm.MediaState {
 	if l.cfg.Profile.ScriptsOn() {
 		st.Scripting = "enabled"
 	}
-	if v := l.viewport(); v.Rows > 0 && v.CellHeight > 0 {
+	if l.cfg.FrameHeight > 0 {
+		st.Height = l.cfg.FrameHeight
+	} else if v := l.viewport(); v.Rows > 0 && v.CellHeight > 0 {
 		st.Height = max(1, int(math.Round(float64(v.Rows*v.CellHeight)/scale)))
 	}
 	return st
@@ -1236,7 +1243,7 @@ func (l *Loop) startRender() {
 			buttonNodes[anchorName(n)] = n.ID()
 		}
 	})
-	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
+	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, frameHeight: l.cfg.FrameHeight, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
 	l.renderJobs <- func(worker *paintWorker) {
 		l.renderFrame(f, worker)
 		if f.res != nil && len(f.measurements) > 0 {
@@ -1266,6 +1273,7 @@ type frameJob struct {
 	loaderWarnings  []string
 	injected        []string // hrefs whose sheet is in this snapshot
 	frameImages     map[dom.NodeID]framePresentation
+	frameHeight     int // of an iframe's window: the loop's own may change meanwhile
 	requestedScroll image.Point
 	rebuildChunks   bool
 	chunkState      *chunkRender
@@ -1347,18 +1355,18 @@ func (l *Loop) renderFrame(f *frameJob, worker *paintWorker) {
 		}
 	}
 	f.embeddedOrigin = f.requestedScroll
-	if l.cfg.FrameHeight > 0 && f.err == nil && f.res != nil {
+	if f.frameHeight > 0 && f.err == nil && f.res != nil {
 		f.embeddedOrigin.X = max(0, min(f.embeddedOrigin.X, f.res.Bounds().Dx()-f.opts.Width))
-		f.embeddedOrigin.Y = max(0, min(f.embeddedOrigin.Y, f.res.Bounds().Dy()-l.cfg.FrameHeight))
-		f.embeddedImage, f.err = f.res.Paint(ctx, image.Rect(0, 0, f.opts.Width, l.cfg.FrameHeight).Add(f.embeddedOrigin), 1)
-		if f.err == nil && f.embeddedImage.Bounds().Size() != image.Pt(f.opts.Width, l.cfg.FrameHeight) {
-			canvas := image.NewRGBA(image.Rect(0, 0, f.opts.Width, l.cfg.FrameHeight))
+		f.embeddedOrigin.Y = max(0, min(f.embeddedOrigin.Y, f.res.Bounds().Dy()-f.frameHeight))
+		f.embeddedImage, f.err = f.res.Paint(ctx, image.Rect(0, 0, f.opts.Width, f.frameHeight).Add(f.embeddedOrigin), 1)
+		if f.err == nil && f.embeddedImage.Bounds().Size() != image.Pt(f.opts.Width, f.frameHeight) {
+			canvas := image.NewRGBA(image.Rect(0, 0, f.opts.Width, f.frameHeight))
 			draw.Draw(canvas, canvas.Bounds(), image.NewUniform(f.res.Background()), image.Point{}, draw.Src)
 			draw.Draw(canvas, f.embeddedImage.Bounds(), f.embeddedImage, image.Point{}, draw.Src)
 			f.embeddedImage = canvas
 		}
 	}
-	if l.cfg.FrameHeight == 0 && !f.useChunks && f.err == nil && f.res != nil {
+	if f.frameHeight == 0 && !f.useChunks && f.err == nil && f.res != nil {
 		var painter *document.Painter
 		var plan nthtml.PaintPlan
 		painter, f.err = f.res.NewPainter(ctx)
@@ -1393,7 +1401,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 	if f.opts.DisableDiagrams {
 		f.page.diagramsDisabled = true
 	}
-	if f.opts.Width != l.cfg.Width {
+	if f.opts.Width != l.cfg.Width || f.frameHeight != l.cfg.FrameHeight {
 		l.currentFrame.Store(0)
 		l.pendingFrame = true
 		return
@@ -1441,6 +1449,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 			}
 			f.page.frameScroll = f.embeddedOrigin
 		}
+		l.sizeFrames(f.page)
 		l.autofocus(f.page)
 	}
 	if f.page.subres != nil {

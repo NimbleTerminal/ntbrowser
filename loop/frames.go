@@ -122,6 +122,7 @@ func (h *frameHub) post(source, revision uint64, m jsvm.FramePost) error {
 }
 
 type childFrame struct {
+	size       image.Point // of its window, in CSS pixels
 	offset     image.Point
 	id         uint64
 	spec       jsvm.FrameSpec
@@ -193,7 +194,7 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 		if err != nil {
 			return 0, err
 		}
-		f = &childFrame{id: id}
+		f = &childFrame{id: id, size: page.Sandbox.FrameSize(spec.Node)}
 		page.frames[spec.Node] = f
 	} else {
 		l.cfg.frameHub.Lock()
@@ -233,7 +234,7 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 				l.report(e)
 				return
 			}
-			cfg := l.cfg
+			cfg := childLimits(l.cfg)
 			cfg.frameID = f.id
 			cfg.frameParent = page.frameID
 			cfg.frameTop = l.cfg.frameTop
@@ -243,19 +244,8 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 			cfg.frameDepth = l.cfg.frameDepth + 1
 			cfg.frameOpaque = opaque
 			cfg.Script.InsecureAncestor = cfg.Script.InsecureAncestor || !origin.Trustworthy(page.Base)
-			cfg.FrameHeight = spec.Height
-			cfg.Width = spec.Width
+			cfg.Width, cfg.FrameHeight = f.size.X, f.size.Y
 			cfg.Chunked = false
-			cfg.DOMLimits = dom.Limits{Nodes: 2000, Depth: 32, TotalBytes: 256 << 10}
-			cfg.RenderLimit = document.Limits{Bytes: 256 << 10, Nodes: 2500, Depth: 40, Rules: 1024, Pixels: 1024 * 768, Height: 16384, LayoutHeight: 16384}
-			cfg.Script.MaxTimers = 32
-			cfg.Script.MaxListeners = 256
-			cfg.Script.MaxMessages = 64
-			cfg.Script.MaxMessageBytes = 1 << 20
-			cfg.Script.Slice = min(cfg.Script.Slice, 20*time.Millisecond)
-			if cfg.Script.Slice <= 0 {
-				cfg.Script.Slice = 20 * time.Millisecond
-			}
 			cfg.Profile.Cookies = profile.CookiesOff
 			cfg.Profile.SessionStorage = profile.SessionStorageOff
 			cfg.Profile.LocalStorage = profile.LocalStorageOff
@@ -283,6 +273,69 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 	}()
 	return f.id, nil
 }
+
+// childLimits gives an iframe the smaller of its page's limit and its own. The
+// renderer's limits stay above the tree's, or it would refuse pages that the
+// tree accepted.
+func childLimits(page Config) Config {
+	least := func(limit, otherwise, most int) int {
+		if limit <= 0 {
+			limit = otherwise
+		}
+		return min(limit, most)
+	}
+	cfg := page
+	r, d := page.RenderLimit, document.DefaultLimits
+	cfg.RenderLimit = document.Limits{
+		Bytes:        least(r.Bytes, d.Bytes, 1<<20),
+		Nodes:        least(r.Nodes, d.Nodes, 5000),
+		Depth:        least(r.Depth, d.Depth, 60),
+		Rules:        least(r.Rules, 4096, 4096),
+		Pixels:       least(r.Pixels, d.Pixels, jsvm.MaxFrameSize.X*jsvm.MaxFrameSize.Y),
+		Height:       least(r.Height, d.Height, 16384),
+		LayoutHeight: least(r.LayoutHeight, d.LayoutHeight, 16384),
+	}
+	cfg.DOMLimits.Nodes = min(least(page.DOMLimits.Nodes, dom.DefaultLimits.Nodes, 4000), cfg.RenderLimit.Nodes*4/5)
+	cfg.DOMLimits.Depth = min(least(page.DOMLimits.Depth, dom.DefaultLimits.Depth, 48), cfg.RenderLimit.Depth*4/5)
+	cfg.DOMLimits.TotalBytes = min(least(page.DOMLimits.TotalBytes, dom.DefaultLimits.TotalBytes, 512<<10), cfg.RenderLimit.Bytes)
+	cfg.Script.Slice = time.Duration(least(int(page.Script.Slice), int(50*time.Millisecond), int(250*time.Millisecond)))
+	cfg.Script.MaxListeners = least(page.Script.MaxListeners, 1024, 1024)
+	cfg.Script.MaxTimers = 32
+	cfg.Script.MaxMessages = 64
+	cfg.Script.MaxMessageBytes = 1 << 20
+	return cfg
+}
+
+// sizeFrames gives each iframe the size of its box in the last layout. A box
+// without an area (display: none) changes nothing.
+func (l *Loop) sizeFrames(p *Page) {
+	for _, b := range p.boxes {
+		n := p.Tree.ByID(b.Anchor)
+		if n == nil || n.Tag() != "iframe" {
+			continue
+		}
+		size := image.Pt(min(b.Bounds.Dx(), jsvm.MaxFrameSize.X), min(b.Bounds.Dy(), jsvm.MaxFrameSize.Y))
+		f := p.frames[n.ID()]
+		if f == nil || size.X <= 0 || size.Y <= 0 || size == f.size {
+			continue
+		}
+		f.size = size
+		if f.child != nil {
+			f.child.ResizeFrame(size)
+		}
+	}
+}
+
+// ResizeFrame gives an iframe's loop another window. It never waits: only the
+// newest size counts.
+func (l *Loop) ResizeFrame(size image.Point) {
+	l.frameSize.Store(&size)
+	select {
+	case l.resizeWake <- struct{}{}:
+	default:
+	}
+}
+
 func (l *Loop) fetchFrame(ctx context.Context, page *Page, spec jsvm.FrameSpec) (body, base string, opaque, scripts bool, fetcher *netpolicy.Fetcher, err error) {
 	scripts = l.cfg.Profile.ScriptsOn()
 	opaque = false
@@ -493,20 +546,35 @@ func (s frameSink) Send(msg tea.Msg) {
 
 type documentLoadedMsg struct{}
 
+var noFrameYet = image.NewRGBA(image.Rect(0, 0, 1, 1))
+
 func (l *Loop) frameImages(p *Page, opts *document.Options) (map[dom.NodeID]dom.FrameImage, map[dom.NodeID]framePresentation) {
 	html := map[dom.NodeID]dom.FrameImage{}
 	shown := map[dom.NodeID]framePresentation{}
 	for node, f := range p.frames {
-		if f.image == nil {
-			continue
+		picture := f.image
+		if picture == nil {
+			if f.child == nil && !f.pending {
+				continue
+			}
+			picture = noFrameYet // for its box, which gives the child its size
 		}
 		key := fmt.Sprintf("ntbrowser-frame-%d", f.id)
 		if opts.Images == nil {
 			opts.Images = map[string]image.Image{}
 		}
-		opts.Images[key] = f.image
-		html[node] = dom.FrameImage{Source: key, Width: f.spec.Width, Height: f.spec.Height}
-		shown[node] = framePresentation{f.offset, f.revision, f, f.image, f.generation}
+		opts.Images[key] = picture
+		size := p.Sandbox.FrameSize(node)
+		if n := p.Tree.Node(node); n != nil {
+			style, _ := n.Attr("style")
+			if _, given := n.Attr("height"); !given && strings.Contains(strings.ToLower(style), "aspect-ratio") {
+				size.Y = 0
+			}
+		}
+		html[node] = dom.FrameImage{Source: key, Width: size.X, Height: size.Y}
+		if f.image != nil {
+			shown[node] = framePresentation{f.offset, f.revision, f, f.image, f.generation}
+		}
 	}
 	return html, shown
 }

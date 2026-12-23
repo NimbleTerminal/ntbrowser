@@ -104,9 +104,16 @@ func (l *Loop) Paint(req nthtml.PaintRequest) {
 // SetViewport publishes the UI geometry. Only an origin change signals a scroll.
 func (l *Loop) SetViewport(v nthtml.PaintViewport) {
 	l.paintQueue.Lock()
-	moved := l.paintQueue.viewport.Origin != v.Origin
+	old := l.paintQueue.viewport
+	moved := old.Origin != v.Origin
 	l.paintQueue.viewport = v
 	l.paintQueue.Unlock()
+	if old.Rows*old.CellHeight != v.Rows*v.CellHeight {
+		select {
+		case l.resizeWake <- struct{}{}: // the window's height
+		default:
+		}
+	}
 	if moved && l.cfg.FrameHeight == 0 && !l.cfg.Chunked {
 		navigation := l.navGen.Load()
 		l.tryPost(func() {

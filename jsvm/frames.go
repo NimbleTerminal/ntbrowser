@@ -4,6 +4,7 @@ package jsvm
 
 import (
 	"encoding/json"
+	"image"
 	"math"
 	"reflect"
 	"strconv"
@@ -14,11 +15,12 @@ import (
 )
 
 // FrameSpec and FramePost carry plain data, never VM objects, across realms.
+// A FrameSpec says which document an iframe holds, so another one replaces that
+// document. The iframe's size is not part of it.
 type FrameSpec struct {
 	Node                  dom.NodeID
 	Src, Srcdoc, Sandbox  string
 	HasSrcdoc, HasSandbox bool
-	Width, Height         int
 }
 type FramePost struct {
 	Target       uint64
@@ -30,15 +32,7 @@ func (s *Sandbox) frameSpec(n *dom.Node) FrameSpec {
 	src, _ := n.Attr("src")
 	html, hasHTML := n.Attr("srcdoc")
 	sandbox, hasSandbox := n.Attr("sandbox")
-	size := func(name string, def, max int) int {
-		v, _ := n.Attr(name)
-		n, e := strconv.Atoi(v)
-		if e != nil || n < 1 {
-			return def
-		}
-		return min(n, max)
-	}
-	return FrameSpec{n.ID(), src, html, sandbox, hasHTML, hasSandbox, size("width", 300, 1024), size("height", 150, 768)}
+	return FrameSpec{n.ID(), src, html, sandbox, hasHTML, hasSandbox}
 }
 func (s *Sandbox) frameID(n *dom.Node) uint64 {
 	if n.Tag() != "iframe" || !s.tree.Attached(n) || s.cfg.EnsureFrame == nil {
@@ -282,4 +276,23 @@ func (s *Sandbox) FrameSpec(id dom.NodeID) FrameSpec {
 		return FrameSpec{}
 	}
 	return s.frameSpec(n)
+}
+
+// MaxFrameSize is the largest window of an iframe, in CSS pixels.
+var MaxFrameSize = image.Pt(1920, 1200)
+
+// FrameSize is an iframe's size by its width and height attributes, which is
+// what it has until the page has been laid out.
+func (s *Sandbox) FrameSize(id dom.NodeID) image.Point {
+	n := s.tree.Node(id)
+	size := func(name string, otherwise, most int) int {
+		if n != nil {
+			v, _ := n.Attr(name)
+			if px, err := strconv.Atoi(v); err == nil && px > 0 {
+				return min(px, most)
+			}
+		}
+		return otherwise
+	}
+	return image.Pt(size("width", 300, MaxFrameSize.X), size("height", 150, MaxFrameSize.Y))
 }

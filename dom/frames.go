@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+// FrameImage is the picture that stands in for an iframe. A Height of 0 leaves
+// the height to the page's style.
 type FrameImage struct {
 	Source        string
 	Width, Height int
@@ -48,5 +50,9 @@ func (t *Tree) writeFrame(b *strings.Builder, n *Node, f FrameImage, openPopover
 		}
 		fmt.Fprintf(b, " %s=\"%s\"", a.Name, html.EscapeString(a.Value))
 	}
-	fmt.Fprintf(b, " id=\"%s\" src=\"%s\" width=\"%d\" height=\"%d\">", html.EscapeString(id), html.EscapeString(f.Source), f.Width, f.Height)
+	fmt.Fprintf(b, " id=\"%s\" src=\"%s\" width=\"%d\"", html.EscapeString(id), html.EscapeString(f.Source), f.Width)
+	if f.Height > 0 {
+		fmt.Fprintf(b, " height=\"%d\"", f.Height)
+	}
+	b.WriteString(">")
 }
