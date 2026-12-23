@@ -279,7 +279,8 @@ func Disabled(n *Node) bool {
 }
 
 // Focusable reports whether the reader or a script can focus n: links with an
-// href, enabled controls (not hidden inputs), summary, and any [tabindex].
+// href, enabled controls (not hidden inputs), summary, a video or an iframe that
+// has something in it, and any other [tabindex].
 func Focusable(n *Node) bool {
 	if n == nil || n.kind != Element || Disabled(n) {
 		return false
@@ -288,6 +289,9 @@ func Focusable(n *Node) bool {
 		if typ, _ := n.Attr("type"); strings.EqualFold(typ, "hidden") {
 			return false
 		}
+	}
+	if n.tag == "iframe" {
+		return n.hasFrame
 	}
 	if _, ok := n.Attr("tabindex"); ok {
 		return true
@@ -302,6 +306,14 @@ func Focusable(n *Node) bool {
 		return n.hasSource() && n.composedRoot().videos
 	}
 	return false
+}
+
+// SetFrameFocusable makes an <iframe> focusable. The loop calls it while a live
+// document is in it.
+func (t *Tree) SetFrameFocusable(n *Node, on bool) {
+	if n != nil && n.tag == "iframe" {
+		n.hasFrame = on
+	}
 }
 
 // AllowVideos makes the document's <video> elements focusable while they have a

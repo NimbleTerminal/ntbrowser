@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,7 +23,7 @@ import (
 // Value are page-controlled text: the host passes anything it shows through
 // app.clean, and never shows Value for a password.
 type ControlInfo struct {
-	Kind        string // "", "link", "text", "password", "textarea", "checkbox", "radio", "select", "button"
+	Kind        string // "", "link", "text", "password", "textarea", "checkbox", "radio", "select", "button", "summary", "video", "iframe"
 	Label       string // accessible name, ≤ 80 runes
 	Value       string // current value of a text kind (the editor's seed)
 	MaxLength   int    // characters; 0 = none
@@ -43,6 +44,9 @@ type (
 		Control ControlInfo
 		Video   VideoTarget // of a focused <video>, else zero
 		User    bool
+		// InFrame says that the keys are inside the page's iframe Source, where
+		// Control has the focus, or the iframe itself when nothing in it has.
+		InFrame bool
 	}
 	// ValueMsg reports a script write to the focused control's value.
 	ValueMsg struct{ Source, Value string }
@@ -59,35 +63,46 @@ func (l *Loop) FocusNextAt(gen uint64, backward bool) {
 		if page == nil || page.killed || gen != 0 && (!l.FrameCurrent(gen) || page.Tree.Dirty()) {
 			return
 		}
-		order := l.focusOrder(page)
-		if len(order) == 0 {
+		if l.inFrame(page) {
+			// Which control is next does not depend on what is displayed, so an
+			// iframe that repaints all the time loses no key.
+			if child, _ := l.keysTo(page); child != nil {
+				child.FocusNext(backward)
+			}
 			return
 		}
-		cur := -1
-		for i, n := range order {
-			if n.ID() == page.Sandbox.Active() {
-				cur = i
-				break
-			}
-		}
-		var next int
-		switch {
-		case cur < 0 && backward:
-			next = len(order) - 1
-		case cur < 0:
-			next = 0
-		case backward:
-			next = (cur - 1 + len(order)) % len(order)
-		default:
-			next = (cur + 1) % len(order)
-		}
-		l.userFocus(page, order[next])
+		l.focusNext(page, backward)
 	})
+}
+
+// focusNext moves the focus within the page. An iframe's document gives it back
+// to its page at either end.
+func (l *Loop) focusNext(page *Page, backward bool) {
+	l.leaveFrame(page)
+	order := l.focusOrder(page)
+	cur := slices.IndexFunc(order, func(n *dom.Node) bool { return n.ID() == page.Sandbox.Active() })
+	next := cur + 1
+	if backward {
+		if next = cur - 1; cur < 0 {
+			next = len(order) - 1
+		}
+	}
+	if l.cfg.frameDepth > 0 && (next < 0 || next >= len(order)) {
+		l.send(frameLeftMsg{backward})
+		return
+	}
+	if len(order) == 0 {
+		return
+	}
+	n := order[(next+len(order))%len(order)]
+	l.userFocus(page, n)
+	l.showInFrame(page, n)
 }
 
 // focusOrder is HTML's sequential focus order over focusable elements with a
 // box in the last frame: positive tabindex ascending, then tree order;
-// tabindex < 0 is focusable by click or script only.
+// tabindex < 0 is focusable by click or script only. In an iframe, fields and
+// links are left out, since they do not work there yet.
 func (l *Loop) focusOrder(page *Page) []*dom.Node {
 	visible := map[string]bool{}
 	for _, b := range page.boxes {
@@ -104,6 +119,12 @@ func (l *Loop) focusOrder(page *Page) []*dom.Node {
 	dom.Walk(page.Tree.Root(), func(n *dom.Node) {
 		if !dom.Focusable(n) || !visible[anchor(n)] {
 			return
+		}
+		if l.cfg.frameDepth > 0 {
+			switch controlKind(n) {
+			case "text", "password", "textarea", "select", "link":
+				return
+			}
 		}
 		tab := 0
 		if raw, ok := n.Attr("tabindex"); ok {
@@ -233,6 +254,9 @@ func (l *Loop) reconcileFocus(page *Page) {
 		act = page.Sandbox.Active()
 	}
 	if act != page.lastFocus {
+		if page.frameFocus != 0 && page.frameFocus == page.lastFocus {
+			l.leaveFrame(page)
+		}
 		l.changeOnBlur(page, page.lastFocus) // script moved focus away from an edited field
 		page.lastFocus = act
 		l.sendFocus(page, false, true)
@@ -289,6 +313,12 @@ func (l *Loop) ActivateAt(gen uint64) {
 		if n == nil || !page.Tree.Attached(n) {
 			return
 		}
+		if l.inFrame(page) {
+			if child, shown := l.keysTo(page); child != nil {
+				child.ActivateAt(shown)
+			}
+			return
+		}
 		l.activate(page, n, page.Sandbox.NewPress())
 	})
 }
@@ -297,6 +327,11 @@ func (l *Loop) ActivateAt(gen uint64) {
 // no act of the reader is behind it.
 func (l *Loop) activate(page *Page, n *dom.Node, press jsvm.Press) {
 	switch kind := controlKind(n); kind {
+	case "iframe":
+		if l.enterFrame(page, n) {
+			child, _ := l.keysTo(page)
+			child.tryPost(child.tellFocus)
+		}
 	case "summary":
 		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Press: press})
 		l.report(ignoreDisabled(err))
@@ -731,8 +766,8 @@ func controlKind(n *dom.Node) string {
 	switch n.Tag() {
 	case "summary":
 		return "summary"
-	case "video":
-		return "video"
+	case "video", "iframe":
+		return n.Tag()
 	case "a":
 		if _, ok := n.Attr("href"); ok {
 			return "link"

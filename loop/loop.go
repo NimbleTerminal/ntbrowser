@@ -782,8 +782,8 @@ func (l *Loop) InputAt(gen uint64, key tea.KeyPressMsg) {
 			return
 		}
 		if l.page.frameFocus != 0 {
-			if shown, ok := l.page.displayedFrames[l.page.frameFocus]; ok && shown.frame.child != nil && shown.frame.revision == shown.revision {
-				shown.frame.child.InputAt(shown.generation, key)
+			if child, shown := l.keysTo(l.page); child != nil {
+				child.InputAt(shown, key)
 			}
 			return
 		}
@@ -921,8 +921,8 @@ func (l *Loop) clickAtFrame(gen uint64, area image.Rectangle, button dom.NodeID)
 		if button == 0 && l.clickFrame(area) {
 			return
 		}
-		l.page.frameFocus = 0
-		l.announceFrameFocus()
+		entered := l.inFrame(l.page)
+		l.leaveFrame(l.page)
 		var best *document.Box
 		for i := range l.page.boxes {
 			b := &l.page.boxes[i]
@@ -938,6 +938,9 @@ func (l *Loop) clickAtFrame(gen uint64, area image.Rectangle, button dom.NodeID)
 			target = l.page.Tree.ByID(best.Anchor)
 		}
 		if target == nil {
+			if entered {
+				l.sendFocus(l.page, true, false)
+			}
 			return
 		}
 		press := l.page.Sandbox.NewPress()

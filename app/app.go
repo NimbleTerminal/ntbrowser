@@ -543,7 +543,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		}
 		return m, nil
 	case loop.FrameFocusMsg:
-		if v.Gen == m.gen {
+		if m.loop.NavigationCurrent(v.Navigation) {
 			m.embeddedFocus = v.Active
 		}
 		return m, nil
@@ -1112,7 +1112,7 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 			switch v.String() {
 			case "esc":
 				m.embeddedFocus = false
-				m.loop.LeaveFrameFocus(m.gen)
+				m.loop.LeaveFrameFocus()
 				return v, nil, true
 			case "up", "down", "left", "right", "pgup", "pgdown", "home", "end":
 				if m.frameInputReady() {

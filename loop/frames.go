@@ -293,6 +293,8 @@ func (l *Loop) loadFrame(page *Page, f *childFrame, spec jsvm.FrameSpec) {
 	f.generation = 0
 	f.pending = true
 	f.address = ""
+	// Until it is known whether another document comes, an iframe that had the
+	// focus keeps it.
 	revision := f.revision
 	ctx, cancel := context.WithCancel(page.ctx)
 	f.cancel = cancel
@@ -307,6 +309,7 @@ func (l *Loop) loadFrame(page *Page, f *childFrame, spec jsvm.FrameSpec) {
 			}
 			if err != nil {
 				f.pending = false
+				page.Tree.SetFrameFocusable(page.Tree.Node(spec.Node), false)
 				l.report(fmt.Errorf("iframe: %w", err))
 				_, e := page.Sandbox.Dispatch(jsvm.Event{Type: "error", Target: spec.Node, NoBubble: true, NonCancelable: true})
 				l.report(e)
@@ -341,6 +344,7 @@ func (l *Loop) loadFrame(page *Page, f *childFrame, spec jsvm.FrameSpec) {
 			cfg.SubresourceTransport = func(string) subres.Transport { return subFetcher }
 			child := New(ctx, cfg, frameSink{parent: l, page: page, frame: f, revision: revision})
 			f.child = child
+			page.Tree.SetFrameFocusable(page.Tree.Node(spec.Node), true)
 			if !spec.HasSrcdoc && spec.Src != "" && spec.Src != "about:blank" {
 				f.address = base
 			}
@@ -537,8 +541,7 @@ func (l *Loop) reconcileFrames() {
 			l.cfg.frameHub.remove(f.id)
 			delete(p.frames, node)
 			if p.frameFocus == node {
-				p.frameFocus = 0
-				l.announceFrameFocus()
+				l.leaveFrame(p)
 			}
 			p.Tree.MarkDirty()
 		}
@@ -592,6 +595,20 @@ func (s frameSink) Send(msg tea.Msg) {
 			s.frame.pending = false
 			_, err := s.page.Sandbox.Dispatch(jsvm.Event{Type: "load", Target: s.frame.spec.Node, NoBubble: true, NonCancelable: true})
 			s.parent.report(err)
+		case FocusMsg:
+			// The page has the iframe's own anchor and the focused control's kind
+			// and name, never a value or an id of the document inside.
+			if n := s.page.Tree.Node(s.frame.spec.Node); n != nil && s.parent.inFrame(s.page) && s.page.frameFocus == n.ID() {
+				inside := ControlInfo{Kind: m.Control.Kind, Label: m.Control.Label}
+				if m.Source == "" {
+					inside = controlInfo(s.page.Tree, n)
+				}
+				s.parent.send(FocusMsg{Source: dom.AnchorID(s.page.Tree, n), Control: inside, Video: m.Video, User: m.User, InFrame: true})
+			}
+		case frameLeftMsg:
+			if s.parent.inFrame(s.page) && s.page.frameFocus == s.frame.spec.Node {
+				s.parent.focusNext(s.page, m.backward)
+			}
 		case LogMsg:
 			if strings.HasPrefix(m.Line, "parse:") {
 				s.frame.pending = false
@@ -682,15 +699,13 @@ func (l *Loop) clickFrame(area image.Rectangle) bool {
 			continue
 		}
 		shown, ok := p.displayedFrames[n.ID()]
-		if !ok || shown.frame.child == nil || shown.frame.revision != shown.revision || shown.frame.generation != shown.generation {
+		if !ok || shown.frame.child == nil || shown.frame.revision != shown.revision || shown.frame.generation != shown.generation || !l.enterFrame(p, n) {
 			return true
 		}
 		width, height := max(1, b.Bounds.Dx()), max(1, b.Bounds.Dy())
 		bounds := shown.image.Bounds()
 		x := (area.Min.X - b.Bounds.Min.X) * bounds.Dx() / width
 		y := (area.Min.Y - b.Bounds.Min.Y) * bounds.Dy() / height
-		p.frameFocus = n.ID()
-		l.announceFrameFocus()
 		shown.frame.child.ClickAtFrame(shown.generation, image.Rect(x, y, x+1, y+1).Add(shown.offset))
 		return true
 	}

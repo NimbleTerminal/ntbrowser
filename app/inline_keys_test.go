@@ -270,7 +270,7 @@ func TestInlineKeysAfterAClickInAnIframe(t *testing.T) {
 			t.Parallel()
 			site := newVideoSite(t)
 			site.page("/", framed("f", "/embed")+`<button>x</button><p style="height:4000px">x`)
-			site.page("/embed", element("/live.m3u8", `addEventListener('scroll', () => console.log('inner scroll'))`)+`<p style="height:4000px">x`)
+			site.page("/embed", element("/live.m3u8", `addEventListener('scroll', () => console.log('inner scroll'))`)+`<button>in</button><p style="height:4000px">x`)
 			r := liveApp(t, liveProfile(), site.URL+"/", glynx)
 			r.click("f")
 			r.playing()
@@ -305,14 +305,9 @@ func TestInlineKeysAfterAClickInAnIframe(t *testing.T) {
 			if r.m.player.keys {
 				t.Fatal("the video keeps the keys")
 			}
-			r.until("the page's focus", func() bool { return r.m.focus.Control.Label == "x" })
+			r.until("focus on what follows in the iframe", func() bool { return r.m.focus.InFrame && r.m.focus.Control.Label == "in" })
 			at = r.origin()
-			r.m.embeddedFocus = true
-			r.until("the iframe to scroll", func() bool {
-				r.key(keyDown)
-				r.idle(20 * time.Millisecond)
-				return strings.Contains(strings.Join(r.logs, "\n"), "inner scroll")
-			})
+			r.pressLog(keyDown, "inner scroll")
 			if r.origin() != at {
 				t.Error("the page scrolled as well")
 			}

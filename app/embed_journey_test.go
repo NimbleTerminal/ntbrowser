@@ -4,6 +4,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"nimbleterminal.dev/ntbrowser/loop"
 )
 
 // embedPage behaves as an embedded player for an event does: it counts down,
@@ -48,17 +51,24 @@ else {
 }
 </script>`
 
-func TestEmbedJourney(t *testing.T) {
-	t.Parallel()
-	site, other := newVideoSite(t), newVideoSite(t)
-	var stage atomic.Value
+// embedSite serves the page and, from another origin, the player. It returns the
+// stage of the event.
+func embedSite(site, other *videoSite) *atomic.Value {
+	stage := new(atomic.Value)
 	stage.Store("countdown")
 	other.mux.HandleFunc("/stage", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(stage.Load().(string))) })
 	other.mux.HandleFunc("/embed", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte(strings.Replace(embedPage, "{STAGE}", stage.Load().(string), 1)))
 	})
-	site.page("/", `<h1>New Year's Eve</h1><iframe id=f src="`+other.URL+`/embed" style="width:100%; aspect-ratio:16/9; border:0"></iframe><p>after`)
+	site.page("/", `<h1>New Year's Eve</h1><iframe id=f title="Ball drop" src="`+other.URL+`/embed" style="width:100%; aspect-ratio:16/9; border:0"></iframe><p>after`)
+	return stage
+}
+
+func TestEmbedJourney(t *testing.T) {
+	t.Parallel()
+	site, other := newVideoSite(t), newVideoSite(t)
+	stage := embedSite(site, other)
 	r := live(t, liveProfile(), site.URL+"/")
 
 	r.log("stage countdown")
@@ -80,5 +90,53 @@ func TestEmbedJourney(t *testing.T) {
 	r.log("playing true,true,true")
 	if slices.Contains(r.logs, "iframe: no HLS") || other.count("/embed") != 2 {
 		t.Errorf("console %q, %d loads", r.logs, other.count("/embed"))
+	}
+}
+
+// The same, without a mouse. The reader waits inside the iframe, which loads
+// itself again when the event begins.
+func TestEmbedJourneyByKeyboard(t *testing.T) {
+	t.Parallel()
+	for _, glynx := range []bool{false, true} {
+		t.Run(fmt.Sprintf("glynx=%v", glynx), func(t *testing.T) {
+			t.Parallel()
+			site, other := newVideoSite(t), newVideoSite(t)
+			stage := embedSite(site, other)
+			r := liveApp(t, liveProfile(), site.URL+"/", glynx)
+			r.log("stage countdown")
+			next := keyTab
+			if glynx {
+				next = keyDown
+			}
+			r.focusOn(next, "Ball drop")
+			r.press(keyEnter, "the way in", func() bool { return r.m.embeddedFocus })
+			stage.Store("live")
+			r.log("stage live")
+			r.log("button")
+			r.focusOn(keyTab, "Play")
+			starts := func() bool { return r.m.player != nil || r.m.loadingVideo != nil }
+			r.press(keyEnter, "a start", starts)
+			r.log("playing true,true,true")
+			r.log("started")
+			p := r.m.player
+			if !p.inline() || !p.keys || other.count("/embed") != 2 || len(r.m.history) != 1 {
+				t.Fatalf("%+v, %d loads", p, other.count("/embed"))
+			}
+			r.key(keySpace)
+			if p.playing {
+				t.Error("Space does not pause")
+			}
+			r.key(keyEsc) // the video ends, the reader is still in the iframe
+			if r.m.player != nil || !r.m.embeddedFocus {
+				t.Fatal("Esc")
+			}
+			r.press(keyTab, "focus on the video", func() bool { return r.m.focus.Video != (loop.VideoTarget{}) })
+			r.press(keyEnter, "a start", starts)
+			r.log("playing true,true,true")
+			r.key(keyTab) // from the video to its document
+			if r.m.player.keys || !r.m.embeddedFocus {
+				t.Error("Tab does not give the keys back")
+			}
+		})
 	}
 }

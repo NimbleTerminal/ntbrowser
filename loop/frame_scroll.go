@@ -103,7 +103,14 @@ func (l *Loop) routeFrameScroll(area image.Rectangle, delta image.Point) bool {
 		if !child.routeFrameScroll(local, delta) {
 			child.setFrameScroll(child.page.frameScroll.Add(delta))
 		}
-		p.frameFocus = n.ID()
+		if p.frameFocus != n.ID() { // the scrolling keys go there; the focus stays
+			entered := l.inFrame(p)
+			l.leaveFrame(p)
+			p.frameFocus = n.ID()
+			if entered {
+				l.sendFocus(p, true, false)
+			}
+		}
 		l.announceFrameFocus()
 		return true
 	}
@@ -125,22 +132,14 @@ func (l *Loop) frameRegions(p *Page) []image.Rectangle {
 // FrameFocusMsg lets the UI keep navigation keys inside a clicked frame while
 // retaining its own quit, address, and search controls.
 type FrameFocusMsg struct {
-	Gen    uint64
-	Active bool
+	Navigation uint64
+	Active     bool
 }
 
 func (l *Loop) announceFrameFocus() {
 	if l.cfg.frameDepth == 0 && l.page != nil {
-		l.send(FrameFocusMsg{Gen: l.page.frameGen, Active: l.page.frameFocus != 0})
+		l.send(FrameFocusMsg{Navigation: l.page.debugNavigation, Active: l.page.frameFocus != 0})
 	}
-}
-func (l *Loop) LeaveFrameFocus(gen uint64) {
-	l.tryPost(func() {
-		if l.page != nil && l.page.frameGen == gen {
-			l.page.frameFocus = 0
-			l.announceFrameFocus()
-		}
-	})
 }
 func (l *Loop) ScrollFocusedFrameAt(gen uint64, key string) {
 	l.tryPost(func() {

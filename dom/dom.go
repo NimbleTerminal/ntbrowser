@@ -116,6 +116,7 @@ type Node struct {
 	// Box.Anchor / Result.Anchors can be mapped back to a NodeID on hit test.
 	listeners map[string]struct{}
 	form      *formState  // nil until a control's state changes (forms.go)
+	hasFrame  bool        // of an <iframe>: a document is in it, so it can take the focus
 	videos    bool        // of the document node: the profile lets the reader focus a <video>
 	shape     image.Point // of a <video>'s picture, once known (SetVideoShape)
 }

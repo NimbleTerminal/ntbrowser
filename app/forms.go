@@ -61,6 +61,13 @@ func (m *Model) onFocus(f loop.FocusMsg) tea.Cmd {
 		}
 		return tea.Batch(m.applyRing(false), m.resizeIfPanel(wasPanel))
 	}
+	if f.InFrame { // the page's own focus is on the iframe, and nothing in it is edited here
+		m.mode = modeBrowse
+		if m.loadingVideo == nil { // whose message may have come first
+			m.setStatus(statusFocus, "focus: "+m.label())
+		}
+		return tea.Batch(m.applyRing(false), m.resizeIfPanel(wasPanel))
+	}
 	cmds := []tea.Cmd{m.applyRing(true)}
 	m.setStatus(statusFocus, "focus: "+m.label())
 	switch {
@@ -277,6 +284,15 @@ func (m *Model) formKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 			return true, nil
 		}
 		switch kind := m.focus.Control.Kind; {
+		case kind == "iframe" && !m.focus.InFrame: // the way in is no key for its document
+			if m.frameInputReady() {
+				m.loop.ActivateAt(m.gen)
+			}
+			return true, nil
+		case m.focus.InFrame:
+			if m.frameInputReady() {
+				m.loop.ActivateAt(m.gen)
+			}
 		case isTextKind(kind):
 			return true, m.startEditWithResize()
 		case kind == "select":
