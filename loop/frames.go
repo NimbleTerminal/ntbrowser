@@ -166,13 +166,18 @@ type childFrame struct {
 	// it has none of its own (srcdoc, about:blank) and reports its page's.
 	address    string
 	reloadedAt time.Time
+	videos     []VideoBox // in the frame that image shows
 }
+
+// framePresentation is a child's picture with what belongs to the same frame of
+// the child.
 type framePresentation struct {
 	offset     image.Point
 	revision   uint64
 	frame      *childFrame
 	image      image.Image
 	generation uint64
+	videos     []VideoBox
 }
 
 func (l *Loop) setupFrameRealm(page *Page, cfg *jsvm.Config) {
@@ -579,6 +584,7 @@ func (s frameSink) Send(msg tea.Msg) {
 				s.frame.image = m.FrameImage
 				s.frame.offset = m.FrameOrigin
 				s.frame.generation = m.Gen
+				s.frame.videos = m.Videos
 				s.page.Tree.MarkDirty()
 			}
 		case documentLoadedMsg:
@@ -659,7 +665,7 @@ func (l *Loop) frameImages(p *Page, opts *document.Options) (map[dom.NodeID]dom.
 		}
 		html[node] = dom.FrameImage{Source: key, Width: size.X, Height: size.Y}
 		if f.image != nil {
-			shown[node] = framePresentation{f.offset, f.revision, f, f.image, f.generation}
+			shown[node] = framePresentation{f.offset, f.revision, f, f.image, f.generation, f.videos}
 		}
 	}
 	return html, shown

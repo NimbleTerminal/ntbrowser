@@ -58,6 +58,7 @@ type (
 		ButtonNodes  map[string]dom.NodeID
 		LinkNodes    map[string]dom.NodeID // serialized anchor to node in this document snapshot
 		FrameImage   image.Image
+		Videos       []VideoBox // those that can play, of the page and its iframes
 		FrameOrigin  image.Point
 		FrameRegions []image.Rectangle
 		Painted      *nthtml.PaintedResult // CSS layout and initial band, installed atomically
@@ -1252,15 +1253,20 @@ func (l *Loop) startRender() {
 	}
 	linkNodes := make(map[string]dom.NodeID)
 	buttonNodes := make(map[string]dom.NodeID)
+	videoNodes := make(map[string]*dom.Node)
 	anchorName := page.Tree.Anchors()
 	dom.Walk(page.Tree.Root(), func(n *dom.Node) {
 		if n.Tag() == "a" {
 			linkNodes[anchorName(n)] = n.ID()
 		} else if controlKind(n) == "button" && !dom.Disabled(n) {
 			buttonNodes[anchorName(n)] = n.ID()
+		} else if n.Tag() == "iframe" || n.Tag() == "video" && dom.Focusable(n) {
+			if name := anchorName(n); videoNodes[name] == nil {
+				videoNodes[name] = n
+			}
 		}
 	})
-	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, frameHeight: l.cfg.FrameHeight, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
+	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, videoNodes: videoNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, frameHeight: l.cfg.FrameHeight, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
 	l.renderJobs <- func(worker *paintWorker) {
 		l.renderFrame(f, worker)
 		if f.res != nil && len(f.measurements) > 0 {
@@ -1282,6 +1288,7 @@ func (l *Loop) startRender() {
 type frameJob struct {
 	buttonNodes  map[string]dom.NodeID
 	linkNodes    map[string]dom.NodeID
+	videoNodes   map[string]*dom.Node // and iframes, which may hold videos
 	measurements map[string]dom.NodeID
 	clientRects  map[dom.NodeID]image.Rectangle
 	// The snapshot: immutable copies of what the page looked like.
@@ -1490,7 +1497,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 		f.page.sentTitle = title
 		l.send(TitleMsg{title})
 	}
-	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
+	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Videos: l.videoBoxes(f), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
 	if f.err == nil && !f.page.killed && l.cfg.Profile.ScriptsOn() {
 		l.report(f.page.Sandbox.DeliverResizes())
 	}

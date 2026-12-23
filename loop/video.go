@@ -5,6 +5,7 @@ package loop
 
 import (
 	"errors"
+	"image"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,16 @@ type VideoTarget struct {
 	Navigation, Frame, Revision uint64 // Frame 0 is the top page
 	Node                        dom.NodeID
 }
+
+// VideoBox is where a frame shows a <video>, in document pixels of the page
+// that the frame is of: Bounds is the whole box, and Clip the part of it that
+// the page and its iframes let through, empty when it is scrolled out of sight.
+type VideoBox struct {
+	Target       VideoTarget
+	Bounds, Clip image.Rectangle
+}
+
+const maxVideoBoxes = 64
 
 // VideoMsg is what a document wants of the player. Only an act of the reader
 // makes a VideoPlay (jsvm.Press). Its Start is 0 when the document has no
@@ -134,6 +145,54 @@ func (l *Loop) videoTarget(page *Page, node dom.NodeID) VideoTarget {
 	return t
 }
 
+// videoBoxes finds the videos of a finished frame. Those in iframes come from
+// the child's frame whose picture this one shows, never from a newer one, and
+// are mapped like a click on that picture (clickFrame).
+func (l *Loop) videoBoxes(f *frameJob) []VideoBox {
+	if len(f.videoNodes) == 0 || f.useChunks || f.res == nil || f.err != nil {
+		return nil
+	}
+	var out []VideoBox
+	seen := map[*dom.Node]bool{}
+	for _, b := range f.res.Boxes {
+		n := f.videoNodes[b.Anchor]
+		if n == nil || seen[n] || b.Tag == "anchor" || b.Bounds.Empty() {
+			continue
+		}
+		seen[n] = true
+		clip := b.Bounds
+		if !b.Clip.Empty() {
+			clip = clip.Intersect(b.Clip)
+		}
+		if n.Tag() == "video" {
+			out = append(out, VideoBox{l.videoTarget(f.page, n.ID()), b.Bounds, clip})
+			continue
+		}
+		shown, ok := f.frameImages[n.ID()]
+		if !ok {
+			continue
+		}
+		for _, v := range shown.videos {
+			out = append(out, VideoBox{v.Target, shown.onPage(v.Bounds, b.Bounds), shown.onPage(v.Clip, b.Bounds).Intersect(clip)})
+		}
+	}
+	return out[:min(len(out), maxVideoBoxes)]
+}
+
+// onPage maps a part of a child's document to the page that shows the child's
+// picture in the box at.
+func (p framePresentation) onPage(r, at image.Rectangle) image.Rectangle {
+	if r.Empty() {
+		return image.Rectangle{}
+	}
+	size := p.image.Bounds().Size()
+	point := func(q image.Point) image.Point {
+		q = q.Sub(p.offset)
+		return at.Min.Add(image.Pt(q.X*at.Dx()/max(1, size.X), q.Y*at.Dy()/max(1, size.Y)))
+	}
+	return image.Rectangle{Min: point(r.Min), Max: point(r.Max)}
+}
+
 // pressVideo is the default action of the reader's press on a <video>.
 func (l *Loop) pressVideo(page *Page, n *dom.Node, press jsvm.Press) {
 	err := page.Sandbox.StartVideo(n.ID(), press)
@@ -221,12 +280,15 @@ func (l *Loop) takeVideoStates() {
 	l.videoState.states = nil
 	l.videoState.Unlock()
 	page := l.page
-	if page == nil || page.killed {
+	if page == nil {
 		return
 	}
 	for t, st := range states {
 		if t == l.videoTarget(page, t.Node) {
-			l.report(ignoreDisabled(page.Sandbox.SetVideo(t.Node, st)))
+			page.Tree.SetVideoShape(page.Tree.Node(t.Node), st.Width, st.Height)
+			if !page.killed {
+				l.report(ignoreDisabled(page.Sandbox.SetVideo(t.Node, st)))
+			}
 		} else if l.cfg.frameID == 0 && t.Navigation == page.debugNavigation && l.cfg.frameHub != nil {
 			if to := l.cfg.frameHub.find(t.Frame, t.Revision); to != nil {
 				to.SetVideo(t, st)
