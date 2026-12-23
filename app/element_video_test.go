@@ -124,6 +124,7 @@ func framed(id, src string) string {
 }
 
 func TestElementPlays(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"/clip.mp4", "/live.m3u8"} {
 		for _, inFrame := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s framed=%v", src, inFrame), func(t *testing.T) {
@@ -159,6 +160,7 @@ func TestElementPlays(t *testing.T) {
 }
 
 func TestElementAuthority(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		nav      NavMode
 		hosts    []string
@@ -201,8 +203,10 @@ func TestElementAuthority(t *testing.T) {
 }
 
 func TestElementPrompt(t *testing.T) {
+	t.Parallel()
 	prompted := func(t *testing.T, src, script string, handle func(*videoSite)) (*liveRig, *videoSite, *videoSite) {
 		t.Helper()
+		t.Parallel()
 		site, other := newVideoSite(t), newVideoSite(t)
 		if handle != nil {
 			handle(other)
@@ -307,6 +311,7 @@ func TestElementPrompt(t *testing.T) {
 		}
 	})
 	t.Run("it covers no other prompt", func(t *testing.T) {
+		t.Parallel()
 		site, other := newVideoSite(t), newVideoSite(t)
 		site.page("/", element(other.URL+"/clip.mp4", ""))
 		p := liveProfile()
@@ -336,6 +341,7 @@ func TestElementPrompt(t *testing.T) {
 }
 
 func TestElementAnswerMustBeMedia(t *testing.T) {
+	t.Parallel()
 	answer := func(typ string, status int) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) { // the site is closed, and waits for this, before the test ends
 			w.Header().Set("Content-Type", typ)
@@ -374,6 +380,7 @@ func TestElementAnswerMustBeMedia(t *testing.T) {
 }
 
 func TestElementAddress(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"file:///etc/hosts", "data:video/mp4;base64,AAAA", "blob:https://example.test/1", "javascript:alert(1)"} {
 		site := newVideoSite(t)
 		site.page("/", element(src, ""))
@@ -387,6 +394,7 @@ func TestElementAddress(t *testing.T) {
 }
 
 func TestFramedVideoSendsNoCookies(t *testing.T) {
+	t.Parallel()
 	for _, inFrame := range []bool{true, false} {
 		t.Run(fmt.Sprintf("framed=%v", inFrame), func(t *testing.T) {
 			t.Parallel()
@@ -436,6 +444,7 @@ func TestFramedVideoSendsNoCookies(t *testing.T) {
 }
 
 func TestElementStopsWhileLoading(t *testing.T) {
+	t.Parallel()
 	for name, leave := range map[string]func(*liveRig){
 		"esc":    func(r *liveRig) { r.key(tea.KeyPressMsg{Code: tea.KeyEscape}) },
 		"reload": func(r *liveRig) { r.key(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}) },
@@ -483,6 +492,7 @@ func TestElementStopsWhileLoading(t *testing.T) {
 }
 
 func TestTwoFramesTakeTurns(t *testing.T) {
+	t.Parallel()
 	site := newVideoSite(t)
 	site.page("/", framed("a", "/embed?a")+framed("b", "/embed?b"))
 	site.page("/embed", element("/live.m3u8", `for (const e of ['playing', 'pause', 'timeupdate']) v.addEventListener(e, () => console.log(location.search + ' ' + e))`))
@@ -507,6 +517,7 @@ func TestTwoFramesTakeTurns(t *testing.T) {
 }
 
 func TestElementEndAndFailureUncoverThePage(t *testing.T) {
+	t.Parallel()
 	set := func(r *liveRig, st ntmediabox.State) { r.d.mu.Lock(); r.d.state = st; r.d.mu.Unlock() }
 	fail := func(r *liveRig) { r.d.smu.Lock(); r.d.fail = "broken"; r.d.smu.Unlock() }
 	for name, c := range map[string]struct {
@@ -546,6 +557,7 @@ func TestElementEndAndFailureUncoverThePage(t *testing.T) {
 		})
 	}
 	t.Run("a stall does not", func(t *testing.T) {
+		t.Parallel()
 		site := newVideoSite(t)
 		site.page("/", element("/live.m3u8", `v.addEventListener('waiting', () => console.log('waiting ' + v.paused))`))
 		r := live(t, liveProfile(), site.URL+"/")
@@ -562,6 +574,7 @@ func TestElementEndAndFailureUncoverThePage(t *testing.T) {
 
 // Whatever takes the video away ends the requests of its stream as well.
 func TestElementStopReasons(t *testing.T) {
+	t.Parallel()
 	after := func(script string) string {
 		return `v.addEventListener('playing', () => setTimeout(() => { ` + script + ` }, 50))`
 	}
@@ -614,8 +627,10 @@ func TestElementStopReasons(t *testing.T) {
 }
 
 func TestScriptPauseAndSeek(t *testing.T) {
+	t.Parallel()
 	const script = `let n = 0; v.addEventListener('playing', () => { if (++n === 1) setTimeout(() => { v.currentTime = 25; console.log('at ' + v.currentTime); v.pause() }, 50) });`
 	t.Run("file", func(t *testing.T) {
+		t.Parallel()
 		site := newVideoSite(t)
 		site.page("/", element("/clip.mp4", script))
 		r := live(t, liveProfile(), site.URL+"/")
@@ -634,6 +649,7 @@ func TestScriptPauseAndSeek(t *testing.T) {
 		}
 	})
 	t.Run("stream", func(t *testing.T) {
+		t.Parallel()
 		site := newVideoSite(t)
 		recorded := recordedSite(12)
 		site.live.Live, site.live.Window, site.live.Count, site.live.Target, site.live.Length = false, 0, 12, recorded.Target, recorded.Length
@@ -651,6 +667,7 @@ func TestScriptPauseAndSeek(t *testing.T) {
 		}
 	})
 	t.Run("the reader's pause", func(t *testing.T) {
+		t.Parallel()
 		site := newVideoSite(t)
 		site.page("/", element("/live.m3u8", ""))
 		r := live(t, liveProfile(), site.URL+"/")

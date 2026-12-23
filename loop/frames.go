@@ -351,7 +351,12 @@ func (l *Loop) loadFrame(page *Page, f *childFrame, spec jsvm.FrameSpec) {
 
 // childLimits gives an iframe the smaller of its page's limit and its own. The
 // renderer's limits stay above the tree's, or it would refuse pages that the
-// tree accepted.
+// tree accepted. Its own were measured on 2026-12-23 with the Times Square New
+// Year's Eve player, a small page (60 nodes, 128 KB) made by a large framework:
+// one turn of its script takes 50 to 100 ms on a fast machine, and several
+// times that on a slow one; it adds more than 256 listeners, which React does
+// once for every kind of event, and has more than 1024 CSS rules; and the page
+// with its style sheets is a little under 256 KB, too near to that limit.
 func childLimits(page Config) Config {
 	least := func(limit, otherwise, most int) int {
 		if limit <= 0 {
@@ -362,19 +367,19 @@ func childLimits(page Config) Config {
 	cfg := page
 	r, d := page.RenderLimit, document.DefaultLimits
 	cfg.RenderLimit = document.Limits{
-		Bytes:        least(r.Bytes, d.Bytes, 1<<20),
-		Nodes:        least(r.Nodes, d.Nodes, 5000),
-		Depth:        least(r.Depth, d.Depth, 60),
-		Rules:        least(r.Rules, 4096, 4096),
+		Bytes:        least(r.Bytes, d.Bytes, 512<<10),
+		Nodes:        least(r.Nodes, d.Nodes, 2500),
+		Depth:        least(r.Depth, d.Depth, 40),
+		Rules:        least(r.Rules, 2048, 2048),
 		Pixels:       least(r.Pixels, d.Pixels, jsvm.MaxFrameSize.X*jsvm.MaxFrameSize.Y),
 		Height:       least(r.Height, d.Height, 16384),
 		LayoutHeight: least(r.LayoutHeight, d.LayoutHeight, 16384),
 	}
-	cfg.DOMLimits.Nodes = min(least(page.DOMLimits.Nodes, dom.DefaultLimits.Nodes, 4000), cfg.RenderLimit.Nodes*4/5)
-	cfg.DOMLimits.Depth = min(least(page.DOMLimits.Depth, dom.DefaultLimits.Depth, 48), cfg.RenderLimit.Depth*4/5)
-	cfg.DOMLimits.TotalBytes = min(least(page.DOMLimits.TotalBytes, dom.DefaultLimits.TotalBytes, 512<<10), cfg.RenderLimit.Bytes)
+	cfg.DOMLimits.Nodes = min(least(page.DOMLimits.Nodes, dom.DefaultLimits.Nodes, 2000), cfg.RenderLimit.Nodes*4/5)
+	cfg.DOMLimits.Depth = min(least(page.DOMLimits.Depth, dom.DefaultLimits.Depth, 32), cfg.RenderLimit.Depth*4/5)
+	cfg.DOMLimits.TotalBytes = min(least(page.DOMLimits.TotalBytes, dom.DefaultLimits.TotalBytes, 256<<10), cfg.RenderLimit.Bytes)
 	cfg.Script.Slice = time.Duration(least(int(page.Script.Slice), int(50*time.Millisecond), int(250*time.Millisecond)))
-	cfg.Script.MaxListeners = least(page.Script.MaxListeners, 1024, 1024)
+	cfg.Script.MaxListeners = least(page.Script.MaxListeners, 512, 512)
 	cfg.Script.MaxTimers = 32
 	cfg.Script.MaxMessages = 64
 	cfg.Script.MaxMessageBytes = 1 << 20

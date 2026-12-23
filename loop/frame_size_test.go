@@ -174,9 +174,9 @@ func TestFrameResizeNeverWaits(t *testing.T) {
 
 func TestChildLimits(t *testing.T) {
 	table := Config{
-		DOMLimits:   dom.Limits{Nodes: 4000, Depth: 48, TotalBytes: 512 << 10},
-		RenderLimit: document.Limits{Bytes: 1 << 20, Nodes: 5000, Depth: 60, Rules: 4096, Pixels: 1920 * 1200, Height: 16384, LayoutHeight: 16384},
-		Script:      jsvm.Config{Slice: 250 * time.Millisecond, MaxListeners: 1024},
+		DOMLimits:   dom.Limits{Nodes: 2000, Depth: 32, TotalBytes: 256 << 10},
+		RenderLimit: document.Limits{Bytes: 512 << 10, Nodes: 2500, Depth: 40, Rules: 2048, Pixels: 1920 * 1200, Height: 16384, LayoutHeight: 16384},
+		Script:      jsvm.Config{Slice: 250 * time.Millisecond, MaxListeners: 512},
 	}
 	same := func(t *testing.T, got, want Config) {
 		t.Helper()
@@ -205,7 +205,7 @@ func TestChildLimits(t *testing.T) {
 	// The renderer takes whatever the tree takes, also when only its own limit
 	// is low.
 	low := large
-	low.RenderLimit.Nodes, low.RenderLimit.Depth, low.RenderLimit.Bytes = 2000, 40, 128<<10
+	low.RenderLimit.Nodes, low.RenderLimit.Depth, low.RenderLimit.Bytes = 1000, 20, 128<<10
 	got := childLimits(low)
 	if got.DOMLimits.Nodes >= got.RenderLimit.Nodes || got.DOMLimits.Depth >= got.RenderLimit.Depth || got.DOMLimits.TotalBytes > got.RenderLimit.Bytes {
 		t.Fatalf("tree %+v, renderer %+v", got.DOMLimits, got.RenderLimit)
@@ -213,7 +213,7 @@ func TestChildLimits(t *testing.T) {
 
 	styled := large
 	styled.DOMLimits.ExternalStyleBytes = 4 << 20
-	if got := New(t.Context(), childLimits(styled), make(chanSink, 1)).cfg; got.DOMLimits.ExternalStyleBytes != 512<<10 {
+	if got := New(t.Context(), childLimits(styled), make(chanSink, 1)).cfg; got.DOMLimits.ExternalStyleBytes != 256<<10 {
 		t.Fatalf("stylesheets may have %d bytes", got.DOMLimits.ExternalStyleBytes)
 	}
 }
@@ -241,7 +241,7 @@ func TestFrameAcceptsWhatItsTreeAccepts(t *testing.T) {
 			spans += step
 		}
 	}
-	if depth < 40 || spans < 1900 {
+	if depth < 28 || spans < 950 {
 		t.Fatalf("the tree takes only depth %d and %d elements", depth, spans)
 	}
 	l.LoadPage(page(depth, spans), "https://example.test/", netpolicy.New(netpolicy.Policy{}))

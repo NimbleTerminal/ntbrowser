@@ -212,9 +212,7 @@ func TestStreamKeys(t *testing.T) {
 		if got := statusLines(r.m); !strings.Contains(got, "Space resume · End live edge") {
 			t.Errorf("help is %q", got)
 		}
-		if !r.d.saw("pause") {
-			t.Error("the helper goes on")
-		}
+		r.pump(t, func() bool { return r.d.saw("pause") }) // the helper hears of it a little later
 		press(r.m, tea.KeyPressMsg{Code: tea.KeyEnd})
 		r.status(t, "● LIVE")
 		press(r.m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // End has resumed, so this is a pause again

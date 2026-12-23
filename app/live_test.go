@@ -18,6 +18,7 @@ import (
 	"nimbleterminal.dev/ntmediabox"
 
 	"nimbleterminal.dev/ntbrowser/cookies"
+	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/loop"
 	"nimbleterminal.dev/ntbrowser/profile"
 )
@@ -60,7 +61,7 @@ func live(t *testing.T, p profile.Profile, start string) *liveRig {
 		case <-ctx.Done():
 		}
 	}
-	l := loop.New(ctx, loop.Config{Profile: p, Width: 640, MinFrame: 5 * time.Millisecond}, sinkFunc(send))
+	l := loop.New(ctx, loop.Config{Profile: p, Width: 640, MinFrame: 5 * time.Millisecond, Script: jsvm.Config{Slice: 250 * time.Millisecond}}, sinkFunc(send))
 	go l.Run()
 	r.m = New(l, p, Options{Start: start, Glynx: true, ProgramStatus: true, Cookies: cookies.New()})
 	a, b := net.Pipe()
@@ -229,7 +230,7 @@ func (r *liveRig) act(id string, click func(image.Point, image.Rectangle) bool) 
 	deadline := time.After(livePatience)
 	for r.acts == before {
 		if cell, area, ok := r.cellOf(id); ok && time.Now().After(again) && click(cell, area) {
-			again = time.Now().Add(500 * time.Millisecond)
+			again = time.Now().Add(200 * time.Millisecond)
 		}
 		select {
 		case msg := <-r.msgs:
