@@ -1,0 +1,144 @@
+// Copyright (c) 2026 Neomantra Corp. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
+
+package hls
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+const (
+	liveLead     = 3  // target durations between the start and the end of the playlist
+	maxOlder     = 3  // playlists in a row that may lag, as a cache's do
+	maxOlderSegs = 10 // and by how much, before it is another stream
+)
+
+// wantsList says whether the playlist is still worth asking for.
+func (s *Session) wantsList() bool {
+	if s.list == nil {
+		return true
+	}
+	full := s.pending() == nil && len(s.held) == maxHeld
+	return !s.list.Ended && (!s.paused || !full || s.jump)
+}
+
+func (s *Session) refresh(ctx context.Context, now time.Time) {
+	s.refreshed++
+	from := s.variant.URL
+	s.wg.Go(func() {
+		res := listResult{began: now}
+		r, err := s.cfg.Fetch(ctx, Request{URL: from, Kind: PlaylistRequest, Limit: MaxPlaylistBytes})
+		if err == nil {
+			var p Playlist
+			if p, err = Parse(r.Body, r.URL); err == nil && p.Media == nil {
+				err = broken("a list of qualities inside another")
+			}
+			res.media = p.Media
+		}
+		res.err = err
+		s.lists <- res
+	})
+}
+
+func (s *Session) onList(r listResult) error {
+	s.refreshed--
+	s.recheck = false
+	if r.err != nil {
+		s.lastErr = r.err
+		s.listFails++
+		if errors.Is(r.err, ErrRefused) || (s.list == nil && s.listFails >= maxTries) {
+			return r.err
+		}
+		wait := minRefresh
+		if s.list != nil {
+			wait = max(wait, s.list.Target/2)
+		}
+		s.refreshAt = r.began.Add(wait)
+		return nil
+	}
+	s.listFails = 0
+	s.adopt(r.media, r.began)
+	return nil
+}
+
+// adopt takes a newer playlist: RFC 8216 6.3.4 sets when to ask again, and
+// sequence numbers tie it to the one before.
+func (s *Session) adopt(m *Media, began time.Time) {
+	if s.list != nil {
+		s.origin += shift(s.list, m)
+	}
+	wait := m.Target / 2
+	if n := len(m.Segments); n > 0 {
+		if end := m.Segments[n-1].Seq + 1; end > s.newest || s.list == nil {
+			s.newest, wait = end, m.Target
+		}
+	}
+	s.list, s.listedAt = m, began
+	s.refreshAt = began.Add(max(wait, minRefresh))
+	if len(m.Segments) == 0 {
+		return
+	}
+	if !s.placed {
+		if s.live = !m.Ended; s.live {
+			s.next = m.Segments[s.liveStart()].Seq
+		} else {
+			s.next = m.Segments[0].Seq
+		}
+		s.placed = true
+		return
+	}
+	if !s.live {
+		return
+	}
+	first, end := m.Segments[0].Seq, m.Segments[len(m.Segments)-1].Seq+1
+	if s.older++; end >= s.next {
+		s.older = 0
+	}
+	switch {
+	case s.jump:
+		s.jump = false
+		if edge := s.origin + m.Segments[s.liveStart()].Start; s.pos+m.Target >= edge {
+			s.pause(false) // already there
+			return
+		}
+		s.paused = false
+		s.goLive()
+	case s.next < first, s.older >= maxOlder, end+maxOlderSegs < s.next:
+		s.goLive()
+	}
+}
+
+// goLive restarts at the live edge.
+func (s *Session) goLive() {
+	s.newest = s.list.Segments[len(s.list.Segments)-1].Seq + 1
+	s.cut(s.list.Segments[s.liveStart()].Seq)
+}
+
+// liveStart is the last segment that begins three target durations before the
+// end of the playlist, or the first one.
+func (s *Session) liveStart() int {
+	latest := length(s.list) - liveLead*s.list.Target
+	for i := len(s.list.Segments) - 1; i > 0; i-- {
+		if s.list.Segments[i].Start <= latest {
+			return i
+		}
+	}
+	return 0
+}
+
+// shift is how much later the first segment of b plays than that of a.
+func shift(a, b *Media) time.Duration {
+	if len(a.Segments) == 0 || len(b.Segments) == 0 {
+		return 0
+	}
+	from, to := a.Segments[0].Seq, b.Segments[0].Seq
+	switch {
+	case to >= from && to-from < uint64(len(a.Segments)):
+		return a.Segments[to-from].Start
+	case to < from && from-to < uint64(len(b.Segments)):
+		return -b.Segments[from-to].Start
+	}
+	return length(a) // nothing in common: call it the next thing to play
+}
