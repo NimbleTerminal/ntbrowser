@@ -466,9 +466,9 @@ func (f *Fetcher) read(ctx context.Context, r Request) (_ *OpenResponse, _ []byt
 	if r.Kind.media() && r.BodyLimit > 0 {
 		limit = r.BodyLimit
 	}
-	var buf bytes.Buffer
+	buf := new(bytes.Buffer)
 	if r.Kind.media() && o.Length > 0 {
-		buf.Grow(int(min(o.Length, limit)) + bytes.MinRead) // at once, not by doubling
+		buf = bytes.NewBuffer(make([]byte, 0, int(min(o.Length, limit))+bytes.MinRead)) // at once, not by doubling
 	}
 	if _, err := buf.ReadFrom(io.LimitReader(o.Body, limit+1)); err != nil {
 		return nil, nil, err
