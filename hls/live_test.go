@@ -60,7 +60,9 @@ func TestLiveWritesEachSegmentOnce(t *testing.T) {
 				t.Errorf("state %d: %+v", i, s)
 			}
 		}
-		if len(r.states) > 5 {
+		// Each second changes the time played and the buffer, and each segment
+		// the buffer again.
+		if len(r.states) > 3*394 {
 			t.Errorf("%d notifications for 394 s", len(r.states))
 		}
 	})

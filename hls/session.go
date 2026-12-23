@@ -90,13 +90,15 @@ func (p Phase) String() string {
 	return [...]string{"loading", "playing", "buffering", "stalled", "paused", "ended", "failed"}[p]
 }
 
-// State is what the reader is told. Position and Duration are for recordings,
-// in whole seconds.
+// State is what the reader is told, in whole seconds. Position and Duration are
+// for recordings.
 type State struct {
 	Phase              Phase
 	Live               bool
 	Position, Duration time.Duration
-	Height             int // of the quality being played; 0 when unknown
+	Played             time.Duration // how much has been shown, for a stream without a position
+	Buffered           time.Duration // held for after the position
+	Width, Height      int           // of the quality being played; 0 when unknown
 	Err                error
 }
 
@@ -157,6 +159,7 @@ type Session struct {
 	shown   bool // some stream has had a picture
 	paused  bool
 	pos     time.Duration
+	played  time.Duration
 	lastErr error
 	told    *State
 }
@@ -255,6 +258,10 @@ func (s *Session) Pause(on bool) { s.do(func() { s.pause(on) }) }
 
 // Step moves a recording by about d. A live stream has nowhere to step to.
 func (s *Session) Step(d time.Duration) { s.do(func() { s.step(d) }) }
+
+// Seek goes to a position in a recording: to the segment that holds it, since a
+// stream can only begin with a whole one.
+func (s *Session) Seek(to time.Duration) { s.do(func() { s.seek(to) }) }
 
 // Live goes to the live edge, and resumes if paused.
 func (s *Session) Live() {
@@ -376,8 +383,9 @@ func (s *Session) receive() error {
 		}
 		if !st.Loading {
 			if !e.started {
-				e.started, e.first, e.moved, s.shown = true, st.Position, time.Now(), true
+				e.started, e.first, e.position, e.moved, s.shown = true, st.Position, st.Position, time.Now(), true
 			}
+			s.played += max(st.Position-e.position, 0)
 			if st.Position != e.position {
 				e.position, e.moved = st.Position, time.Now()
 			}
@@ -490,7 +498,8 @@ func (s *Session) stalled(now time.Time) bool {
 }
 
 func (s *Session) state(now time.Time) State {
-	st := State{Live: s.live, Position: s.pos.Truncate(time.Second), Height: s.variant.Height}
+	st := State{Live: s.live, Position: s.pos.Truncate(time.Second), Played: s.played.Truncate(time.Second), Width: s.variant.Width, Height: s.variant.Height}
+	st.Buffered = max(s.end-s.pos, 0).Truncate(time.Second)
 	if !s.live && s.list != nil {
 		st.Duration = length(s.list).Truncate(time.Second)
 	}

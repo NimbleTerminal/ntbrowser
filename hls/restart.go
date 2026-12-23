@@ -27,12 +27,31 @@ func sameInit(a, b *Init) bool {
 
 // step cuts to another segment of a recording.
 func (s *Session) step(d time.Duration) {
+	s.cutTo(func(segs []Segment) (int, bool) { return stepTo(segs, s.pos, d) })
+}
+
+func (s *Session) seek(to time.Duration) {
+	s.cutTo(func(segs []Segment) (int, bool) { return segmentAt(segs, to) })
+}
+
+func (s *Session) cutTo(find func([]Segment) (index int, ok bool)) {
 	if s.live || s.list == nil {
 		return
 	}
-	if i, ok := stepTo(s.list.Segments, s.pos, d); ok {
+	if i, ok := find(s.list.Segments); ok {
 		s.cut(s.list.Segments[i].Seq)
 	}
+}
+
+// segmentAt finds the last segment that starts by the time at, or else the
+// first one there is.
+func segmentAt(segs []Segment, at time.Duration) (index int, ok bool) {
+	for i, s := range segs {
+		if !s.Gap && (!ok || s.Start <= at) {
+			index, ok = i, true
+		}
+	}
+	return index, ok
 }
 
 // stepTo finds the segment that holds pos+d. A stream can only begin with a
