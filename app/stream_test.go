@@ -299,9 +299,10 @@ func TestStreamStopsWithThePlayer(t *testing.T) {
 // A playlist that comes too late starts nothing.
 func TestStreamCancelledWhileLoading(t *testing.T) {
 	for name, leave := range map[string]func(*streamRig, string){
-		"esc":            func(r *streamRig, _ string) { press(r.m, tea.KeyPressMsg{Code: tea.KeyEscape}) },
-		"another link":   func(r *streamRig, url string) { r.m.admit(loop.NavigateMsg{Href: url + "/other"}) },
-		"the same twice": func(r *streamRig, url string) { r.m.admit(loop.NavigateMsg{Href: url + "/live.m3u8"}) },
+		"esc":             func(r *streamRig, _ string) { press(r.m, tea.KeyPressMsg{Code: tea.KeyEscape}) },
+		"esc, unanswered": func(r *streamRig, _ string) { press(r.m, tea.KeyPressMsg{Code: tea.KeyEscape}) },
+		"another link":    func(r *streamRig, url string) { r.m.admit(loop.NavigateMsg{Href: url + "/other"}) },
+		"the same twice":  func(r *streamRig, url string) { r.m.admit(loop.NavigateMsg{Href: url + "/live.m3u8"}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := liveSite()
@@ -312,7 +313,9 @@ func TestStreamCancelledWhileLoading(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 				io.WriteString(w, "#EXTM3U\n")
-				w.(http.Flusher).Flush()
+				if name != "esc, unanswered" {
+					w.(http.Flusher).Flush()
+				}
 				close(began)
 				select {
 				case <-release:
@@ -328,7 +331,7 @@ func TestStreamCancelledWhileLoading(t *testing.T) {
 			done := make(chan tea.Msg, 1)
 			go func() { done <- cmd() }()
 			<-began
-			for !r.m.downloading.Load() {
+			for name != "esc, unanswered" && !r.m.downloading.Load() {
 				time.Sleep(time.Millisecond)
 			}
 			leave(r, url)

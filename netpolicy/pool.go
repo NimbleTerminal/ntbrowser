@@ -73,6 +73,10 @@ func newTransport(allowPrivate bool) *http.Transport {
 		MaxIdleConnsPerHost: 6,
 		IdleConnTimeout:     30 * time.Second,
 		TLSHandshakeTimeout: 5 * time.Second,
+		// All requests to a host share one HTTP/2 connection. After sleep or a
+		// change of network it may be dead without a word: ask it when it is
+		// quiet, and before a request waiting for headers is given up.
+		HTTP2: &http.HTTP2Config{SendPingTimeout: 5 * time.Second, PingTimeout: 5 * time.Second},
 		// Resolve, vet every address, then dial the vetted IP. Vetting the
 		// hostname alone would allow DNS rebinding between check and connect.
 		// A reused connection stays on the address vetted when it was dialed.

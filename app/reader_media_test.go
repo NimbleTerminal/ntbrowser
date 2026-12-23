@@ -4,8 +4,11 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,5 +181,150 @@ func TestScriptNavigationToPageUnchanged(t *testing.T) {
 				t.Fatalf("still on %s; status %q", got, r.m.status.text)
 			}
 		})
+	}
+}
+
+// A navigation that leaves the page where it was, such as one to a video,
+// leaves the page's links working, too.
+func TestLinksWorkAfterNavigationThatKeepsThePage(t *testing.T) {
+	for name, end := range map[string]func(*Model){
+		"nothing to show": func(m *Model) { m.Update(pageLoadedMsg{seq: m.navSeq, line: "application/zip · can't display"}) },
+		"failed":          func(m *Model) { m.Update(pageLoadedMsg{seq: m.navSeq, err: errors.New("no")}) },
+		"cancelled":       func(m *Model) { m.Update(pageLoadedMsg{seq: m.navSeq, err: context.Canceled}) },
+		"stopped":         func(m *Model) { press(m, tea.KeyPressMsg{Code: tea.KeyEscape}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			sink := make(chanSink, 256)
+			l := loop.New(t.Context(), loop.Config{Profile: testLoopProfile, Width: 400, MinFrame: time.Millisecond}, sink)
+			go l.Run()
+			m := New(l, testLoopProfile, Options{})
+			m.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
+			m.current = mustURL(t, "https://example.test/")
+			m.documentNav = l.LoadPage(`<a id="nav" href="/next">Product</a>`, "https://example.test/", nil)
+			f := chunkAppFrame(t, m, sink)
+			for !m.frameInputReady() || f.Result.Bounds().Dx() != m.documentWidth() {
+				f = chunkAppFrame(t, m, sink)
+			}
+			cell := cellOf(t, m, f, "nav")
+			m.navigate("https://example.test/other", pushNew, reachAny, byReader)
+			end(m)
+			_, cmd := m.Update(tea.MouseClickMsg{X: cell.X, Y: cell.Y, Button: tea.MouseLeft})
+			drive(m, cmd)
+			_, cmd = m.Update(tea.MouseReleaseMsg{X: cell.X, Y: cell.Y, Button: tea.MouseLeft})
+			drive(m, cmd)
+			deadline := time.After(patience)
+			for {
+				select {
+				case <-deadline:
+					t.Fatal("the click did nothing")
+				case msg := <-sink:
+					if nav, ok := msg.(loop.NavigateMsg); ok {
+						if nav.Href != "https://example.test/next" {
+							t.Errorf("went to %s", nav.Href)
+						}
+						return
+					}
+					_, cmd = m.Update(msg)
+					drive(m, cmd)
+				}
+			}
+		})
+	}
+}
+
+// The same after a video or a stream has been watched.
+func TestPageIsCurrentAfterMedia(t *testing.T) {
+	srv := mediaSite(t)
+	r := videoModel(t, srv.URL)
+	onPage(t, r, srv.URL+"/page", profile.ScriptNavOrigin)
+	run(t, r.m, srv.URL+"/clip.mp4")
+	if r.m.player == nil {
+		t.Fatalf("no player: %q", r.m.status.text)
+	}
+	press(r.m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if scriptLocation(r.m, srv.URL+"/page2") == nil {
+		t.Errorf("after a video: %q", r.m.status.text)
+	}
+	url := serve(t, liveSite())
+	s := streamModel(t, url)
+	onPage(t, s.videoRig, url+"/page", profile.ScriptNavOrigin)
+	run(t, s.m, url+"/live.m3u8")
+	if s.m.player == nil {
+		t.Fatalf("no player: %q", s.m.status.text)
+	}
+	press(s.m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if scriptLocation(s.m, url+"/page2") == nil {
+		t.Errorf("after a stream: %q", s.m.status.text)
+	}
+}
+
+// Esc stops a navigation from its start, before the server has said a word.
+func TestEscStopsLoading(t *testing.T) {
+	release := make(chan struct{})
+	asked := make(chan struct{}, 1)
+	media := mediaSite(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow.mp4" {
+			asked <- struct{}{}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			r.URL.Path = "/clip.mp4"
+		}
+		media.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+
+	r := videoModel(t, srv.URL)
+	onPage(t, r, srv.URL+"/page", profile.ScriptNavOrigin)
+	done := make(chan tea.Msg, 1)
+	cmd := r.m.navigate(srv.URL+"/slow.mp4", pushNew, reachAny, byReader)
+	go func() { done <- cmd() }()
+	<-asked
+	press(r.m, esc)
+	if r.m.status.text != "stopped loading" || r.m.loadState != tea.ProgramStateIdle {
+		t.Errorf("status %q, state %v", r.m.status.text, r.m.loadState)
+	}
+	select {
+	case msg := <-done: // the request has ended, too
+		r.m.Update(msg)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request goes on")
+	}
+	close(release)
+	if r.m.player != nil || r.m.status.text != "stopped loading" {
+		t.Errorf("player %v, status %q", r.m.player, r.m.status.text)
+	}
+
+	// The answer was already on its way when Esc was pressed.
+	msg := r.m.navigate(srv.URL+"/clip.mp4", pushNew, reachAny, byReader)()
+	if v := msg.(pageLoadedMsg); v.video == "" {
+		t.Fatalf("%+v", v)
+	}
+	press(r.m, esc)
+	r.m.Update(msg)
+	if n := dirEntries(t, r.dir); r.m.player != nil || n != 0 {
+		t.Errorf("player %v, %d files left", r.m.player, n)
+	}
+
+	// What else needs Esc comes first; what comes next is not stopped.
+	cmd = r.m.navigate(srv.URL+"/clip.mp4", pushNew, reachAny, byReader)
+	r.m.pendingNav = "https://other.test/"
+	press(r.m, esc)
+	if r.m.pendingNav != "" || !strings.HasPrefix(r.m.status.text, "stayed on") {
+		t.Errorf("the question is still there: %q", r.m.status.text)
+	}
+	if r.m.Update(cmd()); r.m.player == nil {
+		t.Errorf("no player: %q", r.m.status.text)
+	}
+
+	// A page that has come belongs to the reader, and so does Esc.
+	press(r.m, esc)
+	run(t, r.m, srv.URL+"/page")
+	if press(r.m, esc); r.m.status.text == "stopped loading" || r.m.loadState != tea.ProgramStateWorking {
+		t.Errorf("status %q, state %v", r.m.status.text, r.m.loadState)
 	}
 }

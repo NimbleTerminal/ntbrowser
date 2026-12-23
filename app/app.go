@@ -156,6 +156,7 @@ type Model struct {
 	player      *player
 	navCancel   context.CancelFunc
 	navURL      string
+	navStopped  bool // the reader stopped it; whatever it still brings is dropped
 	downloading atomic.Bool
 	notEnforced bool
 	input       textinput.Model
@@ -306,7 +307,7 @@ func (m *Model) navigate(href string, hist int, to reach, by cause) tea.Cmd {
 		m.navCancel() // a newer navigation wins; an unfinished download stops
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m.navCancel, m.navURL = cancel, href
+	m.navCancel, m.navURL, m.navStopped = cancel, href, false
 	var video *videoTarget
 	if m.bridge != nil {
 		video = &videoTarget{streams: m.streamSource(to), dir: m.mediaDir, cap: m.profile.MaxMediaBytes, active: &m.downloading, dead: m.bridge.dead.Load(), progress: func(n int64) { m.bridge.send(videoProgressMsg{n}) }}
@@ -660,8 +661,12 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 // onPageLoaded presents a finished navigation: an error or a note in the
 // status line, a video or picture overlay, or a new document for the loop.
 func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
-	if v.seq != m.navSeq {
-		return nil // superseded by a later navigation
+	if v.seq != m.navSeq || m.navStopped { // superseded by a later navigation, or stopped
+		m.removeDownload(v.video)
+		return nil
+	}
+	if v.err != nil || v.line != "" || v.video != "" || v.stream != nil {
+		m.documentSeq = m.navSeq // the page on screen stays, and its links work
 	}
 	if errors.Is(v.err, context.Canceled) {
 		m.loadState = tea.ProgramStateIdle
@@ -670,7 +675,6 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 	if v.err != nil {
 		m.loadState = tea.ProgramStateError
 		m.policy.Trace.Record("navigation_error", map[string]any{"url": m.navURL, "final_url": v.finalURL, "error": v.err.Error(), "sequence": v.seq})
-		m.documentSeq = m.navSeq
 		m.setStatus(statusFailure, "load failed: "+v.err.Error()) // errors echo page-controlled input
 		return nil
 	}
@@ -949,8 +953,7 @@ func (m *Model) onMouseWheel(v tea.MouseWheelMsg) (cmd tea.Cmd, handled bool) {
 // which is the key itself or the one a glynx browsing key stands for.
 func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, handled bool) {
 	if m.downloading.Load() && v.String() == "esc" {
-		m.navCancel()
-		m.setStatus(statusPlain, "download cancelled")
+		m.stopLoading("download cancelled")
 		return v, nil, true
 	}
 	if m.player != nil {
@@ -1009,6 +1012,10 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 		} else if handled, cmd := m.formKey(v); handled {
 			return v, cmd, true
 		}
+		if v.String() == "esc" && m.navSeq != m.documentSeq { // nothing has come yet
+			m.stopLoading("stopped loading")
+			return v, nil, true
+		}
 		switch v.String() {
 		case "q", "ctrl+c":
 			return v, m.quit(), true
@@ -1050,6 +1057,13 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 		}
 	}
 	return v, nil, false
+}
+
+// stopLoading gives up the navigation under way; the page on screen stays.
+func (m *Model) stopLoading(said string) {
+	m.navCancel()
+	m.navStopped, m.documentSeq, m.loadState = true, m.navSeq, tea.ProgramStateIdle
+	m.setStatus(statusPlain, said)
 }
 
 // overlay reports a picture or video in the page's place.

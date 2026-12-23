@@ -111,6 +111,22 @@ func TestSectionClickSurvivesHoverReflow(t *testing.T) {
 	}
 }
 
+// cellOf finds an element on the screen.
+func cellOf(t *testing.T, m *Model, f loop.FrameMsg, id string) image.Point {
+	t.Helper()
+	for y := range m.viewRows() {
+		for x := range m.cols {
+			cell := image.Pt(x, y)
+			area, ok := m.viewer.CellToDocument(cell)
+			if source, _ := f.Result.SourceAt(area.Min.Add(area.Size().Div(2))); ok && source == id {
+				return cell
+			}
+		}
+	}
+	t.Fatal("missing " + id)
+	return image.Point{}
+}
+
 func testSectionClick(t *testing.T, tag string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -130,22 +146,7 @@ func testSectionClick(t *testing.T, tag string) {
 	for !m.frameInputReady() || f.Result.Bounds().Dx() != m.documentWidth() {
 		f = chunkAppFrame(t, m, sink)
 	}
-	var cell image.Point
-	found := false
-	for y := 0; y < m.viewRows() && !found; y++ {
-		for x := 0; x < m.cols; x++ {
-			cell = image.Pt(x, y)
-			area, ok := m.viewer.CellToDocument(cell)
-			source, _ := f.Result.SourceAt(area.Min.Add(area.Size().Div(2)))
-			if ok && source == "nav" {
-				found = true
-				break
-			}
-		}
-	}
-	if !found {
-		t.Fatal("missing link")
-	}
+	cell := cellOf(t, m, f, "nav")
 	_, cmd := m.Update(tea.MouseClickMsg{X: cell.X, Y: cell.Y, Button: tea.MouseLeft})
 	drive(m, cmd)
 	area, _ := m.viewer.CellToDocument(cell)

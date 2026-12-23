@@ -282,10 +282,15 @@ func (m *Model) closePlayer() tea.Cmd {
 		p.stream.stop()
 	}
 	m.command(m.bridge.client.Stop())
-	if p.name != "" {
-		os.Remove(filepath.Join(m.mediaDir, p.name))
-	}
+	m.removeDownload(p.name)
 	return p.pic.Close()
+}
+
+// removeDownload deletes a video from the media directory, if there is one.
+func (m *Model) removeDownload(name string) {
+	if name != "" {
+		os.Remove(filepath.Join(m.mediaDir, name))
+	}
 }
 
 // playerKey handles a key while a video plays; ctrl+c and q still quit.

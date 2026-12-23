@@ -5,6 +5,7 @@ package netpolicy
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -146,4 +147,79 @@ func TestHeaderTimeoutIsPerPolicy(t *testing.T) {
 	if took := time.Since(started); took > 2*time.Second {
 		t.Fatalf("timeout took %v", took)
 	}
+}
+
+// After sleep or a change of network a connection may be dead without anybody
+// saying so. HTTP/2 puts every request on that one connection.
+func TestDeadConnectionIsReplaced(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp2t")
+		fmt.Fprint(w, r.Proto)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	// A proxy that can swallow everything on the connections it has.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var first atomic.Bool // the first connection is dead
+	var conns atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				c.Close()
+				return
+			}
+			n := conns.Add(1)
+			relay := func(to, from net.Conn) {
+				buf := make([]byte, 32<<10)
+				for {
+					k, err := from.Read(buf)
+					if err != nil {
+						to.Close()
+						return
+					}
+					if n > 1 || !first.Load() {
+						to.Write(buf[:k])
+					}
+				}
+			}
+			go relay(up, c)
+			go relay(c, up)
+		}
+	}()
+	addr := "https://" + ln.Addr().String() + "/"
+	u, _ := url.Parse(addr)
+	p := Policy{Origin: u, AllowPrivate: true, Timeout: time.Second, Pool: NewPool()}
+	tr := p.Pool.transport(true)
+	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	if tr.HTTP2 == nil {
+		t.Fatal("nothing notices a dead connection")
+	}
+	if wait := tr.HTTP2.SendPingTimeout + tr.HTTP2.PingTimeout; wait <= 0 || wait > 15*time.Second {
+		t.Errorf("noticed after %v, when a request has long been given up", wait)
+	}
+	tr.HTTP2.SendPingTimeout, tr.HTTP2.PingTimeout = 100*time.Millisecond, 100*time.Millisecond
+	get := func() (string, error) {
+		body, _, err := New(p).Bytes(context.Background(), Request{URL: addr, Kind: KindSegment, BodyLimit: 100, Total: time.Second})
+		return string(body), err
+	}
+	if got, err := get(); err != nil || got != "HTTP/2.0" {
+		t.Fatalf("%q, %v", got, err)
+	}
+	first.Store(true)
+	for range 4 {
+		if _, err = get(); err == nil {
+			return
+		}
+	}
+	t.Errorf("still on the dead connection: %v (%d connections)", err, conns.Load())
 }
