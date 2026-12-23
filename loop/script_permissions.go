@@ -71,6 +71,10 @@ func (l *Loop) fetchSource(page *Page, generation uint64, src string, fetch func
 					l.send(LogMsg{"warn", fmt.Sprintf("blocked script: %s → %s: %s", source, src, err.Error())})
 					l.cfg.Trace.Record("script_request_denied", map[string]string{"source": source, "url": src, "purpose": "script", "reason": err.Error()})
 				}
+				if response.Muted {
+					page.Sandbox.MuteErrors(src)
+					page.Sandbox.MuteErrors(response.URL)
+				}
 				done(response, err)
 			})
 		}()

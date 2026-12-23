@@ -20,6 +20,13 @@ func TestCompileModuleImportAttributes(t *testing.T) {
 		`import d from "./a.json" with { type: "json" "x": "y" }`:      "SyntaxError",
 		`import d from "./a.json"; with { type: "json" }`:              "SyntaxError",
 		`import d from "./a.json"; "./a.json" with { type: "json" }`:   "SyntaxError",
+		`import d from "./a.json" with {} with {}`:                     "SyntaxError",
+		"const upfrom = 1; upfrom\n'./a.json'\nwith { type: 'json' }":  "SyntaxError",
+		"const o = {}; o.from\n'./a.json'\nwith { type: 'json' }":      "SyntaxError",
+		"const from = 1; from\n'./a.json'\nwith { type: 'json' }":      "SyntaxError",
+		`import*as d from"./a.json"with{type:"json"}`:                  "json",
+		`import"./a.json"with{type:"json"}`:                            "json",
+		`export{default}from"./a.json"with{type:"json"}`:               "json",
 	} {
 		s, _, _ := formSandbox(t, ``)
 		requested, err := s.CompileModule("https://example.test/m.mjs", "https://example.test/m.mjs", source)

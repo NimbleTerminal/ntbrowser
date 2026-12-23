@@ -88,6 +88,9 @@ func (s *Sandbox) wrap(n *dom.Node) sobek.Value {
 	// The cleanup closure must not reference w (it would never be collected).
 	// It references the sandbox, which holds w only weakly.
 	runtime.AddCleanup(w, s.collectedCleanup, n.ID())
+	if _, waiting := s.parserScripts[n.ID()]; waiting {
+		s.parserScripts[n.ID()] = w
+	}
 	return w
 }
 

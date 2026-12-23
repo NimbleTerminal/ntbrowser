@@ -594,6 +594,9 @@ func (s *Sandbox) recordEvalError(root *compiledModule, err error) {
 		for _, frame := range ex.Stack() {
 			if src := frame.SrcName(); src != "" {
 				for _, cm := range s.modules {
+					if _, isJSON := ModuleURL(cm.key); isJSON {
+						continue // no code; a script module may share its URL
+					}
 					if cm.url == src || cm.key == src {
 						if cm.evalErr == nil {
 							cm.evalErr = err
@@ -648,37 +651,48 @@ func (s *Sandbox) formatAsyncModuleRejection(cm *compiledModule, val sobek.Value
 	return err
 }
 
+// fireModuleRejection reports a module that failed after a top-level await.
+func (s *Sandbox) fireModuleRejection(cm *compiledModule, val sobek.Value) (canceled bool, err error) {
+	if val != nil && val.ExportType() == reflect.TypeOf(&sobek.Exception{}) {
+		return s.fireUncaught(val.Export().(*sobek.Exception))
+	}
+	return s.fireErrorEvent(safeString(val), cm.url, 0, 0, val)
+}
+
 // EvaluateModule links and evaluates a compiled module graph on the VM
 // goroutine. For synchronous modules done runs before EvaluateModule returns;
 // for top-level await modules done runs once the module's evaluation promise
-// settles.
+// settles, as a task of its own: what follows a module enters the VM again.
 func (s *Sandbox) EvaluateModule(key string, done func(error)) {
-	if done == nil {
-		done = func(error) {}
+	settled := func(err error) { // once: an entry can fail after its module settled
+		if call := done; call != nil {
+			done = nil
+			call(err)
+		}
 	}
 	if s.disabled {
-		done(ErrDisabled)
+		settled(ErrDisabled)
 		return
 	}
 	cm, ok := s.modules[key]
 	if !ok {
-		done(fmt.Errorf("ntbrowser/jsvm: unknown module %q", key))
+		settled(fmt.Errorf("ntbrowser/jsvm: unknown module %q", key))
 		return
 	}
 	if prior := s.graphEvalError(key, map[string]bool{}); prior != nil {
 		err := s.Run(func(*sobek.Runtime) error { return prior })
-		done(err)
+		settled(err)
 		return
 	}
 	if linkErr := s.linkModule(cm); linkErr != nil {
 		if errors.Is(linkErr, ErrUnsupportedSyntax) {
 			cm.evalErr = linkErr
-			done(linkErr)
+			settled(linkErr)
 			return
 		}
 		formatted := fmt.Errorf("ntbrowser/jsvm: uncaught %s", safeString(s.vm.ToValue(linkErr.Error())))
 		cm.evalErr = formatted
-		done(formatted)
+		settled(formatted)
 		return
 	}
 
@@ -698,11 +712,19 @@ func (s *Sandbox) EvaluateModule(key string, done func(error)) {
 		default:
 			asyncPending = true
 			onFulfill := vm.ToValue(func(sobek.FunctionCall) sobek.Value {
-				done(nil)
+				s.host.Later(0, func() { settled(nil) })
 				return sobek.Undefined()
 			})
 			onReject := vm.ToValue(func(c sobek.FunctionCall) sobek.Value {
-				done(s.formatAsyncModuleRejection(cm, c.Argument(0)))
+				result := s.formatAsyncModuleRejection(cm, c.Argument(0))
+				s.host.Later(0, func() { settled(result) })
+				canceled, fireErr := s.fireModuleRejection(cm, c.Argument(0))
+				if fireErr != nil {
+					panic(fireErr) // to Run's strike path
+				}
+				if canceled {
+					result = nil
+				}
 				return sobek.Undefined()
 			})
 			_, thenErr := s.promiseThen(vm.ToValue(promise), onFulfill, onReject)
@@ -711,9 +733,9 @@ func (s *Sandbox) EvaluateModule(key string, done func(error)) {
 	})
 	s.currentScript = previousScript
 	if !asyncPending {
-		done(err)
+		settled(err)
 	} else if err != nil {
-		done(err)
+		settled(err)
 	}
 }
 

@@ -31,11 +31,16 @@
   scripts that the page inserted did.
 - **Fix:** an uncaught error in a script, module, timer or animation frame, and
   a script's syntax error, fire `error` at `window`. `preventDefault()`, or
-  `return true` from `window.onerror`, keeps it out of the console.
+  `return true` from `window.onerror`, keeps it out of the console. For
+  another site's script that isn't shared with every site, the page sees only
+  "Script error."
+- **Fix:** a module that waited at top level (`await fetch(…)`) kept later
+  modules from running and the page's `load` event from firing.
 - **JSON modules:** `import data from "./data.json" with { type: "json" }`
   works in ES modules, and so does `export … from`. The response needs a JSON
   type, and one from another origin needs CORS consent, because the page can
-  read it. Attributes on dynamic `import()` are not supported yet.
+  read it. A sandboxed frame has no origin, so it reads only JSON that is
+  shared with every site. Attributes on dynamic `import()` are not supported yet.
 
 ## v0.5.1 (2026-12-16)
 

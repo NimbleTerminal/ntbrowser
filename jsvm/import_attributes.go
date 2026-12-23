@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/grafana/sobek"
@@ -58,16 +59,31 @@ func (s *Sandbox) ImportKey(parentKey, specifier, url string) string {
 // replaced by blanks, so reported positions stay right.
 func (s *Sandbox) parseModuleSource(name, source string) (*sobek.SourceTextModuleRecord, map[string]bool, error) {
 	var jsonImports map[string]bool
+	var firstErr error
+	blanked := map[int]string{} // by where the specifier stands
 	for n := 0; ; n++ {
 		record, err := s.parseModuleSafe(name, source)
 		var syntax *sobek.CompilerSyntaxError
-		if err == nil || !errors.As(err, &syntax) {
-			return record, jsonImports, err
+		if err == nil {
+			// Whatever was blanked must have belonged to an import.
+			for _, specifier := range blanked {
+				if !slices.Contains(record.RequestedModules(), specifier) {
+					return nil, nil, firstErr
+				}
+			}
+			return record, jsonImports, nil
 		}
-		clause, ok := findImportAttributes(source, syntax.Offset)
-		if !ok {
+		if !errors.As(err, &syntax) {
 			return nil, nil, err
 		}
+		if firstErr == nil {
+			firstErr = err
+		}
+		clause, ok := findImportAttributes(source, syntax.Offset)
+		if _, repeated := blanked[clause.literal]; !ok || repeated {
+			return nil, nil, err
+		}
+		blanked[clause.literal] = clause.specifier
 		if n >= maxImportAttributes || (n+1)*len(source) > maxAttributeParsing {
 			return nil, nil, fmt.Errorf("ntbrowser/jsvm: module %s has too many import attribute clauses for its size", name)
 		}
@@ -87,6 +103,7 @@ func (s *Sandbox) parseModuleSource(name, source string) (*sobek.SourceTextModul
 
 type attributeClause struct {
 	start, end int // the clause, from "with" to after "}"
+	literal    int // where the specifier before it starts
 	specifier  string
 	attributes [][2]string // key and value pairs
 }
@@ -106,10 +123,11 @@ func findImportAttributes(source string, offset int) (clause attributeClause, ok
 	if clause.start < 0 {
 		return clause, false
 	}
-	literal, ok := specifierBefore(source[:clause.start])
+	literal, at, ok := specifierBefore(source[:clause.start])
 	if !ok {
 		return clause, false
 	}
+	clause.literal = at
 	if clause.specifier, ok = stringLiteral(literal); !ok {
 		return clause, false
 	}
@@ -124,16 +142,16 @@ func findImportAttributes(source string, offset int) (clause attributeClause, ok
 	return clause, true
 }
 
-// specifierBefore returns the string literal that ends source when `from` or
-// `import` stands before it.
-func specifierBefore(source string) (literal string, ok bool) {
+// specifierBefore returns the string literal that ends source, and where it
+// starts, when the word `from` or `import` stands before it.
+func specifierBefore(source string) (literal string, at int, ok bool) {
 	source = strings.TrimRight(source, jsSpace)
 	if source == "" {
-		return "", false
+		return "", 0, false
 	}
 	quote := source[len(source)-1]
 	if quote != '"' && quote != '\'' {
-		return "", false
+		return "", 0, false
 	}
 	for i := len(source) - 2; i >= 0 && source[i] != '\n' && len(source)-i <= maxModuleSpecifier+2; i-- {
 		if source[i] != quote {
@@ -147,9 +165,10 @@ func specifierBefore(source string) (literal string, ok bool) {
 			continue
 		}
 		before := strings.TrimRight(source[:i], jsSpace)
-		return source[i:], strings.HasSuffix(before, "from") || strings.HasSuffix(before, "import")
+		word := before[strings.LastIndexFunc(before, func(r rune) bool { return r != '.' && !nameRune(r) })+1:]
+		return source[i:], i, word == "from" || word == "import"
 	}
-	return "", false
+	return "", 0, false
 }
 
 // readAttributes reads `{ key: "value", ... }` and returns what follows it.
@@ -199,13 +218,15 @@ func readQuoted(text string) (value, rest string, ok bool) {
 
 func readName(text string) (name, rest string, ok bool) {
 	text = strings.TrimLeft(text, jsSpace)
-	end := strings.IndexFunc(text, func(r rune) bool {
-		return r != '_' && r != '$' && !(r >= '0' && r <= '9') && !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z')
-	})
+	end := strings.IndexFunc(text, func(r rune) bool { return !nameRune(r) })
 	if end <= 0 || text[0] >= '0' && text[0] <= '9' {
 		return "", "", false
 	}
 	return text[:end], text[end:], true
+}
+
+func nameRune(r rune) bool {
+	return r == '_' || r == '$' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
 }
 
 // stringLiteral decodes a JavaScript string literal.

@@ -448,15 +448,14 @@ func (s *Sandbox) reportEventError(err error, typ string) error {
 	if errors.As(err, &exception) {
 		thrown = exception.Value()
 		message = safeString(thrown)
-		for _, frame := range exception.Stack() {
-			p := frame.Position()
-			if p.Line > 0 {
-				filename, line, column = p.Filename, p.Line, p.Column
-				break
-			}
-		}
+		filename, line, column = exceptionPosition(exception)
 	}
-	canceled, reportErr := s.fireErrorEvent(message, filename, line, column, thrown)
+	canceled, reportErr := false, error(nil)
+	if exception != nil {
+		canceled, reportErr = s.fireUncaught(exception)
+	} else {
+		canceled, reportErr = s.fireErrorEvent(message, "", 0, 0, thrown)
+	}
 	if reportErr != nil {
 		return reportErr
 	}
@@ -473,13 +472,16 @@ func (s *Sandbox) reportEventError(err error, typ string) error {
 // a listener canceled it, which marks the error handled. It runs inside an
 // active Run, under its watchdog; a returned error is an interrupt or stack
 // overflow for the strike path. An error thrown while one is being reported
-// fires no further event.
+// fires no further event. The page may not learn what a muted script holds.
 func (s *Sandbox) fireErrorEvent(message, filename string, line, column int, thrown sobek.Value) (canceled bool, err error) {
 	if s.eventErrorReporting {
 		return false, nil
 	}
 	s.eventErrorReporting = true
 	defer func() { s.eventErrorReporting = false }()
+	if s.mutedScripts[filename] {
+		message, filename, line, column, thrown = "Script error.", "", 0, 0, sobek.Null()
+	}
 	e := s.newEvent("error", false, true, false, s.specialEventProtos["ErrorEvent"])
 	st := s.private(e)
 	for _, internal := range []string{"#inline-", "#dynamic-inline"} {
@@ -494,13 +496,38 @@ func (s *Sandbox) fireErrorEvent(message, filename string, line, column int, thr
 	return s.dispatchEvent(s.vm.GlobalObject(), e)
 }
 
-// fireUncaught reports an exception that escaped a script, module, timer or
-// other callback.
-func (s *Sandbox) fireUncaught(exception *sobek.Exception) (canceled bool, err error) {
-	filename, line, column := "", 0, 0
+// MuteErrors keeps what is in the script fetched from url out of the page's
+// error events, as browsers do for another site's script without CORS consent.
+// The console, which only the reader sees, still gets the details.
+func (s *Sandbox) MuteErrors(url string) {
+	if s.mutedScripts == nil {
+		s.mutedScripts = map[string]bool{}
+	}
+	if url != "" {
+		s.mutedScripts[url] = true
+	}
+}
+
+// exceptionPosition is where an exception was thrown, by the captured frames.
+func exceptionPosition(exception *sobek.Exception) (filename string, line, column int) {
 	for _, frame := range exception.Stack() {
 		if p := frame.Position(); p.Line > 0 {
-			filename, line, column = p.Filename, p.Line, p.Column
+			return p.Filename, p.Line, p.Column
+		}
+	}
+	return "", 0, 0
+}
+
+// fireUncaught reports an exception that escaped a script, module, timer,
+// listener or other callback.
+func (s *Sandbox) fireUncaught(exception *sobek.Exception) (canceled bool, err error) {
+	filename, line, column := exceptionPosition(exception)
+	for _, frame := range exception.Stack() {
+		// Evaluated code belongs to the script that called eval.
+		if name := frame.Position().Filename; name != "" && !strings.HasPrefix(name, "<") {
+			if s.mutedScripts[name] {
+				filename = name
+			}
 			break
 		}
 	}

@@ -274,6 +274,9 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 			child := New(ctx, cfg, frameSink{parent: l, page: page, frame: f, revision: revision})
 			f.child = child
 			pageFetcher := fetcher.ForFramePage(base, cfg.Profile.Hosts, false)
+			if opaque {
+				pageFetcher = pageFetcher.Opaque()
+			}
 			go child.Run()
 			child.LoadPage(body, base, pageFetcher)
 		})

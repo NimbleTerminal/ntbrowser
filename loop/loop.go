@@ -652,8 +652,7 @@ func (l *Loop) runScripts(page *Page, i int) {
 		case dom.ScriptImportMap:
 			if sc.HasSrc {
 				l.send(LogMsg{"warn", "external importmap scripts are not supported"})
-				_, err := page.Sandbox.Dispatch(jsvm.Event{Type: "error", Target: sc.ID, NoBubble: true, AllowDetached: true, NonCancelable: true})
-				l.report(err)
+				l.fireScriptEvent(page, sc.ID, "error")
 				continue
 			}
 			if err := page.Sandbox.AddImportMap(sc.Inline, page.Base); err != nil {
@@ -696,14 +695,11 @@ func (l *Loop) runScripts(page *Page, i int) {
 	}
 }
 
-// fireScriptEvent dispatches load or error at an external script of the page's
-// HTML, also when a listener has removed it.
+// fireScriptEvent fires load or error at an external script of the page's HTML.
 func (l *Loop) fireScriptEvent(page *Page, id dom.NodeID, event string) {
-	if page.killed || page.Sandbox.Disabled() {
-		return
+	if !page.killed {
+		l.report(page.Sandbox.FinishParserScript(id, event))
 	}
-	_, err := page.Sandbox.Dispatch(jsvm.Event{Type: event, Target: id, NoBubble: true, AllowDetached: true, NonCancelable: true})
-	l.report(err)
 }
 
 // Done is closed once Run has returned; the host waits on it at exit so the
@@ -1690,8 +1686,8 @@ func (h *host) Later(delay time.Duration, fn func()) {
 	if page == nil {
 		return
 	}
-	time.AfterFunc(delay, func() {
-		l.tryPost(func() {
+	time.AfterFunc(delay, func() { // its own goroutine: it may wait for room
+		l.post(func() {
 			if l.page != page || page.killed {
 				return
 			}

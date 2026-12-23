@@ -156,6 +156,13 @@ func (f *Fetcher) Script(ctx context.Context, src, integrity, corsMode string) (
 	if err := metadata.verify(response.Body); err != nil {
 		return Response{}, err
 	}
+	final, err := url.Parse(response.URL)
+	readable := response.sharedWithAll
+	if !f.p.OpaqueOrigin {
+		// With integrity metadata another origin has just given its consent.
+		readable = readable || metadata.strength != 0 || err == nil && origin.Same(f.p.Origin, final)
+	}
+	response.Muted = !readable
 	return response, nil
 }
 
@@ -163,7 +170,11 @@ func (f *Fetcher) Script(ctx context.Context, src, integrity, corsMode string) (
 // timeout and request slots as Script. The page reads what it says, so another
 // origin must allow that with CORS: a script grant only permits running code.
 func (f *Fetcher) JSONModule(ctx context.Context, src string) (Response, error) {
-	ctx = context.WithValue(ctx, scriptIntegrityKey{}, &scriptIntegrityContext{origin: f.p.Origin, cors: true})
+	own := f.p.Origin
+	if f.p.OpaqueOrigin {
+		own = nil
+	}
+	ctx = context.WithValue(ctx, scriptIntegrityKey{}, &scriptIntegrityContext{origin: own, cors: true})
 	ctx, cancel := context.WithTimeout(ctx, f.p.Timeout)
 	defer cancel()
 	ctx = context.WithValue(ctx, scriptSlotKey{}, true)

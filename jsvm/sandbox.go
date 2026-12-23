@@ -238,6 +238,8 @@ func newBindingFields() bindingFields {
 }
 
 type Sandbox struct {
+	mutedScripts       map[string]bool              // by URL; see MuteErrors
+	parserScripts      map[dom.NodeID]*sobek.Object // see FinishParserScript
 	disclosurePending  map[dom.NodeID]*disclosureToggle
 	disclosureOrder    []dom.NodeID
 	disclosureTask     int
@@ -358,6 +360,7 @@ func New(cfg Config, tree *dom.Tree, host Host) *Sandbox {
 	}
 	s := &Sandbox{cfg: cfg, host: host, tree: tree, performanceOrigin: origin, performanceNow: now,
 		bindingFields: newBindingFields()}
+	s.awaitParserScripts()
 	s.vm = sobek.New()
 	s.wd.vm = s.vm
 	s.harden()
@@ -640,6 +643,7 @@ func (s *Sandbox) Close() {
 	s.resourceFields = resourceFields{}
 	s.bindingFields = newBindingFields()
 	s.cfg.LoadScript = nil
+	s.parserScripts = nil
 	s.cfg.ImportModule = nil
 	s.cfg.SessionStorage = nil
 	s.cfg.LocalStorage = nil

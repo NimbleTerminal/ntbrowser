@@ -282,9 +282,8 @@ func (l *Loop) startParserModule(page *Page, generation uint64, index int, sc do
 			}
 			if err != nil {
 				l.reportModuleResult(page, name, err)
-				if sc.HasSrc && !page.killed && !page.Sandbox.Disabled() {
-					_, evErr := page.Sandbox.Dispatch(jsvm.Event{Type: "error", Target: sc.ID, NoBubble: true, AllowDetached: true, NonCancelable: true})
-					l.report(evErr)
+				if sc.HasSrc {
+					l.fireScriptEvent(page, sc.ID, "error")
 				}
 				page.dynamicPending--
 				l.afterTask()
@@ -292,9 +291,8 @@ func (l *Loop) startParserModule(page *Page, generation uint64, index int, sc do
 			}
 			page.Sandbox.EvaluateModule(key, func(evalErr error) {
 				l.reportModuleResult(page, name, evalErr)
-				if sc.HasSrc && !page.killed && !page.Sandbox.Disabled() {
-					_, evErr := page.Sandbox.Dispatch(jsvm.Event{Type: "load", Target: sc.ID, NoBubble: true, AllowDetached: true, NonCancelable: true})
-					l.report(evErr)
+				if sc.HasSrc {
+					l.fireScriptEvent(page, sc.ID, "load")
 				}
 				page.dynamicPending--
 				l.afterTask()
@@ -336,9 +334,8 @@ func (l *Loop) drainDeferredModules(page *Page, generation uint64) {
 			page.deferredModules[0] = nil
 			page.deferredModules = page.deferredModules[1:]
 			l.reportModuleResult(page, dm.name, dm.loadErr)
-			if dm.hasSrc && !page.killed && !page.Sandbox.Disabled() {
-				_, evErr := page.Sandbox.Dispatch(jsvm.Event{Type: "error", Target: dm.id, NoBubble: true, AllowDetached: true, NonCancelable: true})
-				l.report(evErr)
+			if dm.hasSrc {
+				l.fireScriptEvent(page, dm.id, "error")
 			}
 			continue
 		}
@@ -351,9 +348,8 @@ func (l *Loop) drainDeferredModules(page *Page, generation uint64) {
 				page.deferredModules = page.deferredModules[1:]
 			}
 			l.reportModuleResult(page, dm.name, evalErr)
-			if dm.hasSrc && !page.killed && !page.Sandbox.Disabled() {
-				_, evErr := page.Sandbox.Dispatch(jsvm.Event{Type: "load", Target: dm.id, NoBubble: true, AllowDetached: true, NonCancelable: true})
-				l.report(evErr)
+			if dm.hasSrc {
+				l.fireScriptEvent(page, dm.id, "load")
 			}
 			if returned {
 				l.drainDeferredModules(page, generation)

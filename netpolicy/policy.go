@@ -39,6 +39,9 @@ type Policy struct {
 	// Origin is the page's own URL. Same-origin requests are allowed when it
 	// is set; relative URLs resolve against it.
 	Origin *url.URL
+	// OpaqueOrigin marks a sandboxed frame: Origin is only its address, and it
+	// may read nothing that isn't shared with every site.
+	OpaqueOrigin bool
 	// AllowHosts lists additional hostnames. A leading dot allows subdomains.
 	AllowOrigins []string // exact script-only origins in derived policies
 	AllowHosts   []string
@@ -99,6 +102,11 @@ type Response struct {
 	URL        string // final URL after vetted redirects
 	Headers    map[string]string
 	Body       string
+	// Muted marks another site's script that the page may run but not read:
+	// its errors must not tell the page what it holds. Set by Script.
+	Muted bool
+
+	sharedWithAll bool // Access-Control-Allow-Origin: *
 }
 
 var (
@@ -260,6 +268,8 @@ type OpenResponse struct {
 	Length      int64 // -1 when the server did not say
 	Headers     map[string]string
 	Body        io.ReadCloser
+
+	sharedWithAll bool // Access-Control-Allow-Origin: *
 }
 
 type openBody struct {
@@ -424,6 +434,8 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 		resp.Body = &mediaBody{ReadCloser: resp.Body, ctx: ctx, idle: idle}
 	}
 	out := &OpenResponse{Status: resp.StatusCode, URL: resp.Request.URL.String(), ContentType: resp.Header.Get("Content-Type"), Length: resp.ContentLength, Headers: map[string]string{}, Body: &openBody{ReadCloser: resp.Body, done: done}}
+	allow := resp.Header.Values("Access-Control-Allow-Origin")
+	out.sharedWithAll = len(allow) == 1 && allow[0] == "*"
 	for _, h := range responseHeaderAllow {
 		if v := strings.Join(resp.Header.Values(h), ", "); v != "" {
 			out.Headers[strings.ToLower(h)] = v
@@ -439,7 +451,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{Status: o.Status, StatusText: http.StatusText(o.Status), URL: o.URL, Headers: o.Headers, Body: string(body)}, nil
+	return Response{Status: o.Status, StatusText: http.StatusText(o.Status), URL: o.URL, Headers: o.Headers, Body: string(body), sharedWithAll: o.sharedWithAll}, nil
 }
 
 // Bytes is Do for media, which is large and wanted as bytes. from is where the

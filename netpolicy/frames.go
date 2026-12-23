@@ -21,6 +21,15 @@ func (f *Fetcher) ForFrameSources(base string, origins []string, any bool) *Fetc
 	return out
 }
 
+// Opaque is f for a page without an origin of its own.
+func (f *Fetcher) Opaque() *Fetcher {
+	p := f.p
+	p.OpaqueOrigin = true
+	out := New(p)
+	out.sem = f.sem
+	return out
+}
+
 // ForFramePage creates a child's fetch/subresource policy without carrying
 // frame-navigation or parent-origin grants into page script authority.
 func (f *Fetcher) ForFramePage(base string, hosts []string, any bool) *Fetcher {

@@ -187,7 +187,7 @@ func (s *Sandbox) prepareScript(n *dom.Node) {
 		defer func() { s.currentScript = previous }()
 		err := s.evalInserted(s.cfg.Location+"#dynamic-inline", text)
 		if err != nil {
-			if _, ok := err.(*sobek.InterruptedError); ok {
+			if uncatchable(err) {
 				panic(err)
 			}
 			s.host.Log("error", err.Error())
@@ -263,6 +263,36 @@ func (s *Sandbox) evalInserted(name, src string) error {
 		return err
 	}
 	return s.Run(func(vm *sobek.Runtime) error { _, err := vm.RunProgram(program); return err })
+}
+
+// uncatchable reports an error that must unwind to Run and count as a strike.
+func uncatchable(err error) bool {
+	var interrupted *sobek.InterruptedError
+	var overflow *sobek.StackOverflowError
+	return errors.As(err, &interrupted) || errors.As(err, &overflow)
+}
+
+// awaitParserScripts keeps the wrappers of the external scripts in the page's
+// HTML, and so the listeners on them, until each has had its event: the page
+// may remove the element and forget it.
+func (s *Sandbox) awaitParserScripts() {
+	s.parserScripts = map[dom.NodeID]*sobek.Object{}
+	for _, script := range s.tree.Scripts {
+		if script.HasSrc {
+			s.parserScripts[script.ID] = nil
+		}
+	}
+}
+
+// FinishParserScript fires load or error at an external script of the page's
+// HTML, also when it was removed.
+func (s *Sandbox) FinishParserScript(id dom.NodeID, event string) error {
+	defer delete(s.parserScripts, id)
+	if s.disabled {
+		return nil
+	}
+	_, err := s.Dispatch(Event{Type: event, Target: id, NoBubble: true, AllowDetached: true, NonCancelable: true})
+	return err
 }
 
 // CompleteScript runs only on the owning VM goroutine. The loop discards stale
