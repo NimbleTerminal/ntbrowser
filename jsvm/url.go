@@ -218,13 +218,7 @@ func (s *Sandbox) installURL() {
 			for i, p := range st.pairs {
 				items[i] = pick(p)
 			}
-			arr := vm.NewArray(items...)
-			values, _ := sobek.AssertFunction(arr.Get("values"))
-			it, err := values(arr)
-			if err != nil {
-				panic(err)
-			}
-			return it
+			return s.arrayIterator(items)
 		}
 	}
 	entries := iterate(func(p weburl.NameValuePair) any { return vm.NewArray(p.Name, p.Value) })
@@ -335,6 +329,16 @@ func (s *Sandbox) installURL() {
 		return st.params
 	}, nil)
 	_ = up.DefineDataPropertySymbol(sobek.SymToStringTag, vm.ToValue("URL"), sobek.FLAG_FALSE, sobek.FLAG_FALSE, sobek.FLAG_TRUE)
+}
+
+func (s *Sandbox) arrayIterator(items []any) sobek.Value {
+	arr := s.vm.NewArray(items...)
+	values, _ := sobek.AssertFunction(arr.Get("values"))
+	it, err := values(arr)
+	if err != nil {
+		panic(err)
+	}
+	return it
 }
 
 // resetLinkedParams re-reads a URL's searchParams after its search changed.

@@ -140,27 +140,57 @@ func selectorParts(selector string) ([]string, error) {
 // Matches evaluates the same bounded selector subset as Query for one node,
 // including detached elements. It does not scan unrelated document nodes.
 func (t *Tree) Matches(n *Node, selector string) (bool, error) {
-	groups, err := selectorGroups(selector)
+	matches, err := selectorMatcher(selector)
 	if err != nil {
 		return false, err
+	}
+	return matches(n)
+}
+
+// Closest is n or its nearest ancestor element that Matches the selector, or
+// nil.
+func (t *Tree) Closest(n *Node, selector string) (*Node, error) {
+	matches, err := selectorMatcher(selector)
+	if err != nil {
+		return nil, err
+	}
+	for ; n != nil; n = n.parent {
+		if n.kind != Element {
+			continue
+		}
+		if ok, err := matches(n); ok || err != nil {
+			return n, err
+		}
+	}
+	return nil, nil
+}
+
+// selectorMatcher parses a selector once for any number of nodes, which share
+// one work budget.
+func selectorMatcher(selector string) (func(*Node) (bool, error), error) {
+	groups, err := selectorGroups(selector)
+	if err != nil {
+		return nil, err
 	}
 	q := &queryState{}
 	var chains []selectorChain
 	for _, group := range groups {
 		chain, err := compoundChain(group, q, true)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		chains = append(chains, chain)
 	}
-	matched := false
-	for _, chain := range chains {
-		if chain.matches(n, nil, false) {
-			matched = true
+	return func(n *Node) (bool, error) {
+		matched := false
+		for _, chain := range chains {
+			if chain.matches(n, nil, false) {
+				matched = true
+			}
 		}
-	}
-	if q.exceeded {
-		return false, ErrLimit
-	}
-	return matched, nil
+		if q.exceeded {
+			return false, ErrLimit
+		}
+		return matched, nil
+	}, nil
 }

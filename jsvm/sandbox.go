@@ -200,7 +200,7 @@ type bindingFields struct {
 	nodeListProto                                   *sobek.Object
 	collectionProto                                 *sobek.Object
 	mediaLists                                      []*mediaList
-	urlSym, paramsSym                               *sobek.Symbol
+	urlSym, paramsSym, formDataSym                  *sobek.Symbol
 	anchorProto                                     *sobek.Object
 	relListSym                                      *sobek.Symbol
 	nodeProto, fragmentProto, templateProto         *sobek.Object
@@ -467,6 +467,7 @@ func (s *Sandbox) installGlobals() {
 	s.installHistory()
 	s.installMatchMedia()
 	s.installURL()
+	s.installFormData()
 	navigator := vm.NewObject()
 	defineFrozen(navigator, "cookieEnabled", vm.ToValue(s.cfg.CookieRead != nil && s.cfg.CookieWrite != nil))
 	defineFrozen(navigator, "userAgent", vm.ToValue("ntbrowser"))

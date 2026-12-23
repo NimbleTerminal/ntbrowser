@@ -33,6 +33,10 @@ func (s *Sandbox) fetch(call sobek.FunctionCall) sobek.Value {
 			req.Method = m.String()
 		}
 		if b := init.Get("body"); b != nil && !sobek.IsUndefined(b) && !sobek.IsNull(b) {
+			if _, ok := s.formDataOf(b); ok {
+				_ = reject(vm.NewTypeError("sending FormData is not supported"))
+				return vm.ToValue(promise)
+			}
 			req.Body = b.String() // only string bodies; no Blob/FormData/streams
 		}
 		if h, ok := init.Get("headers").(*sobek.Object); ok {

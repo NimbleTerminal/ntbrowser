@@ -394,6 +394,17 @@ func (s *Sandbox) buildElementProto() *sobek.Object {
 		return s.wrap(p)
 	}, nil)
 	s.accessor(s.nodeProto, "parentNode", func(t sobek.Value) sobek.Value { return s.wrap(s.node(t).Parent()) }, nil)
+	s.method(s.nodeProto, "contains", func(c sobek.FunctionCall) sobek.Value {
+		n := s.node(c.This)
+		if other := c.Argument(0); !sobek.IsNull(other) && !sobek.IsUndefined(other) {
+			for o := s.node(other); o != nil; o = o.Parent() {
+				if o == n {
+					return vm.ToValue(true)
+				}
+			}
+		}
+		return vm.ToValue(false)
+	})
 	s.accessor(s.nodeProto, "firstChild", func(t sobek.Value) sobek.Value {
 		kids := s.node(t).Children()
 		if len(kids) == 0 {
@@ -499,6 +510,14 @@ func (s *Sandbox) buildElementProto() *sobek.Object {
 		s.must(err)
 		return vm.ToValue(ok)
 	})
+	s.method(p, "closest", func(c sobek.FunctionCall) sobek.Value {
+		if len(c.Arguments) == 0 {
+			panic(vm.NewTypeError("missing selector"))
+		}
+		n, err := s.tree.Closest(s.node(c.This), c.Argument(0).String())
+		s.selectorError(err)
+		return s.wrap(n)
+	})
 	s.bindEventTarget(p)
 
 	s.method(p, "focus", func(c sobek.FunctionCall) sobek.Value {
@@ -582,14 +601,20 @@ func (s *Sandbox) wrapAll(nodes []*dom.Node, elementsOnly bool) sobek.Value {
 	return s.vm.NewArray(out...)
 }
 
+// selectorError throws what a selector failed with, if it did.
+func (s *Sandbox) selectorError(err error) {
+	if err == nil {
+		return
+	}
+	if errors.Is(err, dom.ErrLimit) {
+		s.throw(err)
+	}
+	panic(s.eventException("SyntaxError", err.Error()))
+}
+
 func (s *Sandbox) query(from *dom.Node, sel string, all bool) sobek.Value {
 	nodes, err := s.tree.Query(from, sel, all)
-	if err != nil {
-		if errors.Is(err, dom.ErrLimit) {
-			s.throw(err)
-		}
-		panic(s.eventException("SyntaxError", err.Error()))
-	}
+	s.selectorError(err)
 	if !all {
 		if len(nodes) == 0 {
 			return sobek.Null()
