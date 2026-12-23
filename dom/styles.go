@@ -288,16 +288,54 @@ func (t *Tree) chargeStyle(delta int) error {
 	return nil
 }
 
+// measurement is an element whose box the renderer reports with each frame.
+type measurement struct {
+	anchor    string // its id in the last serialization
+	asked     bool   // by MeasureElement: for as long as the element lives
+	observers int    // see ObserveElement
+}
+
+const maxMeasurements = 256
+
 // MeasureElement requests a renderer anchor on the next frame. The returned
 // geometry belongs to the host snapshot and never becomes a DOM attribute.
 func (t *Tree) MeasureElement(n *Node) {
-	if t.measurements == nil {
-		t.measurements = make(map[NodeID]string)
+	if m := t.measure(n); m != nil {
+		m.asked = true
 	}
-	if _, found := t.measurements[n.id]; !found && len(t.measurements) < 256 {
-		t.measurements[n.id] = ""
+}
+
+// ObserveElement is MeasureElement until as many UnobserveElement calls follow.
+// It is false when the tree already measures as many elements as it can.
+func (t *Tree) ObserveElement(n *Node) bool {
+	m := t.measure(n)
+	if m != nil {
+		m.observers++
+	}
+	return m != nil
+}
+
+func (t *Tree) UnobserveElement(id NodeID) {
+	m := t.measurements[id]
+	if m == nil {
+		return // the element has gone, and its measurement with it
+	}
+	if m.observers = max(0, m.observers-1); m.observers == 0 && !m.asked {
+		delete(t.measurements, id)
+	}
+}
+
+func (t *Tree) measure(n *Node) *measurement {
+	m := t.measurements[n.id]
+	if m == nil && len(t.measurements) < maxMeasurements {
+		if t.measurements == nil {
+			t.measurements = make(map[NodeID]*measurement)
+		}
+		m = &measurement{}
+		t.measurements[n.id] = m
 		t.dirty = true
 	}
+	return m
 }
 
 // MeasurementIDs snapshots the selected anchors after presentation serialization.
@@ -306,9 +344,9 @@ func (t *Tree) MeasurementIDs() map[string]NodeID {
 		return nil
 	}
 	m := make(map[string]NodeID, len(t.measurements))
-	for id, key := range t.measurements {
-		if key != "" && t.nodes[id] != nil && t.Attached(t.nodes[id]) {
-			m[key] = id
+	for id, measured := range t.measurements {
+		if measured.anchor != "" && t.nodes[id] != nil && t.Attached(t.nodes[id]) {
+			m[measured.anchor] = id
 		}
 	}
 	return m

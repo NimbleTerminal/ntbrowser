@@ -191,7 +191,7 @@ func (n *Node) HasListener(typ string) bool {
 // Tree is single-owner: only the VM goroutine mutates it. Serialize produces
 // an immutable snapshot string that may be rendered on another goroutine.
 type Tree struct {
-	measurements map[NodeID]string
+	measurements map[NodeID]*measurement
 	imageWidth   int
 	imageScale   float64
 	toggleHook   func(*Node, bool, bool)
@@ -1291,11 +1291,11 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 			b.WriteString(tag)
 			own, _ := n.Attr("id")
 			id := frameID(n, t.ids[own])
-			if _, measure := t.measurements[n.id]; measure {
+			if m := t.measurements[n.id]; m != nil {
 				if id == "" || t.ids[own] || strings.HasPrefix(own, syntheticPrefix) {
 					id = syntheticID(n.id)
 				}
-				t.measurements[n.id] = id
+				m.anchor = id
 			}
 			if n.popoverOpen {
 				*openPopovers = append(*openPopovers, id)

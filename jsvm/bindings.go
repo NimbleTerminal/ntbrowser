@@ -301,7 +301,10 @@ func (s *Sandbox) buildElementProto() *sobek.Object {
 		}
 		rect := image.Rectangle{}
 		if s.cfg.ClientRect != nil {
-			rect = s.cfg.ClientRect(n.ID())
+			known := false
+			if rect, known = s.cfg.ClientRect(n.ID()); !known && s.tree.Attached(n) {
+				s.tree.MeasureElement(n)
+			}
 		}
 		o := vm.NewObject()
 		for key, number := range map[string]int{"x": rect.Min.X, "y": rect.Min.Y, "top": rect.Min.Y, "right": rect.Max.X, "bottom": rect.Max.Y, "left": rect.Min.X, "width": rect.Dx(), "height": rect.Dy()} {

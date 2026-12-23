@@ -36,7 +36,9 @@ type Config struct {
 	InsecureAncestor bool
 	ReplayCrypto     bool // explicitly requested deterministic ntbrowser replay
 
-	ClientRect                       func(dom.NodeID) image.Rectangle
+	// ClientRect is an element's box in the last frame; false when that frame
+	// did not measure it.
+	ClientRect                       func(dom.NodeID) (image.Rectangle, bool)
 	RootStyleProperty                func(tag, property string) string // last committed root/body renderer values
 	FrameDOM                         func(DOMRequest) (DOMReply, error)
 	CloseFrameDOM                    func()
@@ -247,6 +249,7 @@ type Sandbox struct {
 	popoverChanging    map[dom.NodeID]bool
 	moduleFields
 	mutationFields
+	resizeFields
 	frameFields
 	messageFields
 	eventFields
@@ -468,6 +471,7 @@ func (s *Sandbox) installGlobals() {
 	s.installMatchMedia()
 	s.installURL()
 	s.installFormData()
+	s.installResizeObserver()
 	navigator := vm.NewObject()
 	defineFrozen(navigator, "cookieEnabled", vm.ToValue(s.cfg.CookieRead != nil && s.cfg.CookieWrite != nil))
 	defineFrozen(navigator, "userAgent", vm.ToValue("ntbrowser"))
@@ -638,6 +642,7 @@ func (s *Sandbox) Close() {
 	// Then every feature's state goes at once.
 	s.moduleFields = moduleFields{}
 	s.mutationFields = mutationFields{}
+	s.resizeFields = resizeFields{}
 	s.frameFields = frameFields{}
 	s.messageFields = messageFields{}
 	s.eventFields = eventFields{}

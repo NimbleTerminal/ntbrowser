@@ -552,10 +552,10 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 		}
 		l.setupFrameRealm(page, &cfg)
 		l.installFrameScroll(page, &cfg)
-		cfg.ClientRect = func(id dom.NodeID) image.Rectangle {
+		cfg.ClientRect = func(id dom.NodeID) (image.Rectangle, bool) {
 			n := tree.Node(id)
 			if n == nil || !tree.Attached(n) || l.cfg.Chunked {
-				return image.Rectangle{}
+				return image.Rectangle{}, true
 			}
 			// Geometry reads use the last completed layout, including during a repaint.
 			rect, ok := page.clientRects[id]
@@ -572,10 +572,9 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 				if l.cfg.FrameHeight > 0 {
 					origin = page.frameScroll
 				}
-				return rect.Sub(origin)
+				return rect.Sub(origin), true
 			}
-			tree.MeasureElement(n)
-			return image.Rectangle{}
+			return image.Rectangle{}, false
 		}
 		cfg.RootStyleProperty = func(tag, property string) string {
 			if page.result != nil && !l.cfg.Chunked && !tree.Dirty() && !l.renderInFlight {
@@ -1466,6 +1465,9 @@ func (l *Loop) commitFrame(f *frameJob) {
 		l.send(TitleMsg{title})
 	}
 	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
+	if f.err == nil && !f.page.killed && l.cfg.Profile.ScriptsOn() {
+		l.report(f.page.Sandbox.DeliverResizes())
+	}
 }
 
 // startSubresources opens the page's subresource session and arms the
