@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	weburl "github.com/nlnwa/whatwg-url/url"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/netpolicy"
@@ -49,6 +50,17 @@ func (h *frameHub) allocate() (uint64, error) {
 	h.loads++
 	h.endpoints[h.next] = frameEndpoint{}
 	return h.next, nil
+}
+
+// load counts one more document for an iframe that has a place.
+func (h *frameHub) load() error {
+	h.Lock()
+	defer h.Unlock()
+	if h.loads >= maxFrameLoads {
+		return fmt.Errorf("frame navigation limit reached")
+	}
+	h.loads++
+	return nil
 }
 func (h *frameHub) alive(id uint64) bool {
 	h.Lock()
@@ -132,6 +144,10 @@ type childFrame struct {
 	image      image.Image
 	generation uint64
 	pending    bool
+	// address is where the document came from, after redirects, or empty when
+	// it has none of its own (srcdoc, about:blank) and reports its page's.
+	address    string
+	reloadedAt time.Time
 }
 type framePresentation struct {
 	offset     image.Point
@@ -196,25 +212,63 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 		}
 		f = &childFrame{id: id, size: page.Sandbox.FrameSize(spec.Node)}
 		page.frames[spec.Node] = f
-	} else {
-		l.cfg.frameHub.Lock()
-		over := l.cfg.frameHub.loads >= maxFrameLoads
-		if !over {
-			l.cfg.frameHub.loads++
-		}
-		l.cfg.frameHub.Unlock()
-		if over {
-			return 0, fmt.Errorf("frame navigation limit reached")
-		}
+	} else if err := l.cfg.frameHub.load(); err != nil {
+		return 0, err
 	}
+	f.spec = spec
+	l.loadFrame(page, f, spec)
+	return f.id, nil
+}
+
+// frameReloadEvery is how often one iframe may reload itself.
+var frameReloadEvery = 5 * time.Second
+
+// reloadFrame lets a document in an iframe load itself anew, and nothing else:
+// href must be the address that the page has already admitted. The page's tree
+// does not change, and nobody is asked.
+func (l *Loop) reloadFrame(page *Page, f *childFrame, href string) error {
+	denied := fmt.Errorf("iframe script navigation denied")
+	if f.child == nil || f.address == "" || !sameAddress(href, f.address) || f.child.cfg.frameOpaque {
+		return denied
+	}
+	p := f.child.cfg.Profile
+	if p.Navigate != profile.NavFree || p.ScriptNavigation != profile.ScriptNavOrigin && p.ScriptNavigation != profile.ScriptNavConfirm {
+		return denied
+	}
+	if !f.reloadedAt.IsZero() && time.Since(f.reloadedAt) < frameReloadEvery {
+		return fmt.Errorf("iframe script navigation denied: it reloaded less than %v ago", frameReloadEvery)
+	}
+	if err := l.cfg.frameHub.load(); err != nil {
+		return err
+	}
+	f.reloadedAt = time.Now()
+	from := f.spec
+	from.Src = f.address
+	l.loadFrame(page, f, from)
+	return nil
+}
+
+func sameAddress(a, b string) bool {
+	x, err := weburl.Parse(a)
+	if err != nil {
+		return false
+	}
+	y, err := weburl.Parse(b)
+	return err == nil && x.Href(false) == y.Href(false)
+}
+
+// loadFrame replaces the document of an iframe by the one that spec tells of.
+// Its caller has counted the load.
+func (l *Loop) loadFrame(page *Page, f *childFrame, spec jsvm.FrameSpec) {
 	if f.cancel != nil {
 		f.cancel()
 	}
-	f.spec = spec
+	f.child = nil
 	f.revision++
 	f.image = nil
 	f.generation = 0
 	f.pending = true
+	f.address = ""
 	revision := f.revision
 	ctx, cancel := context.WithCancel(page.ctx)
 	f.cancel = cancel
@@ -263,6 +317,9 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 			cfg.SubresourceTransport = func(string) subres.Transport { return subFetcher }
 			child := New(ctx, cfg, frameSink{parent: l, page: page, frame: f, revision: revision})
 			f.child = child
+			if !spec.HasSrcdoc && spec.Src != "" && spec.Src != "about:blank" {
+				f.address = base
+			}
 			pageFetcher := fetcher.ForFramePage(base, cfg.Profile.Hosts, false)
 			if opaque {
 				pageFetcher = pageFetcher.Opaque()
@@ -271,7 +328,6 @@ func (l *Loop) ensureChildFrame(page *Page, spec jsvm.FrameSpec) (uint64, error)
 			child.LoadPage(body, base, pageFetcher)
 		})
 	}()
-	return f.id, nil
 }
 
 // childLimits gives an iframe the smaller of its page's limit and its own. The
@@ -516,10 +572,16 @@ func (s frameSink) Send(msg tea.Msg) {
 			if s.frame.child == nil {
 				return
 			}
+			if s.frame.address != "" && sameAddress(m.Href, s.frame.address) {
+				s.parent.report(s.parent.reloadFrame(s.page, s.frame, m.Href))
+				return
+			}
 			p := s.frame.child.cfg.Profile
 			sourceOrigin, _ := origin.Of(m.Source)
 			targetOrigin, _ := origin.Of(m.Href)
-			if p.Navigate != profile.NavFree || p.ScriptNavigation != profile.ScriptNavOrigin || sourceOrigin != targetOrigin {
+			// A document without an address of its own reports its page's, so it
+			// would load that page into itself.
+			if s.frame.address == "" || p.Navigate != profile.NavFree || p.ScriptNavigation != profile.ScriptNavOrigin || sourceOrigin != targetOrigin {
 				s.parent.report(fmt.Errorf("iframe script navigation denied"))
 				return
 			}
