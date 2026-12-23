@@ -28,9 +28,11 @@ import (
 )
 
 const (
-	pageReadTimeout = 15 * time.Second
-	navTimeout      = 15 * time.Second // reaching the response headers
+	navTimeout = 15 * time.Second // reaching the response headers
 )
+
+// pageReadTimeout ends a page or a playlist that takes too long to arrive.
+var pageReadTimeout = 15 * time.Second
 
 // navIdle ends a media download that has stopped making progress.
 var navIdle = 30 * time.Second
@@ -106,7 +108,10 @@ func load(ctx context.Context, stop context.CancelFunc, f *netpolicy.Fetcher, u 
 			return msg
 		}
 		if pres == content.PresentStream {
-			msg.line = describe(n, "can't display")
+			loadStream(struct {
+				io.Reader
+				io.Closer
+			}{body, o.Body}, o.URL, video, &msg)
 			return msg
 		}
 		download(ctx, body, n, video, &msg)

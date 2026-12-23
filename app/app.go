@@ -60,7 +60,8 @@ type pageLoadedMsg struct {
 	line     string
 	img      image.Image
 	player   *animation.Player
-	video    string // a downloaded video's name in the media directory
+	video    string  // a downloaded video's name in the media directory
+	stream   *stream // a playlist, ready to play
 }
 
 // pushNew means "truncate forward history and append" (a link, the start
@@ -308,9 +309,9 @@ func (m *Model) navigate(href string, hist int, to reach, by cause) tea.Cmd {
 	m.navCancel, m.navURL = cancel, href
 	var video *videoTarget
 	if m.bridge != nil {
-		video = &videoTarget{dir: m.mediaDir, cap: m.profile.MaxMediaBytes, active: &m.downloading, dead: m.bridge.dead.Load(), progress: func(n int64) { m.bridge.send(videoProgressMsg{n}) }}
+		video = &videoTarget{streams: m.streamSource(to), dir: m.mediaDir, cap: m.profile.MaxMediaBytes, active: &m.downloading, dead: m.bridge.dead.Load(), progress: func(n int64) { m.bridge.send(videoProgressMsg{n}) }}
 	}
-	return func() tea.Msg {
+	fetch := func() tea.Msg {
 		u, err := url.Parse(href)
 		if err != nil {
 			return pageLoadedMsg{seq: seq, err: err}
@@ -335,6 +336,10 @@ func (m *Model) navigate(href string, hist int, to reach, by cause) tea.Cmd {
 		msg.base, _ = url.Parse(msg.finalURL)
 		return msg
 	}
+	if by == byReader && m.player != nil { // the reader is going somewhere else
+		return tea.Batch(m.closePlayer(), fetch)
+	}
+	return fetch
 }
 
 // reach is how far a navigation and its redirects may go. The zero value is
@@ -526,7 +531,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			}
 		}
 		return m, m.admit(v)
-	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg:
+	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg, streamStateMsg:
 		return m, m.onVideo(msg)
 	case loop.FocusMsg:
 		return m, m.onFocus(v)
@@ -677,6 +682,10 @@ func (m *Model) onPageLoaded(v pageLoadedMsg) tea.Cmd {
 	if v.video != "" {
 		m.loadState = tea.ProgramStateDone
 		return m.startPlayer(v.video) // an overlay: history and the page stay
+	}
+	if v.stream != nil {
+		m.loadState = tea.ProgramStateDone
+		return m.startStream(v.stream) // likewise
 	}
 	m.current = v.base
 	m.policy.Trace.Record("navigation_commit", map[string]any{"url": v.base.String(), "sequence": v.seq})
@@ -1130,7 +1139,7 @@ func (m *Model) View() tea.View {
 		help = "\n" + h
 	}
 	if m.player != nil {
-		help = "\n Space pause · ←→ seek · Esc back · ^C quit"
+		help = "\n " + m.playerHelp()
 	}
 	if len(m.scriptPermissions) > 0 {
 		help = "\n Alt+O allow once · Alt+S session · Esc deny · q quit"

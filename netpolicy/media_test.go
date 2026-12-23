@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -369,5 +370,57 @@ func TestMediaCookies(t *testing.T) {
 	}
 	if got := store.Document(otherURL); got != "a=other" {
 		t.Errorf("a cross-origin segment set a cookie: %q", got)
+	}
+}
+
+func TestBytes(t *testing.T) {
+	body := strings.Repeat("0123456789", 100)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hop":
+			http.Redirect(w, r, "/s.ts", http.StatusFound)
+		case "/chunked":
+			io.WriteString(w, body[:500])
+			w.(http.Flusher).Flush()
+			io.WriteString(w, body[500:])
+		default:
+			http.ServeContent(w, r, "s.ts", time.Time{}, strings.NewReader(body))
+		}
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL + "/live.m3u8")
+	f := New(Policy{AllowPrivate: true}).ForMedia(u, ReachOrigin)
+	for _, c := range []struct {
+		r    Request
+		want string
+		err  error
+	}{
+		{Request{URL: "/s.ts"}, body, nil},
+		{Request{URL: "/hop"}, body, nil},
+		{Request{URL: "/chunked"}, body, nil},
+		{Request{URL: "/s.ts", Range: ByteRange{10, 5}}, "01234", nil},
+		{Request{URL: "/s.ts", BodyLimit: 1000}, body, nil},
+		{Request{URL: "/s.ts", BodyLimit: 999}, "", ErrTooLarge},
+		{Request{URL: "/chunked", BodyLimit: 999}, "", ErrTooLarge},
+	} {
+		c.r.Kind = KindSegment
+		got, from, err := f.Bytes(t.Context(), c.r)
+		if string(got) != c.want || !errors.Is(err, c.err) {
+			t.Errorf("%+v: %d bytes, %v", c.r, len(got), err)
+		}
+		if err == nil && from != srv.URL+strings.Replace(c.r.URL, "/hop", "/s.ts", 1) {
+			t.Errorf("%+v: from %s", c.r, from)
+		}
+	}
+	// A length that is announced costs one buffer, not a growing series of them.
+	body = strings.Repeat("x", 8<<20)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, _, err := f.Bytes(t.Context(), Request{URL: "/s.ts", Kind: KindSegment, BodyLimit: 16 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 10<<20 {
+		t.Errorf("%d MiB allocated for 8", n>>20)
 	}
 }

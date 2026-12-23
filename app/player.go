@@ -21,6 +21,7 @@ import (
 	"nimbleterminal.dev/ntpicture"
 
 	"nimbleterminal.dev/ntbrowser/content"
+	"nimbleterminal.dev/ntbrowser/hls"
 )
 
 const (
@@ -47,6 +48,7 @@ type MediaBridge struct {
 	statusPending atomic.Bool
 	pending       atomic.Bool
 	dead          atomic.Bool
+	feed          streamFeed
 }
 
 // NewMediaBridge starts talking to the helper on conn. UI delivery is kept
@@ -56,6 +58,7 @@ func NewMediaBridge(conn io.ReadWriteCloser, send func(tea.Msg), kill func()) (*
 	// At most one pending notification of each kind; payloads are latest-wins.
 	notifications := make(chan bool, 2) // true = status, false = frame
 	b.client = ntmediabox.NewClientWithKill(conn, func(s ntmediabox.Status) {
+		b.feedStatus(s)
 		b.status.Store(&s)
 		if b.statusPending.CompareAndSwap(false, true) {
 			notifications <- true
@@ -103,6 +106,9 @@ func (m *Model) Cleanup() {
 	if m.navCancel != nil {
 		m.navCancel()
 	}
+	if m.player != nil && m.player.stream != nil {
+		m.player.stream.stop()
+	}
 	if m.bridge != nil {
 		m.bridge.client.Close()
 	}
@@ -118,8 +124,9 @@ func (m *Model) Cleanup() {
 	os.Remove(m.mediaDir)
 }
 
-// videoTarget is what load needs to download a video.
+// videoTarget is what load needs to download a video or to open a stream.
 type videoTarget struct {
+	streams  streamSource
 	dir      string
 	cap      int64
 	active   *atomic.Bool
@@ -204,7 +211,9 @@ func download(ctx context.Context, body io.Reader, n *content.Node, t *videoTarg
 // history entry; the page keeps running beneath it.
 type player struct {
 	pic     *ntpicture.Picture
-	name    string
+	name    string    // of the file, or
+	stream  *stream   // in its place
+	state   hls.State // of the stream
 	status  ntmediabox.Status
 	playing bool
 	dead    bool
@@ -228,6 +237,9 @@ func (m *Model) sendSize() {
 	}
 	if px := m.framePixels(); px != m.player.sized {
 		m.player.sized = px
+		if s := m.player.stream; s != nil {
+			s.height.Store(int64(pictureHeight(px)))
+		}
 		m.command(m.bridge.client.Resize(px.X, px.Y))
 	}
 }
@@ -237,13 +249,20 @@ func (m *Model) sendSize() {
 // reader through videoDeadMsg ("media helper stopped").
 func (m *Model) command(error) {}
 
-func (m *Model) startPlayer(name string) tea.Cmd {
+// openPlayer puts p in the page's place.
+func (m *Model) openPlayer(p *player) tea.Cmd {
 	closing := m.closePlayer() // never two
-	pic := ntpicture.New(m.pictureOptions())
-	m.player = &player{pic: pic, name: name, playing: true, dead: m.bridge.dead.Load()}
+	p.pic = ntpicture.New(m.pictureOptions())
+	p.playing, p.dead = true, m.bridge.dead.Load()
+	m.player = p
 	m.clearStatus()
-	cmd := tea.Batch(closing, pic.Init(), pic.SetSize(m.cols, m.viewRows()))
+	cmd := tea.Batch(closing, p.pic.Init(), p.pic.SetSize(m.cols, m.viewRows()))
 	m.sendSize()
+	return cmd
+}
+
+func (m *Model) startPlayer(name string) tea.Cmd {
+	cmd := m.openPlayer(&player{name: name})
 	m.command(m.bridge.client.OpenMedia(ntmediabox.OpenRequest{
 		Name:   name,
 		Limits: ntmediabox.Limits{MaxFileBytes: m.profile.MaxMediaBytes},
@@ -252,15 +271,20 @@ func (m *Model) startPlayer(name string) tea.Cmd {
 	return cmd
 }
 
-// closePlayer stops playback and removes the file.
+// closePlayer stops playback, and removes the file or ends the stream.
 func (m *Model) closePlayer() tea.Cmd {
 	if m.player == nil {
 		return nil
 	}
 	p := m.player
 	m.player = nil
+	if p.stream != nil {
+		p.stream.stop()
+	}
 	m.command(m.bridge.client.Stop())
-	os.Remove(filepath.Join(m.mediaDir, p.name))
+	if p.name != "" {
+		os.Remove(filepath.Join(m.mediaDir, p.name))
+	}
 	return p.pic.Close()
 }
 
@@ -275,6 +299,12 @@ func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 			return true, m.quit()
 		}
 		return true, m.closePlayer()
+	}
+	if p.stream != nil {
+		m.streamKey(k.String())
+		return true, nil
+	}
+	switch k.String() {
 	case "space":
 		if p.playing {
 			m.command(c.Pause())
@@ -298,6 +328,13 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 	case videoDeadMsg:
 		if m.player != nil {
 			m.player.dead = true
+			if m.player.stream != nil {
+				m.player.stream.stop()
+			}
+		}
+	case streamStateMsg:
+		if m.player != nil && m.player.stream == v.of {
+			m.player.state = v.state
 		}
 	case videoStatusMsg:
 		if m.player != nil && v.status.Gen == m.bridge.client.Gen() {
@@ -318,6 +355,9 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 
 func clock(d time.Duration) string {
 	s := int(d / time.Second)
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
@@ -327,6 +367,8 @@ func (m *Model) playerStatus() string {
 	switch {
 	case p.dead:
 		return helperStopped
+	case p.stream != nil:
+		return p.streamStatus()
 	case p.status.State == ntmediabox.Failed:
 		return clean("can't play: " + p.status.Err)
 	case p.status.State == ntmediabox.Loading || p.status.State == ntmediabox.Buffering || p.status.Duration == 0:

@@ -8,6 +8,7 @@
 package netpolicy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -432,7 +433,25 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 
 // Do performs one bounded request. It is safe for concurrent use; the loop
 // calls it from a worker goroutine, never from the VM goroutine.
-func (f *Fetcher) Do(ctx context.Context, r Request) (result Response, resultErr error) {
+func (f *Fetcher) Do(ctx context.Context, r Request) (Response, error) {
+	o, body, err := f.read(ctx, r)
+	if err != nil {
+		return Response{}, err
+	}
+	return Response{Status: o.Status, StatusText: http.StatusText(o.Status), URL: o.URL, Headers: o.Headers, Body: string(body)}, nil
+}
+
+// Bytes is Do for media, which is large and wanted as bytes. from is where the
+// body came from, after redirects.
+func (f *Fetcher) Bytes(ctx context.Context, r Request) (body []byte, from string, err error) {
+	o, body, err := f.read(ctx, r)
+	if err != nil {
+		return nil, "", err
+	}
+	return body, o.URL, nil
+}
+
+func (f *Fetcher) read(ctx context.Context, r Request) (_ *OpenResponse, _ []byte, resultErr error) {
 	defer func() {
 		if resultErr != nil {
 			f.p.Trace.Record("network_error", map[string]string{"url": r.URL, "error": resultErr.Error()})
@@ -440,24 +459,28 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (result Response, resultErr
 	}()
 	o, err := f.Open(ctx, r)
 	if err != nil {
-		return Response{}, err
+		return nil, nil, err
 	}
 	defer o.Body.Close()
 	limit := f.p.bodyLimit(r.Kind)
 	if r.Kind.media() && r.BodyLimit > 0 {
 		limit = r.BodyLimit
 	}
-	body, err := io.ReadAll(io.LimitReader(o.Body, limit+1))
-	if err != nil {
-		return Response{}, err
+	var buf bytes.Buffer
+	if r.Kind.media() && o.Length > 0 {
+		buf.Grow(int(min(o.Length, limit)) + bytes.MinRead) // at once, not by doubling
 	}
+	if _, err := buf.ReadFrom(io.LimitReader(o.Body, limit+1)); err != nil {
+		return nil, nil, err
+	}
+	body := buf.Bytes()
 	if int64(len(body)) > limit {
-		return Response{}, &BodyLimitError{Resource: bodyResource(r.Kind), URL: o.URL, Limit: limit, Observed: int64(len(body)), AtLeast: true}
+		return nil, nil, &BodyLimitError{Resource: bodyResource(r.Kind), URL: o.URL, Limit: limit, Observed: int64(len(body)), AtLeast: true}
 	}
 	if r.Range.Length > 0 && int64(len(body)) != r.Range.Length {
-		return Response{}, fmt.Errorf("%w: %d bytes for the range %s", ErrDenied, len(body), r.Range)
+		return nil, nil, fmt.Errorf("%w: %d bytes for the range %s", ErrDenied, len(body), r.Range)
 	}
-	return Response{Status: o.Status, StatusText: http.StatusText(o.Status), URL: o.URL, Headers: o.Headers, Body: string(body)}, nil
+	return o, body, nil
 }
 
 // bodyLimit is the response byte cap for one request kind. Images may carry

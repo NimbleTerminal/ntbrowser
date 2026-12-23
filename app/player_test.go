@@ -85,12 +85,19 @@ type videoRig struct {
 
 func videoModel(t *testing.T, srvURL string) *videoRig {
 	t.Helper()
-	p := openProfile(profile.MediaVideo)
+	d := &stubDecoder{}
+	r := mediaModel(t, srvURL, profile.MediaVideo, d)
+	r.d = d
+	return r
+}
+
+func mediaModel(t *testing.T, srvURL string, gate profile.Media, d ntmediabox.Decoder) *videoRig {
+	t.Helper()
+	p := openProfile(gate)
 	p.NativeCode, p.Files = true, profile.FilesTemp
 	m := contentModel(t, p, srvURL)
 	a, b := net.Pipe()
 	t.Cleanup(func() { a.Close(); b.Close() })
-	d := &stubDecoder{}
 	go ntmediabox.Serve(b, func(string) (ntmediabox.Decoder, error) { return d, nil })
 	dir := t.TempDir()
 	msgs := make(chan tea.Msg, 256)
@@ -104,7 +111,7 @@ func videoModel(t *testing.T, srvURL string) *videoRig {
 		t.Fatal(err)
 	}
 	m.SetMedia(bridge, dir)
-	return &videoRig{m: m, d: d, msgs: msgs, dir: dir, end: b}
+	return &videoRig{m: m, msgs: msgs, dir: dir, end: b}
 }
 
 func (r *videoRig) pump(t *testing.T, done func() bool) {

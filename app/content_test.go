@@ -84,9 +84,12 @@ func openProfile(media profile.Media) profile.Profile {
 // run navigates and feeds the result back, as Bubble Tea would.
 func run(t *testing.T, m *Model, u string) pageLoadedMsg {
 	t.Helper()
-	msg := m.navigate(u, pushNew, reachAny, byReader)().(pageLoadedMsg)
+	msg := m.navigate(u, pushNew, reachAny, byReader)()
+	if both, ok := msg.(tea.BatchMsg); ok { // it closed a player, too
+		msg = both[len(both)-1]()
+	}
 	m.Update(msg)
-	return msg
+	return msg.(pageLoadedMsg)
 }
 
 func TestHTMLStillLoads(t *testing.T) {
