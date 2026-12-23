@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Video in the page:** a `<video>` plays in its own place, also inside an
+  iframe, while the page around it can be scrolled, searched and used. Enter
+  shows it in the whole window and back, Esc stops it, Tab gives the keys to the
+  page, and a click pauses and resumes. Links to videos still fill the window.
+- **Page script can offer a video:** `<video>` elements report what the player
+  does, and `play()` works while a page handles a real click, Enter or Space.
+  Nothing else in a page starts a video: not `autoplay`, a timer or a key
+  listener.
+- **Iframes** are as large as their box on the page, up to 1920×1200 pixels
+  instead of 1024×768, and follow it when it changes. They get more script time,
+  listeners and CSS rules, never more than their page, and may load their own
+  address again without a question, once in 5 seconds.
+- **Iframes by keyboard:** Tab stops at an iframe, Enter goes in, Tab moves
+  through its buttons, checkboxes and videos, and Esc returns.
+- Add `ResizeObserver`, `FormData`, `Element.closest`, `Node.contains`,
+  `window.innerWidth` and `window.innerHeight`.
+- Video frames have at most 1600×900 pixels, which the terminal enlarges.
+  Large windows show more frames per second.
+- While you search, the status line shows the text and the keys.
+- An iframe paints no faster than its page shows it, so several large ones that
+  move all the time stay within the heap budget.
 - **HLS streams:** `--media=stream` plays a live or recorded HLS playlist from
   a link or a `<video>`: MPEG-TS and fragmented MP4, byte ranges,
   discontinuities, AES-128, and a quality that follows the picture and the

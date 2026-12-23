@@ -356,7 +356,7 @@ func TestElementAnswerMustBeMedia(t *testing.T) {
 	}
 	for name, h := range map[string]http.Handler{
 		"a page":            answer("text/html", 200),
-		"a redirect to one": http.RedirectHandler("/html", 302),
+		"a redirect to one": http.RedirectHandler("/html", http.StatusFound),
 		"an image":          answer("image/png", 200),
 		"404 video":         answer("video/mp4", 404),
 		"500 video":         answer("video/mp4", 500),

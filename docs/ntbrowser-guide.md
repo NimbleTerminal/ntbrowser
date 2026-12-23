@@ -54,7 +54,7 @@ Flags open or close individual gates on top of the chosen profile:
 ntbrowser --scripts=external --script-sources=any URL   # run the page's external scripts
 ntbrowser --cookies=session URL                          # cookies for this run only
 ntbrowser --nav=allowlist --allow=example.com,.example.org URL
-ntbrowser --media=video URL                              # play a video link through mpv
+ntbrowser --media=video URL                              # play videos, linked or in a page, through mpv
 ntbrowser --media=stream URL                             # that, and HLS streams (.m3u8), live or recorded
 ntbrowser --allow-private http://localhost:8080/        # development server
 ```

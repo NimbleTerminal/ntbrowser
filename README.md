@@ -376,24 +376,35 @@ A navigation is classified from its headers before its body is read, so a refuse
 
 ## Video
 
-With `-media video` and `mpv` installed, activating a link to a video or a focused `<video>` downloads it through the same network policy and plays it: Space pause, ←/→ seek, Esc back. Only the reader can start it: there is no autoplay and no `play()`, and when page script submits a form or changes `location` and the response is a video, it is refused unread with `page tried to start a video · blocked`. Accepting a `Script requests ...` prompt counts as the reader.
+With `--media video` and `mpv` installed, a click or Enter on a link to a video, or on a `<video>`, downloads it through the same network policy and plays it. A link's video fills the window. A page's `<video>` plays in its own place, also inside an iframe, with the page around it: the page can be scrolled, searched and used meanwhile.
 
-Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`. All native code lives there; the main binary links none, and a test proves it. The helper starts before the main process locks itself down and is sandboxed more tightly: no network, no terminal, an empty environment, with read access to its libraries and the media directory. On macOS it also reads the system LibreSSL configuration file at `/private/etc/ssl/openssl.cnf` during libmpv startup. It decodes in software with no audio, and sends frames the main process checks and draws. A `<video>` without a known size has no box and cannot be reached this way.
+| Key | In the page | Whole window |
+| --- | --- | --- |
+| Space | pause, resume | the same |
+| ←/→ | seek in a recorded video | the same |
+| `End` | go to the live edge of a live stream | the same |
+| `Enter` | show it in the whole window | back to the page, if it came from there |
+| `Esc` | stop the video | back |
+| `PgUp`/`PgDn`, the wheel, and ↑/↓ in ntbrowser | scroll the page | |
+| `Tab`, and ↑/↓ in glynx | give the keys to the page; the video plays on | |
+
+While the page has the keys, everything works as on any page, and Esc stops the video. A click on the video pauses or resumes it and gives it the keys again, as Enter on it does; a click beside it gives them to the page. A video without a place on the page, or with less than 8×4 cells, uses the whole window, and so does every video with `--chunked`. One video plays at a time.
+
+Only the reader can start a video. `autoplay` does nothing, and `play()` works only while a page handles the `click` of a real press: the mouse, Enter, or Space on a button, checkbox or video. One press starts one video, and starting again after a pause or stop needs another. When page script submits a form or changes `location` and the response is a video, it is refused unread with `page tried to start a video · blocked`. Accepting a `Script requests ...` prompt counts as the reader.
+
+Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`. All native code lives there; the main binary links none, and a test proves it. The helper starts before the main process locks itself down and is sandboxed more tightly: no network, no terminal, an empty environment, with read access to its libraries and the media directory. On macOS it also reads the system LibreSSL configuration file at `/private/etc/ssl/openssl.cnf` during libmpv startup. It decodes in software with no audio, and sends frames the main process checks and draws. A frame has at most 1600×900 pixels; the terminal enlarges it.
+
+**What page script gets.** `HTMLMediaElement` and `HTMLVideoElement` report what the player does: `play()` (its promise resolves when the first picture is there), `pause()`, `load()`, `canPlayType()`, `currentTime`, `duration`, `paused`, `ended`, `seeking`, `readyState`, `networkState`, `buffered`, `seekable`, `error`, `videoWidth`/`videoHeight`, and the usual events, with `timeupdate` at most four times a second. `canPlayType` and `play()` follow the `media` gate. `muted` and `volume` are remembered and change nothing, `playbackRate` stays 1, and `loop` does not repeat. There is no MediaSource, `srcObject`, fullscreen or picture-in-picture. Page content does not show over a video, and a page never gets its pixels.
 
 ### HLS streams
 
-With `--media stream`, a link to an HLS playlist (`.m3u8`) or a focused `<video>` with one as its source plays in the same place, live or recorded:
+With `--media stream`, a link to an HLS playlist (`.m3u8`) or a `<video>` with one as its source plays as other videos do, live or recorded:
 
 ```sh
 glynx --media=stream https://example.com/live.m3u8
 ```
 
-| Key | Live | Recording |
-| --- | --- | --- |
-| Space | pause; playback resumes where it stopped if the server still has it | pause |
-| `End` | jump to the live edge | |
-| ←/→ | | step about 5 s, to the start of a segment |
-| Esc | back, and every request stops; also while it is still loading | the same |
+A paused live stream resumes where it stopped if the server still has that part. ←/→ step about 5 s in a recording, to the start of a segment. Esc ends every request, also while the stream is still loading.
 
 ntbrowser reads the playlist and fetches the segments itself, under the network policy; the sandboxed helper only gets bytes to decode and still has no network. Nothing is written to disk. MPEG-TS and fragmented MP4 work, with byte ranges, discontinuities, and AES-128 encryption. The quality follows the size of the picture and the measured speed, up to 1080 lines; a live stream may pause for a moment (under half a second) when it changes. DRM, separate audio or subtitle tracks, and low-latency parts are not supported, and there is no sound.
 
@@ -406,11 +417,11 @@ A playlist decides what else is fetched, so `media=stream` is a gate of its own 
 | `allowlist` | its own origin and the profile's `hosts` |
 | `off` | its own origin |
 
-A refused host is named in the status line. HTTP from an HTTPS playlist is always refused, and private addresses are unless you pass `--allow-private`. Playlists inside an iframe do not play yet.
+A refused host is named in the status line. HTTP from an HTTPS playlist is always refused, and private addresses are unless you pass `--allow-private`. A stream or file in an iframe is judged by the same rules, measured from the page and not from the iframe, and is fetched without cookies; one in an opaque (sandboxed) iframe does not play.
 
 ## Keys
 
-`Tab`/`Shift+Tab` move focus through links and form controls · `Enter` opens the focused link or presses the focused button · `Space` toggles a focused checkbox or radio · `⌫` or `⌥←` back · `⌥→` forward · `^R` reload · `/` search · `q` quit. Mouse clicks reach page elements; the page cannot swallow these keys.
+`Tab`/`Shift+Tab` move focus through links and form controls · `Enter` opens the focused link or presses the focused button · `Space` toggles a focused checkbox or radio · `⌫` or `⌥←` back · `⌥→` forward · `^R` reload · `/` search · `q` quit. Mouse clicks reach page elements; the page cannot swallow these keys. The keys of a playing video are under [Video](#video), those of an iframe under [Isolated scripted iframes](#isolated-scripted-iframes).
 
 **Performance timing.** `performance.now()`, read-only `performance.timeOrigin`,
 and `performance.toJSON()` are available. Elapsed time is monotonic with the
@@ -1203,6 +1214,16 @@ The template shadow-root attributes reflect their values. Declarative shadow
 tree construction, custom element registries, and copying whole documents or
 foreign frame handles are outside this implementation.
 
+### Sizes, form data and tree tests
+
+`ResizeObserver` reports a laid-out box once after `observe` and then when its
+size changes, once per frame; a page may have 64 observers and 128 observed
+elements. `window.innerWidth` and `innerHeight` follow the window. `FormData`
+holds data (from a form or by `append`, `set`, `get`, `getAll`, `has`, `delete`
+and iteration) within the bounds of `URLSearchParams`; sending one with `fetch`
+fails with a `TypeError`. `Element.closest` and `Node.contains`
+are available.
+
 ### Bounded HTML fragments
 
 Elements support `innerHTML` reads and atomic replacement. Parsing uses the
@@ -1249,17 +1270,32 @@ X-Frame-Options and supported frame-ancestors checks apply; CSP sandbox,
 combined policies, and restricted nested embeds are rejected.
 
 Limits: four live children, two levels, 64 document loads per root page,
-256 KiB fetched HTML (64 KiB srcdoc), 2,000 child DOM nodes, and 1024×768 pixels
-per child viewport. The frame tree shares the network in-flight semaphore and
+256 KiB fetched HTML (64 KiB srcdoc), 2,000 child DOM nodes, 512 listeners,
+2,048 CSS rules, 250 ms per script entry, and 1920×1200 pixels per child
+viewport; a child never gets more than its page. The frame tree shares the network in-flight semaphore and
 a 64-message/4 MiB queue. Each message is at most 1 MiB. Removal and replacement
-cancel children and discard stale messages, paints, and input.
+cancel children and discard stale messages, paints, and input. A child paints
+no faster than its page shows its pictures.
+
+A child's window is the box of its iframe on the page. When the box changes, the
+child gets `resize` and `matchMedia` events and keeps its document. `width` and
+`height` work as attributes, inline and by class or id, `aspect-ratio` inline.
+
+`Tab` stops at an iframe and `Enter` goes in. Inside, `Tab` and `Shift+Tab` visit
+its buttons, checkboxes, videos and other elements that `Enter` works on, and
+leave it at either end; `Esc` returns to the page from anywhere in it. The status
+line names what has the focus. Text fields, selects and links are skipped, since
+they do not work in an iframe yet.
 
 Child pixels are embedded as renderer-only images; class and inline style are
 preserved, but iframe tag selectors are not implemented. Pointer clicks and focused keyboard events route to the displayed
 child generation. Native form editing, link/form navigation, cross-window JavaScript globals,
 and MessagePort transfers remain unsupported. Same-origin child Location
 navigation requires both `--script-navigation=origin` and `--nav=free`;
-other navigation modes fail closed. Srcdoc currently uses its parent's URL
+other navigation modes fail closed. One thing more is allowed, also with
+`--script-navigation=confirm` and without a question: a child that was loaded
+from an address may load that same address again, once in 5 seconds, as a player
+does when its event begins. Srcdoc currently uses its parent's URL
 for resolution and Location reporting rather than exposing about:srcdoc.
 
 This enables isolated scripted embeds; it does not establish reCAPTCHA
@@ -1280,7 +1316,7 @@ Child scripts can use `scroll`, `scrollTo`, `scrollBy`, `scrollX/Y`, and
 `pageXOffset/YOffset`. Numeric and options-dictionary calls are supported;
 smooth requests currently move immediately. Scroll events are coalesced.
 Layout height is capped at 16,384 CSS pixels while each resident child raster
-remains at most 1024×768 pixels. Short documents are padded to their viewport
+remains at most 1920×1200 pixels. Short documents are padded to their viewport
 instead of stretched. Input uses the offset attached to the displayed raster,
 and stale generations are rejected. The renderer currently bounds horizontal
 overflow to the layout width; arbitrary element scroll containers are not added.
