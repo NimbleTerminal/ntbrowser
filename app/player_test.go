@@ -6,6 +6,8 @@ package app
 import (
 	"errors"
 	"image"
+	"image/color"
+	"image/draw"
 	"io"
 	"net"
 	"net/http"
@@ -561,6 +563,55 @@ func TestPlayerDiscardsStaleMediaMessages(t *testing.T) {
 		})
 	}
 	m.Cleanup()
+}
+
+// Preparing a large picture takes longer than the next frame takes to arrive.
+// The frame has to wait: if each replaced the one before it, none would be seen
+// until the video paused.
+func TestFramesWaitForThePicture(t *testing.T) {
+	a, b := net.Pipe()
+	t.Cleanup(func() { a.Close(); b.Close() })
+	go io.Copy(io.Discard, b)
+	bridge, err := NewMediaBridge(a, func(tea.Msg) {}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(t, NavFree)
+	m.Update(tea.WindowSizeMsg{Width: 20, Height: 10})
+	m.SetMedia(bridge, t.TempDir())
+	defer m.Cleanup()
+	arrives := func(c color.RGBA) tea.Cmd {
+		img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+		draw.Draw(img, img.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
+		bridge.latest.Store(&ntmediabox.Frame{Gen: bridge.client.Gen(), Image: img})
+		bridge.pending.Store(true)
+		_, cmd := m.Update(videoFrameMsg{})
+		if bridge.pending.Load() {
+			t.Fatal("the bridge would never announce another frame")
+		}
+		return cmd
+	}
+	red, green, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 255, 0, 255}, color.RGBA{0, 0, 255, 255}
+
+	drain(t, m, m.startPlayer("first"))
+	preparing := arrives(red)
+	first := m.player.pic.Status().Generation
+	late := tea.Batch(arrives(green), arrives(blue))
+	if got := m.player.pic.Status().Generation; got != first {
+		t.Fatalf("a newer frame replaced the one being prepared (generation %d, then %d)", first, got)
+	}
+	drain(t, m, tea.Batch(preparing, late))
+	if view := m.player.pic.View(); m.player.frames != 2 || !strings.Contains(view, "0;0;255") {
+		t.Errorf("%d frames; want the first, then the newest, with no further message:\n%q", m.player.frames, view)
+	}
+
+	arrives(red)
+	arrives(green) // waits, and must not hold up the next video
+	drain(t, m, m.startPlayer("second"))
+	drain(t, m, arrives(blue))
+	if view := m.player.pic.View(); m.player.frames != 1 || !strings.Contains(view, "0;0;255") {
+		t.Errorf("the next video shows %d frames:\n%q", m.player.frames, view)
+	}
 }
 
 func TestPlayerPassesProfileMediaLimit(t *testing.T) {

@@ -14,6 +14,9 @@
   `location`. Such a response is now refused unread.
 - **Fix:** clicks on a page's links did nothing after a video, a cancelled
   download or a file that can't be displayed, until another page was loaded.
+- **Fix:** in a large window, video looked frozen while it played, and moved
+  only when paused. Each frame now waits until the one before it is on screen,
+  and frames that come too fast are skipped.
 - Esc stops any navigation from its start. Before, it was ignored until the
   server had answered.
 - A connection that died while the computer slept or changed networks is

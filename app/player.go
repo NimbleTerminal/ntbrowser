@@ -218,6 +218,7 @@ type player struct {
 	playing bool
 	dead    bool
 	frames  int
+	waiting bool // a frame arrived while pic was busy; the bridge has the newest
 	sized   image.Point
 }
 
@@ -347,15 +348,33 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 		}
 	case videoFrameMsg:
 		m.bridge.pending.Store(false)
-		frame := m.bridge.latest.Swap(nil)
-		if m.player == nil || frame == nil || frame.Gen != m.bridge.client.Gen() {
+		if m.player == nil {
+			m.bridge.latest.Store(nil)
 			return nil
 		}
-		m.player.frames++
-		m.sendSize()
-		return m.player.pic.SetImageImmutable(frame.Image)
+		m.player.waiting = true
+		return m.showFrame()
 	}
 	return nil
+}
+
+// showFrame gives the picture the newest frame that waits, once it has shown
+// the one before. A picture drops what it is preparing for anything newer, and
+// a large one takes longer to prepare than the next frame takes to arrive:
+// without the wait, nothing would be seen until the video paused.
+func (m *Model) showFrame() tea.Cmd {
+	p := m.player
+	if !p.waiting || p.pic.Status().Busy {
+		return nil
+	}
+	p.waiting = false
+	frame := m.bridge.latest.Swap(nil)
+	if frame == nil || frame.Gen != m.bridge.client.Gen() {
+		return nil
+	}
+	p.frames++
+	m.sendSize()
+	return p.pic.SetImageImmutable(frame.Image)
 }
 
 func clock(d time.Duration) string {

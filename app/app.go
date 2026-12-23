@@ -632,7 +632,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	var overlay tea.Cmd
 	switch {
 	case m.player != nil:
-		overlay = m.player.pic.Update(msg)
+		overlay = tea.Batch(m.player.pic.Update(msg), m.showFrame())
 	case m.media != nil:
 		overlay = m.media.update(msg)
 	case m.viewer == nil:
