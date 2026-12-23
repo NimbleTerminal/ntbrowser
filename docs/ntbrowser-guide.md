@@ -126,7 +126,7 @@ private. For a reproducible run, add `--seed N` to fix `Math.random` and
 ## What is not there
 
 ntbrowser is a reader and small-application runtime, not a general browser:
-no XMLHttpRequest, WebSocket, Workers or WebAssembly; no JSON/CSS module
+no XMLHttpRequest, WebSocket, Workers or WebAssembly; no CSS module
 imports; no downloads, popups or new windows; no bookmarks or history across
 runs. External ES module imports require `--scripts=external` (enabled by
 default in glynx). A page that needs an unsupported API shows its fallback or a

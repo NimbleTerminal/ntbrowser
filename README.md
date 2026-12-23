@@ -500,7 +500,9 @@ CSS rule-count and matching limits still apply. ES modules (`<script type="modul
 static `import`/`export`, `import.meta.url`, dynamic `import()`, top-level
 `await`, and `<script type="importmap">`) run under the same script, origin,
 MIME, SRI and size policies as classic scripts, and classic `nomodule`
-fallbacks are skipped. Workers and JSON/CSS module imports are not supported.
+fallbacks are skipped. Static imports can load JSON `with { type: "json" }`;
+another origin's JSON needs CORS consent. Workers and CSS module imports are
+not supported.
 
 The heap guard defaults to 512 MiB in glynx and 256 MiB in ntbrowser, measured
 as **process-wide Go heap**, including the renderer. Set `--heap-budget-mib=768`
