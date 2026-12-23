@@ -326,6 +326,15 @@ func (s *Sandbox) CompleteScript(id dom.NodeID, name, source string, loadErr err
 	}
 }
 
+// logModuleError reports a gap in this browser as a warning, not an error.
+func (s *Sandbox) logModuleError(err error) {
+	level := "error"
+	if errors.Is(err, ErrUnsupportedAPI) || errors.Is(err, ErrUnsupportedSyntax) {
+		level = "warn"
+	}
+	s.host.Log(level, err.Error())
+}
+
 // CompleteModuleScript evaluates a dynamically inserted module script after its
 // static dependency graph has been loaded on the VM goroutine, then fires its
 // element event (error on graph failure, load on external module completion)
@@ -345,6 +354,7 @@ func (s *Sandbox) CompleteModuleScript(id dom.NodeID, moduleKey string, external
 	}
 	if loadErr != nil {
 		st.pin = nil
+		s.logModuleError(loadErr)
 		if !s.disabled {
 			_, err := s.Dispatch(Event{Type: "error", Target: id, NoBubble: true, AllowDetached: true, NonCancelable: true})
 			if err != nil {
@@ -357,11 +367,7 @@ func (s *Sandbox) CompleteModuleScript(id dom.NodeID, moduleKey string, external
 	s.EvaluateModule(moduleKey, func(evalErr error) {
 		st.pin = nil
 		if evalErr != nil {
-			level := "error"
-			if errors.Is(evalErr, ErrUnsupportedAPI) || errors.Is(evalErr, ErrUnsupportedSyntax) {
-				level = "warn"
-			}
-			s.host.Log(level, evalErr.Error())
+			s.logModuleError(evalErr)
 		}
 		if external && !s.disabled {
 			_, err := s.Dispatch(Event{Type: "load", Target: id, NoBubble: true, AllowDetached: true, NonCancelable: true})

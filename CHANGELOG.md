@@ -36,6 +36,8 @@
   "Script error."
 - **Fix:** a module that waited at top level (`await fetch(…)`) kept later
   modules from running and the page's `load` event from firing.
+- **Fix:** a module inserted by script that cannot load is logged. Before, only
+  its `error` event fired.
 - **JSON modules:** `import data from "./data.json" with { type: "json" }`
   works in ES modules, and so does `export … from`. The response needs a JSON
   type, and one from another origin needs CORS consent, because the page can

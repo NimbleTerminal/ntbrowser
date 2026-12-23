@@ -134,3 +134,19 @@ func TestParserScriptRefusedByProfileFiresError(t *testing.T) {
 	waitLog(t, sink, "error x false true null")
 	waitLog(t, sink, "END")
 }
+
+// A module that cannot load is reported alike whoever put it in the page.
+func TestModuleLoadFailureIsLogged(t *testing.T) {
+	files := map[string]string{"/bad.mjs": `let = = 3`, "/dep.mjs": `import "./missing.mjs"`}
+	for _, src := range []string{"/bad.mjs", "/dep.mjs", "/missing.mjs"} {
+		for how, body := range map[string]string{
+			"parsed":   `<script type="module" id="m" src="` + src + `"></script>`,
+			"inserted": `<script>const s = document.createElement("script"); s.type = "module"; s.id = "m"; s.src = "` + src + `"; document.body.append(s)</script>`,
+		} {
+			logs := strings.Join(pageLogs(t, `<!doctype html><body>`+watchScripts+body, files), "\n")
+			if strings.Count(logs, "error m false true null") != 1 || strings.Count(logs, "[error] ") != 1 {
+				t.Errorf("%s %s: want one error event and one error in the console:\n%s", how, src, logs)
+			}
+		}
+	}
+}
