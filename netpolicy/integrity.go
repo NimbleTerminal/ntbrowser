@@ -101,6 +101,9 @@ func (m integrityMetadata) verify(body string) error {
 
 type scriptSlotKey struct{}
 type scriptIntegrityKey struct{}
+
+// scriptIntegrityContext makes a request need the other site's consent (CORS)
+// across origins: for a script with integrity metadata and for a JSON module.
 type scriptIntegrityContext struct {
 	origin *url.URL
 	cors   bool
@@ -113,7 +116,7 @@ func (s *scriptIntegrityContext) checkResponse(u *url.URL, h http.Header) error 
 	values := h.Values("Access-Control-Allow-Origin")
 	own, ok := origin.OfURL(s.origin)
 	if !s.cors || len(values) != 1 || (values[0] != "*" && !(ok && values[0] == own)) {
-		return fmt.Errorf("%w: integrity script requires an anonymous CORS response", ErrDenied)
+		return fmt.Errorf("%w: a cross-origin response without anonymous CORS consent", ErrDenied)
 	}
 	return nil
 }
@@ -154,4 +157,15 @@ func (f *Fetcher) Script(ctx context.Context, src, integrity, corsMode string) (
 		return Response{}, err
 	}
 	return response, nil
+}
+
+// JSONModule fetches a module imported with type "json" under the same policy,
+// timeout and request slots as Script. The page reads what it says, so another
+// origin must allow that with CORS: a script grant only permits running code.
+func (f *Fetcher) JSONModule(ctx context.Context, src string) (Response, error) {
+	ctx = context.WithValue(ctx, scriptIntegrityKey{}, &scriptIntegrityContext{origin: f.p.Origin, cors: true})
+	ctx, cancel := context.WithTimeout(ctx, f.p.Timeout)
+	defer cancel()
+	ctx = context.WithValue(ctx, scriptSlotKey{}, true)
+	return f.Do(ctx, Request{Method: "GET", URL: src, Kind: KindJSONModule})
 }

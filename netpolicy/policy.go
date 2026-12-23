@@ -68,14 +68,15 @@ type Policy struct {
 type Kind int
 
 const (
-	KindDocument Kind = iota // fetch() and top-level navigation: today's behaviour
-	KindStyle                // a stylesheet: text/css (or octet-stream with a .css path), 2xx only
-	KindImage                // an image: png, jpeg, gif, webp or svg+xml, 2xx only
-	KindNavigate             // top-level navigation: any content type; the caller classifies (content.Classify)
-	KindScript               // classic JavaScript, strict MIME and 2xx status
-	KindFrame                // embedded HTML document, strict MIME and 2xx status
-	KindPlaylist             // an HLS playlist: anything but HTML, 2xx only
-	KindSegment              // HLS media, init segment or key: anything but HTML, 2xx only
+	KindDocument   Kind = iota // fetch() and top-level navigation: today's behaviour
+	KindStyle                  // a stylesheet: text/css (or octet-stream with a .css path), 2xx only
+	KindImage                  // an image: png, jpeg, gif, webp or svg+xml, 2xx only
+	KindNavigate               // top-level navigation: any content type; the caller classifies (content.Classify)
+	KindScript                 // classic JavaScript, strict MIME and 2xx status
+	KindFrame                  // embedded HTML document, strict MIME and 2xx status
+	KindPlaylist               // an HLS playlist: anything but HTML, 2xx only
+	KindSegment                // HLS media, init segment or key: anything but HTML, 2xx only
+	KindJSONModule             // a module imported with type "json": a JSON MIME type and 2xx status
 )
 
 type Request struct {
@@ -150,7 +151,7 @@ func New(p Policy) *Fetcher {
 			if state, ok := req.Context().Value(scriptIntegrityKey{}).(*scriptIntegrityContext); ok {
 				previous := via[len(via)-1].URL
 				if !origin.Same(previous, req.URL) {
-					return fmt.Errorf("%w: cross-origin integrity redirects unsupported", ErrDenied)
+					return fmt.Errorf("%w: cross-origin redirects of CORS requests unsupported", ErrDenied)
 				}
 				if req.Response != nil {
 					if err := state.checkResponse(previous, req.Response.Header); err != nil {
@@ -497,6 +498,8 @@ func acceptFor(k Kind) string {
 	switch k {
 	case KindScript:
 		return "text/javascript, application/javascript"
+	case KindJSONModule:
+		return "application/json"
 	case KindStyle:
 		return "text/css"
 	case KindImage:
@@ -545,6 +548,12 @@ func acceptableFor(k Kind, path, ct string) error {
 			return nil
 		}
 		return fmt.Errorf("%w: content type %q is not JavaScript", ErrDenied, ct)
+	case KindJSONModule:
+		mt, _, err := mime.ParseMediaType(ct)
+		if err == nil && (mt == "application/json" || mt == "text/json" || strings.HasSuffix(mt, "+json")) {
+			return nil
+		}
+		return fmt.Errorf("%w: content type %q is not JSON", ErrDenied, ct)
 	case KindFrame:
 		mt, _, err := mime.ParseMediaType(ct)
 		if err == nil && mt == "text/html" {

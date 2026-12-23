@@ -46,6 +46,8 @@ type compiledModule struct {
 	linked  bool
 	linkErr error
 	evalErr error
+	// jsonImports holds the specifiers imported with { type: "json" }.
+	jsonImports map[string]bool
 }
 
 type importMap struct {
@@ -86,6 +88,7 @@ type moduleFields struct {
 	pendingImports  map[uint64]dynamicImportState
 	nextImportID    uint64
 	promiseThen     sobek.Callable
+	jsonTexts       map[sobek.ModuleRecord]string // JSON modules not yet evaluated
 }
 
 func (s *Sandbox) installModules() {
@@ -94,6 +97,9 @@ func (s *Sandbox) installModules() {
 	s.promiseThen, _ = sobek.AssertFunction(promiseProto.Get("then"))
 
 	vm.SetGetImportMetaProperties(func(m sobek.ModuleRecord) []sobek.MetaProperty {
+		if value, ok := s.jsonModuleValue(m); ok {
+			return []sobek.MetaProperty{{Key: "value", Value: value}}
+		}
 		return []sobek.MetaProperty{
 			{Key: "url", Value: vm.ToValue(s.moduleURLs[m])},
 		}
@@ -454,12 +460,19 @@ func (s *Sandbox) CompileModule(key, moduleURL, source string) (requested []stri
 	if strings.Contains(key, "#inline-module-") {
 		displayName = key
 	}
-	record, parseErr := s.parseModuleSafe(displayName, source)
+	var record *sobek.SourceTextModuleRecord
+	var jsonImports map[string]bool
+	var parseErr error
+	if _, isJSON := ModuleURL(key); isJSON {
+		record, parseErr = s.compileJSONModule(moduleURL, source)
+	} else {
+		record, jsonImports, parseErr = s.parseModuleSource(displayName, source)
+	}
 	if parseErr != nil {
 		s.RecordModuleFailure(key, parseErr)
 		return nil, parseErr
 	}
-	cm := &compiledModule{key: key, url: moduleURL, record: record}
+	cm := &compiledModule{key: key, url: moduleURL, record: record, jsonImports: jsonImports}
 	if s.modules == nil {
 		s.modules = map[string]*compiledModule{}
 		s.moduleURLs = map[sobek.ModuleRecord]string{}

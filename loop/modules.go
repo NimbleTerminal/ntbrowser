@@ -86,19 +86,19 @@ func (l *Loop) startRootModule(page *Page, generation uint64, id dom.NodeID, has
 
 // ensureModule deduplicates in-flight and completed module fetches per page on
 // the VM goroutine. Every external fetch passes through fetchScript and
-// netpolicy.Fetcher.Script.
-func (l *Loop) ensureModule(page *Page, generation uint64, moduleURL, integrity, cors string, cb func(canonical string, requested []string, err error)) {
+// netpolicy.Fetcher.Script, or JSONModule for a key that names a JSON module.
+func (l *Loop) ensureModule(page *Page, generation uint64, moduleKey, integrity, cors string, cb func(canonical string, requested []string, err error)) {
 	if l.page != page || page.killed || l.navGen.Load() != generation {
 		return
 	}
-	if reqs, canon, ok, fail := page.Sandbox.HasModule(moduleURL); ok || fail != nil {
-		cb(canon, reqs, fail)
+	if reqs, canon, ok, fail := page.Sandbox.HasModule(moduleKey); ok || fail != nil {
+		cb(jsvm.ModuleKeyFor(moduleKey, canon), reqs, fail)
 		return
 	}
 	if page.moduleLoads == nil {
 		page.moduleLoads = map[string]*moduleLoad{}
 	}
-	if ml := page.moduleLoads[moduleURL]; ml != nil {
+	if ml := page.moduleLoads[moduleKey]; ml != nil {
 		if ml.done {
 			cb(ml.canonical, ml.requested, ml.err)
 		} else {
@@ -107,10 +107,11 @@ func (l *Loop) ensureModule(page *Page, generation uint64, moduleURL, integrity,
 		return
 	}
 	if l.cfg.Profile.Scripts != profile.ScriptsExternal {
+		moduleURL, _ := jsvm.ModuleURL(moduleKey)
 		err := errors.New("external scripts disabled")
 		l.send(LogMsg{"warn", fmt.Sprintf("blocked module: %s: %s", moduleURL, err.Error())})
 		l.cfg.Trace.Record("script_request_denied", map[string]string{"source": page.Base, "url": moduleURL, "purpose": "module", "reason": err.Error()})
-		page.Sandbox.RecordModuleFailure(moduleURL, err)
+		page.Sandbox.RecordModuleFailure(moduleKey, err)
 		cb("", nil, err)
 		return
 	}
@@ -118,7 +119,7 @@ func (l *Loop) ensureModule(page *Page, generation uint64, moduleURL, integrity,
 		cors = "anonymous"
 	}
 	ml := &moduleLoad{waiters: []func(string, []string, error){cb}}
-	page.moduleLoads[moduleURL] = ml
+	page.moduleLoads[moduleKey] = ml
 	finish := func(canonical string, requested []string, err error) {
 		ml.done = true
 		ml.canonical = canonical
@@ -133,40 +134,41 @@ func (l *Loop) ensureModule(page *Page, generation uint64, moduleURL, integrity,
 			w(canonical, requested, err)
 		}
 	}
-	l.fetchScript(page, generation, moduleURL, integrity, cors, func(resp netpolicy.Response, err error) {
+	l.fetchModule(page, generation, moduleKey, integrity, cors, func(resp netpolicy.Response, err error) {
 		if l.page != page || page.killed || l.navGen.Load() != generation {
 			return
 		}
 		if err != nil {
-			page.Sandbox.RecordModuleFailure(moduleURL, err)
+			page.Sandbox.RecordModuleFailure(moduleKey, err)
 			finish("", nil, err)
 			return
 		}
-		canonical := moduleURL
+		canonical := moduleKey
 		if resp.URL != "" {
-			canonical = resp.URL
+			canonical = jsvm.ModuleKeyFor(moduleKey, resp.URL)
 		}
-		if canonical != moduleURL {
+		if canonical != moduleKey {
 			if reqs, _, ok, fail := page.Sandbox.HasModule(canonical); ok || fail != nil {
 				if ok {
-					page.Sandbox.AliasModule(moduleURL, canonical)
+					page.Sandbox.AliasModule(moduleKey, canonical)
 				} else {
-					page.Sandbox.RecordModuleFailure(moduleURL, fail)
+					page.Sandbox.RecordModuleFailure(moduleKey, fail)
 				}
 				finish(canonical, reqs, fail)
 				return
 			}
 		}
-		reqs, compErr := page.Sandbox.CompileModule(canonical, canonical, resp.Body)
+		canonicalURL, _ := jsvm.ModuleURL(canonical)
+		reqs, compErr := page.Sandbox.CompileModule(canonical, canonicalURL, resp.Body)
 		if compErr != nil {
-			if canonical != moduleURL {
-				page.Sandbox.RecordModuleFailure(moduleURL, compErr)
+			if canonical != moduleKey {
+				page.Sandbox.RecordModuleFailure(moduleKey, compErr)
 			}
 			finish("", nil, compErr)
 			return
 		}
-		if canonical != moduleURL {
-			page.Sandbox.AliasModule(moduleURL, canonical)
+		if canonical != moduleKey {
+			page.Sandbox.AliasModule(moduleKey, canonical)
 		}
 		finish(canonical, reqs, nil)
 	})
@@ -200,7 +202,7 @@ func (l *Loop) loadModuleGraph(page *Page, generation uint64, rootKey, rootBaseU
 				continue
 			}
 			pending++
-			l.ensureModule(page, generation, depURL, "", cors, func(canonical string, childSpecs []string, loadErr error) {
+			l.ensureModule(page, generation, page.Sandbox.ImportKey(parentKey, spec, depURL), "", cors, func(canonical string, childSpecs []string, loadErr error) {
 				pending--
 				if loadErr != nil {
 					if firstErr == nil {

@@ -180,10 +180,12 @@ it does hold page content, so treat it as private. See
 
 ## Limits worth knowing
 
-- **No JSON/CSS module imports.** ES modules (`<script type="module">`,
+- **No CSS module imports.** ES modules (`<script type="module">`,
   `import()`, and `<script type="importmap">`) work under the script policy and
-  `nomodule` fallbacks are skipped; JSON/CSS module attributes and module
-  workers are not supported.
+  `nomodule` fallbacks are skipped. A static `import` or `export … from` can
+  load JSON `with { type: "json" }`; another site's JSON needs that site's CORS
+  consent. CSS modules, attributes on `import()` and module workers are not
+  supported.
 - **No XMLHttpRequest, WebSocket, Worker or WebAssembly.** A script that
   touches one stops with a warning; the rest of the page keeps working.
 - **No downloads, popups or new windows.** Links open in the current view;

@@ -32,6 +32,10 @@
 - **Fix:** an uncaught error in a script, module, timer or animation frame, and
   a script's syntax error, fire `error` at `window`. `preventDefault()`, or
   `return true` from `window.onerror`, keeps it out of the console.
+- **JSON modules:** `import data from "./data.json" with { type: "json" }`
+  works in ES modules, and so does `export … from`. The response needs a JSON
+  type, and one from another origin needs CORS consent, because the page can
+  read it. Attributes on dynamic `import()` are not supported yet.
 
 ## v0.5.1 (2026-12-16)
 

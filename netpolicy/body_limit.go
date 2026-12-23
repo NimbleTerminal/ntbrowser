@@ -57,7 +57,7 @@ func bodyResource(k Kind) string {
 		return "page"
 	case KindFrame:
 		return "iframe"
-	case KindScript:
+	case KindScript, KindJSONModule:
 		return "script"
 	case KindPlaylist:
 		return "playlist"

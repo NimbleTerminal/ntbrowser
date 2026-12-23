@@ -5,6 +5,7 @@ package loop
 import (
 	"fmt"
 	"net/url"
+	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/netpolicy"
 	"nimbleterminal.dev/ntbrowser/origin"
 	"nimbleterminal.dev/ntbrowser/profile"
@@ -25,6 +26,25 @@ type scriptPermission struct {
 // fetchScript runs admission on the VM owner. Only the actual fetch/hash work
 // leaves the goroutine; completion comes back with page and generation checks.
 func (l *Loop) fetchScript(page *Page, generation uint64, src, integrity, cors string, done func(netpolicy.Response, error)) {
+	l.fetchSource(page, generation, src, func(fetcher *netpolicy.Fetcher) (netpolicy.Response, error) {
+		return fetcher.Script(page.ctx, src, integrity, cors)
+	}, done)
+}
+
+// fetchModule fetches the module named by a module-map key under the script
+// gates; a JSON module must arrive with a JSON type instead of a script one.
+func (l *Loop) fetchModule(page *Page, generation uint64, key, integrity, cors string, done func(netpolicy.Response, error)) {
+	src, isJSON := jsvm.ModuleURL(key)
+	if !isJSON {
+		l.fetchScript(page, generation, src, integrity, cors, done)
+		return
+	}
+	l.fetchSource(page, generation, src, func(fetcher *netpolicy.Fetcher) (netpolicy.Response, error) {
+		return fetcher.JSONModule(page.ctx, src)
+	}, done)
+}
+
+func (l *Loop) fetchSource(page *Page, generation uint64, src string, fetch func(*netpolicy.Fetcher) (netpolicy.Response, error), done func(netpolicy.Response, error)) {
 	targets := l.cfg.Profile.ScriptOrigins(page.Base)
 	source, sourceErr := origin.Of(page.Base)
 	for grant := range l.scriptSessions {
@@ -42,7 +62,7 @@ func (l *Loop) fetchScript(page *Page, generation uint64, src, integrity, cors s
 	}
 	run := func(fetcher *netpolicy.Fetcher) {
 		go func() {
-			response, err := fetcher.Script(page.ctx, src, integrity, cors)
+			response, err := fetch(fetcher)
 			l.post(func() {
 				if l.page != page || page.killed || l.navGen.Load() != generation {
 					return
