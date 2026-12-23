@@ -12,6 +12,8 @@ import (
 	"nimbleterminal.dev/ntbrowser/profile"
 )
 
+const tookBackReason = "the page has just taken back a question"
+
 type scriptPlan struct {
 	request loop.ScriptNavigateMsg
 	hist    int
@@ -76,6 +78,9 @@ func (m *Model) scriptNavigate(v loop.ScriptNavigateMsg) tea.Cmd {
 	m.scriptNavCount++
 	m.policy.Trace.Record("script_navigation", v)
 	if gate == profile.ScriptNavConfirm || m.nav == NavConfirm && !same {
+		if m.justTookBack() {
+			return m.blockScriptNavigation(tookBackReason)
+		}
 		m.pendingScript = &plan
 		m.askNavigation(v.Href, "Script requests "+v.Mode+" to "+v.Href+"? Enter to allow · Esc to stay")
 		return nil

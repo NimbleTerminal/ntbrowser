@@ -364,14 +364,13 @@ func (l *Loop) Run() {
 		case task = <-l.inbox:
 		case <-l.resizeWake:
 			task = func() {
-				width := int(l.resizeWidth.Load())
-				height := l.cfg.FrameHeight
+				changed := false
 				if size := l.frameSize.Load(); size != nil {
-					width, height = size.X, size.Y
-				}
-				changed := width > 0 && width != l.cfg.Width || height != l.cfg.FrameHeight
-				if changed {
-					l.cfg.Width, l.cfg.FrameHeight = width, height
+					changed = *size != image.Pt(l.cfg.Width, l.cfg.FrameHeight)
+					l.cfg.Width, l.cfg.FrameHeight = size.X, size.Y
+				} else if width := int(l.resizeWidth.Load()); width > 0 && width != l.cfg.Width {
+					// The host reads a page's FrameHeight in SetViewport.
+					l.cfg.Width, changed = width, true
 				}
 				if scheme := schemeName(l.resizeScheme.Load()); scheme != "" && scheme != l.cfg.ColorScheme {
 					l.cfg.ColorScheme = scheme

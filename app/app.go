@@ -165,6 +165,7 @@ type Model struct {
 	// The start of a page's or an iframe's <video> (element_video.go), waiting
 	// for the reader's answer or for the server's.
 	pendingVideo *loop.VideoMsg
+	tookBack     time.Time // when the page last closed such a question itself
 	loadingVideo *loop.VideoMsg
 	videoSeq     uint64 // counts requests, as navSeq does navigations
 	videoCancel  context.CancelFunc
@@ -427,6 +428,9 @@ func (m *Model) admit(v loop.NavigateMsg) tea.Cmd {
 		}
 	case NavConfirm:
 		if !sameOrigin {
+			if by == byScript && m.justTookBack() {
+				return m.blockScriptNavigation(tookBackReason)
+			}
 			if form {
 				m.askNavigation(href, "Submit form to "+u.Host+"? Enter to send · Esc to stay") // the host, not the values in the URL
 			} else {

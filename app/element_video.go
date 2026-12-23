@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -29,6 +30,10 @@ import (
 // tellEvery is the shortest time between two reports of nothing but progress.
 const tellEvery = 250 * time.Millisecond
 
+// askAgainAfter is how long a page that takes back its question has to wait for
+// another one: an Enter on its way answers what the reader has read.
+const askAgainAfter = time.Second
+
 type elementLoadedMsg struct {
 	seq uint64
 	pageLoadedMsg
@@ -39,13 +44,26 @@ func sameStart(a *loop.VideoMsg, v loop.VideoMsg) bool {
 	return a != nil && a.Target == v.Target && a.Start == v.Start
 }
 
+// sameDocument reports whether v is about the document that made the start a.
+func sameDocument(a *loop.VideoMsg, v loop.VideoMsg) bool {
+	if a == nil {
+		return false
+	}
+	document := a.Target
+	document.Node = v.Target.Node
+	return document == v.Target
+}
+
 // onVideoCommand does what a document wants of the player.
 func (m *Model) onVideoCommand(v loop.VideoMsg) tea.Cmd {
 	switch {
 	case v.Kind == jsvm.VideoPlay:
 		return m.playElement(v)
+	case v.Leaves():
+		return m.documentLeaves(v)
 	case sameStart(m.pendingVideo, v):
 		m.dropVideoPrompt(jsvm.VideoStopped)
+		m.tookBack = time.Now()
 		return nil
 	case sameStart(m.loadingVideo, v):
 		m.dropVideoRequest(jsvm.VideoStopped)
@@ -63,13 +81,44 @@ func (m *Model) onVideoCommand(v loop.VideoMsg) tea.Cmd {
 		m.setPlaying(false)
 	case jsvm.VideoSeek:
 		if p.stream == nil {
-			m.command(m.bridge.client.Seek(v.At))
+			p.seekTo = &v.At
+			m.seekFile()
 		} else if p.stream.session.Seek(v.At) {
 			p.seeks++
 		}
 	}
 	return m.reportElement()
 }
+
+// documentLeaves ends all that a document in an iframe has started.
+func (m *Model) documentLeaves(v loop.VideoMsg) tea.Cmd {
+	if sameDocument(m.pendingVideo, v) {
+		m.dropVideoPrompt(jsvm.VideoStopped)
+		m.tookBack = time.Now()
+	}
+	if sameDocument(m.loadingVideo, v) {
+		m.dropVideoRequest(jsvm.VideoStopped)
+		m.clearStatus()
+	}
+	if m.player != nil && sameDocument(m.player.element, v) {
+		return m.closePlayer()
+	}
+	return nil
+}
+
+// seekFile passes a script's newest seek on once the helper has done the one
+// before. Each is a message to it, and a page can make any number.
+func (m *Model) seekFile() {
+	if p := m.player; p.seekTo != nil && p.status.Gen == m.bridge.client.Gen() {
+		at := *p.seekTo
+		p.seekTo = nil
+		m.command(m.bridge.client.Seek(at))
+	}
+}
+
+// justTookBack reports that the page has closed a question of its own, so that
+// another one would get the reader's answer to the first.
+func (m *Model) justTookBack() bool { return time.Since(m.tookBack) < askAgainAfter }
 
 // playElement judges a start as if the reader had clicked a link to the video
 // in the page.
@@ -78,7 +127,8 @@ func (m *Model) playElement(v loop.VideoMsg) tea.Cmd {
 		return nil // nobody is left to hear
 	}
 	if p := m.player; p != nil && p.element != nil && p.element.Target == v.Target && p.element.Href == v.Href {
-		p.element = &v // it was paused
+		m.dropVideoRequest(jsvm.VideoReplaced) // the last press wins
+		p.element = &v                         // it was paused
 		m.setPlaying(true)
 		return m.reportElement()
 	}
@@ -93,6 +143,9 @@ func (m *Model) playElement(v loop.VideoMsg) tea.Cmd {
 		return nil
 	case u.Scheme != "http" && u.Scheme != "https":
 		m.failElement(v, "refusing to open "+u.Scheme)
+		return nil
+	case hostOf(u) == "":
+		m.failElement(v, "bad address: "+u.Redacted())
 		return nil
 	case m.bridge == nil:
 		m.failElement(v, "there is no media helper")
@@ -156,6 +209,9 @@ func (m *Model) onElementLoaded(v elementLoadedMsg) tea.Cmd {
 	switch {
 	case v.err != nil:
 		m.failElement(*element, "load failed: "+v.err.Error())
+	case m.bridge.dead.Load(): // meanwhile, and nothing would say so again
+		m.removeDownload(v.video)
+		m.failElement(*element, helperStopped)
 	case v.video != "":
 		return m.startPlayer(v.video, element)
 	case v.stream != nil:
@@ -255,7 +311,7 @@ func (m *Model) reportElement() tea.Cmd {
 	}
 	old, paused := p.state.Seeks != p.seeks, p.state.Phase == hls.Paused
 	if p.stream == nil {
-		old, paused = p.status.Gen != m.bridge.client.Gen(), p.status.State == ntmediabox.Paused
+		old, paused = p.seekTo != nil || p.status.Gen != m.bridge.client.Gen(), p.status.State == ntmediabox.Paused
 	}
 	if old || paused && p.playing {
 		return nil // the figures are from before a seek, or before it went on
@@ -343,14 +399,26 @@ func (m *Model) prompt() string {
 	return ""
 }
 
+// hostOf is the host, with its port, that a request for u asks: a name in other
+// letters is shown as the one that it stands for. It is empty for an address
+// that has none, or one that cannot be asked.
+func hostOf(u *url.URL) string {
+	o, _ := origin.OfURL(u)
+	_, host, _ := strings.Cut(o, "://")
+	return host
+}
+
 // videoPrompt names the host. In a narrow window it leaves the keys to the
 // line below; whole is false when even the host does not fit.
 func (m *Model) videoPrompt() (question string, whole bool) {
 	host := ""
 	if u, err := url.Parse(m.pendingVideo.Href); err == nil {
-		host = u.Host
+		host = hostOf(u)
 	}
 	question = clean("Play video from " + host + "?")
+	if host == "" {
+		return question, false
+	}
 	if long := question + " Enter to play · Esc to stay"; ansi.StringWidth(long) <= m.cols {
 		return long, true
 	}

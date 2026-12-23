@@ -656,3 +656,23 @@ func TestVideoLifetime(t *testing.T) {
 		t.Fatal("a removed video is kept")
 	}
 }
+
+// A turn of events is short, so that the reader's next page does not wait for
+// all listeners of this one.
+func TestVideoEventsTakeTurns(t *testing.T) {
+	r := newVideoRig(t, Config{Slice: 5 * time.Second})
+	r.eval(`const all = [];
+for (let i = 0; i < 4; i++) { const e = document.createElement('video'); all.push(e);
+ e.addEventListener('volumechange', () => { log.push(i); for (let n = 0; n < 2e6; n++); if (i === 0) { all[0].muted = false } }) }
+all.forEach(e => { e.muted = true })`)
+	turns := 0
+	for ; r.h.later != nil; turns++ {
+		fn := r.h.later
+		r.h.later = nil
+		fn()
+	}
+	if turns != 5 {
+		t.Errorf("%d turns", turns)
+	}
+	r.wantValue("take()", "0 1 2 3 0")
+}

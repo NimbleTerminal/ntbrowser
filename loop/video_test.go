@@ -252,7 +252,9 @@ func TestSetVideoReachesItsDocument(t *testing.T) {
 		page, _ := n.Attr("srcdoc")
 		_ = d.page.Tree.SetAttr(n, "srcdoc", page+"<p>again")
 	})
-	if got := waitVideo(t, sink); got.Kind != jsvm.VideoStop || got.Target != first.Target || got.Start != first.Start {
+	document := first.Target
+	document.Node = 0
+	if got := waitVideo(t, sink); !got.Leaves() || got.Target != document {
 		t.Fatalf("%+v", got)
 	}
 	press(t, l, "v", "f", "g")
@@ -434,5 +436,40 @@ console.log(['application/vnd.apple.mpegurl', 'application/x-mpegURL', 'video/mp
 	} {
 		_, sink := videoLoop(t, p, page)
 		waitLog(t, sink, want)
+	}
+}
+
+// An iframe whose scripts were stopped can get another document, and that one
+// hears of its video.
+func TestFrameHearsAgainAfterItsScriptsStopped(t *testing.T) {
+	l, sink := videoLoop(t, testProfile.WithVideo(), frameOf("f", "", `<p>stops</p>`+frameVideo))
+	press(t, l, "v", "f")
+	waitVideo(t, sink)
+	onLoop(l, func() {
+		d := inner(l, "f")
+		d.dropPage(d.page)
+		_ = l.page.Tree.SetAttr(l.page.Tree.ByID("f"), "srcdoc", frameVideo+`<script>console.log('another')</script>`)
+	})
+	waitLog(t, sink, "iframe: another")
+	press(t, l, "v", "f")
+	start := waitFor(t, sink, func(m tea.Msg) bool { v, ok := m.(VideoMsg); return ok && v.Kind == jsvm.VideoPlay }).(VideoMsg)
+	l.SetVideo(start.Target, playing(start))
+	waitLog(t, sink, "iframe: event playing")
+}
+
+// Enter in a field submits its form, and is no press.
+func TestImplicitSubmitStartsNoVideo(t *testing.T) {
+	for name, form := range map[string]string{
+		"submit": `<form id=g><input id=q></form><script>const at = document.getElementById('g'), on = 'submit';`,
+		"button": `<form id=g><input id=q><button id=b>go</button></form><script>const at = document.getElementById('b'), on = 'click';`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, sink := videoLoop(t, testProfile.WithVideo(), aVideo+form+logPlay+`
+at.addEventListener(on, e => { e.preventDefault(); play('entered') })</script>`)
+			waitFor(t, sink, func(m tea.Msg) bool { f, ok := m.(FrameMsg); return ok && f.Err == nil && f.Result != nil })
+			l.ImplicitSubmit("q")
+			waitLog(t, sink, "entered: NotAllowedError")
+			noMessage(t, sink, 50*time.Millisecond, isVideo)
+		})
 	}
 }

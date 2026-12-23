@@ -43,6 +43,10 @@ type VideoMsg struct {
 	Target VideoTarget
 }
 
+// Leaves says that the document itself has gone, with every video that it
+// started: a VideoStop for no element.
+func (v VideoMsg) Leaves() bool { return v.Kind == jsvm.VideoStop && v.Target.Node == 0 }
+
 // Framed says that the video is in an iframe.
 func (v VideoMsg) Framed() bool { return v.Target.Frame != 0 }
 
@@ -53,12 +57,12 @@ func (v VideoMsg) Framed() bool { return v.Target.Frame != 0 }
 type videoQueue struct {
 	sync.Mutex
 	queue   []VideoMsg
-	started map[uint64]VideoMsg // the last start in each iframe
+	started map[uint64]VideoTarget // the documents in iframes that have started one, by iframe
 	wake    chan struct{}
 }
 
 func newVideoQueue() *videoQueue {
-	return &videoQueue{started: map[uint64]VideoMsg{}, wake: make(chan struct{}, 1)}
+	return &videoQueue{started: map[uint64]VideoTarget{}, wake: make(chan struct{}, 1)}
 }
 
 func (q *videoQueue) put(m VideoMsg) {
@@ -67,11 +71,9 @@ func (q *videoQueue) put(m VideoMsg) {
 	switch m.Kind {
 	case jsvm.VideoPlay:
 		if m.Framed() {
-			q.started[m.Target.Frame] = m
-		}
-	case jsvm.VideoStop:
-		if q.started[m.Target.Frame].Start == m.Start {
-			delete(q.started, m.Target.Frame)
+			m := m.Target
+			m.Node = 0
+			q.started[m.Frame] = m
 		}
 	case jsvm.VideoSeek:
 		q.queue = slices.DeleteFunc(q.queue, func(old VideoMsg) bool {
@@ -89,20 +91,20 @@ func (q *videoQueue) add(m VideoMsg) {
 	}
 }
 
-// gone stops the video of an iframe whose document has gone.
+// gone stops the videos of an iframe whose document has gone. There can be more
+// than one: a video plays on while the next is asked about, or loads.
 func (q *videoQueue) gone(frame uint64) {
 	if q == nil {
 		return
 	}
 	q.Lock()
 	defer q.Unlock()
-	m, ok := q.started[frame]
+	document, ok := q.started[frame]
 	if !ok {
 		return
 	}
 	delete(q.started, frame)
-	m.Kind, m.Href = jsvm.VideoStop, ""
-	q.add(m)
+	q.add(VideoMsg{VideoCommand: jsvm.VideoCommand{Kind: jsvm.VideoStop}, Target: document})
 }
 
 func (q *videoQueue) take() []VideoMsg {

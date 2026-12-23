@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"nimbleterminal.dev/ntbrowser/dom"
 )
@@ -21,7 +22,7 @@ func resizeSandbox(t *testing.T, src string, sizes map[string]image.Point) (*San
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{ClientRect: func(id dom.NodeID) (image.Rectangle, bool) {
+	cfg := Config{Slice: 5 * time.Second, ClientRect: func(id dom.NodeID) (image.Rectangle, bool) {
 		tree.Serialize() // a frame notes what is to be measured
 		for _, measured := range tree.MeasurementIDs() {
 			if measured == id {

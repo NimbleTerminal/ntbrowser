@@ -315,6 +315,10 @@ func (s *Sandbox) videoEvent(node dom.NodeID, v *videoElement, typ string) {
 
 func (s *Sandbox) queueVideo(e videoEvent) {
 	s.videoEvents = append(s.videoEvents, e)
+	s.videoEventsLater()
+}
+
+func (s *Sandbox) videoEventsLater() {
 	if !s.videoLater {
 		s.videoLater = true
 		s.host.Later(0, func() {
@@ -324,15 +328,21 @@ func (s *Sandbox) queueVideo(e videoEvent) {
 	}
 }
 
+// videoEventsTurn is how long one turn goes on to another event. Each may take
+// a whole slice, and the reader's next page waits meanwhile.
+const videoEventsTurn = 20 * time.Millisecond
+
 // fireVideoEvents delivers what is queued now; what the listeners cause comes
 // in another turn. Each event is an entry of its own, and none carries a press.
 func (s *Sandbox) fireVideoEvents() {
-	queue := s.videoEvents
-	s.videoEvents = nil
-	for _, e := range queue {
+	began := time.Now()
+	for n := len(s.videoEvents); n > 0 && time.Since(began) < videoEventsTurn; n-- {
 		if s.disabled {
+			s.videoEvents = nil
 			return
 		}
+		e := s.videoEvents[0]
+		s.videoEvents = slices.Delete(s.videoEvents, 0, 1) // and forget its element
 		var err error
 		if e.settle != nil {
 			err = s.Run(func(*sobek.Runtime) error { return e.settle() })
@@ -342,6 +352,9 @@ func (s *Sandbox) fireVideoEvents() {
 		if err != nil {
 			s.host.Log("error", err.Error())
 		}
+	}
+	if len(s.videoEvents) > 0 {
+		s.videoEventsLater()
 	}
 }
 

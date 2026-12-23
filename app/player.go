@@ -241,6 +241,7 @@ type player struct {
 	element *loop.VideoMsg // its start, with the newest command obeyed; nil for a link
 	shape   image.Point    // of the first frame
 	seeks   int            // asked of the stream
+	seekTo  *time.Duration // in the file, once the helper has done the last one
 	told    jsvm.VideoState
 	toldAt  time.Time
 }
@@ -381,8 +382,10 @@ func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	}
 	switch k.String() {
 	case "left":
+		p.seekTo = nil
 		m.command(c.Seek(max(p.status.Position-seekStep, 0)))
 	case "right":
+		p.seekTo = nil
 		m.command(c.Seek(min(p.status.Position+seekStep, p.status.Duration)))
 	}
 	return true, nil
@@ -407,6 +410,7 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 	case videoStatusMsg:
 		if m.player != nil && v.status.Gen == m.bridge.client.Gen() {
 			m.player.status = v.status
+			m.seekFile()
 		}
 	case videoFrameMsg:
 		m.bridge.pending.Store(false)

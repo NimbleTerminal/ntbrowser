@@ -555,8 +555,9 @@ func (l *Loop) closeFrames(p *Page) {
 	if p.frameID != 0 && l.cfg.frameHub != nil {
 		h := l.cfg.frameHub
 		h.Lock()
-		if h.endpoints[p.frameID].loop == l {
-			delete(h.endpoints, p.frameID)
+		if e := h.endpoints[p.frameID]; e.loop == l {
+			e.loop = nil // the iframe keeps its place, for another document
+			h.endpoints[p.frameID] = e
 		}
 		h.Unlock()
 	}

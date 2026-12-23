@@ -37,6 +37,17 @@ type liveRig struct {
 	logs []string // the page's console, and its iframes'
 	acts int      // console lines and video commands so far
 	seen string   // every status line so far
+
+	hold func(tea.Msg) bool // messages that have to wait, in held, for release
+	held []tea.Msg
+}
+
+func (r *liveRig) release() {
+	held := r.held
+	r.hold, r.held = nil, nil
+	for _, msg := range held {
+		r.update(msg)
+	}
 }
 
 // livePatience is short: whatever these pages do takes milliseconds.
@@ -50,7 +61,7 @@ func liveProfile() profile.Profile {
 	return p
 }
 
-func live(t *testing.T, p profile.Profile, start string) *liveRig {
+func live(t *testing.T, p profile.Profile, start string, config ...func(*loop.Config)) *liveRig {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -61,7 +72,11 @@ func live(t *testing.T, p profile.Profile, start string) *liveRig {
 		case <-ctx.Done():
 		}
 	}
-	l := loop.New(ctx, loop.Config{Profile: p, Width: 640, MinFrame: 5 * time.Millisecond, Script: jsvm.Config{Slice: 250 * time.Millisecond}}, sinkFunc(send))
+	cfg := loop.Config{Profile: p, Width: 640, MinFrame: 5 * time.Millisecond, Script: jsvm.Config{Slice: 250 * time.Millisecond}}
+	for _, f := range config {
+		f(&cfg)
+	}
+	l := loop.New(ctx, cfg, sinkFunc(send))
 	go l.Run()
 	r.m = New(l, p, Options{Start: start, Glynx: true, ProgramStatus: true, Cookies: cookies.New()})
 	a, b := net.Pipe()
@@ -119,6 +134,10 @@ func (r *liveRig) post(msg tea.Msg) {
 }
 
 func (r *liveRig) update(msg tea.Msg) {
+	if r.hold != nil && r.hold(msg) {
+		r.held = append(r.held, msg)
+		return
+	}
 	if log, ok := msg.(loop.LogMsg); ok {
 		r.logs = append(r.logs, log.Line)
 		r.acts++

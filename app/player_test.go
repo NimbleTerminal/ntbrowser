@@ -31,6 +31,8 @@ type stubDecoder struct {
 	ops     []string
 	state   ntmediabox.State
 	request ntmediabox.OpenRequest
+
+	seekTakes time.Duration
 }
 
 func (d *stubDecoder) add(s string) error {
@@ -52,8 +54,11 @@ func (d *stubDecoder) Play() error {
 	d.mu.Unlock()
 	return d.add("play")
 }
-func (d *stubDecoder) Pause() error                     { return d.add("pause") }
-func (d *stubDecoder) Seek(t time.Duration) error       { return d.add("seek " + t.String()) }
+func (d *stubDecoder) Pause() error { return d.add("pause") }
+func (d *stubDecoder) Seek(t time.Duration) error {
+	time.Sleep(d.seekTakes)
+	return d.add("seek " + t.String())
+}
 func (d *stubDecoder) SelectTrack(string, string) error { return nil }
 func (d *stubDecoder) SetCaptionOverlay(bool) error     { return nil }
 func (d *stubDecoder) Status() (ntmediabox.Status, error) {
