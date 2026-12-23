@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"nimbleterminal.dev/nthtml/document"
 
+	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/profile"
 )
 
@@ -480,8 +481,8 @@ func TestVideoElementFocusableOnlyWhenOn(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	l.Activate()
-	if nav := waitNavigate(t, sink); nav.Href != "https://example.test/dir/clip.mp4" {
-		t.Fatalf("%+v", nav)
+	if v := waitVideo(t, sink); v.Kind != jsvm.VideoPlay || v.Href != "https://example.test/dir/clip.mp4" {
+		t.Fatalf("%+v", v)
 	}
 	l2, sink2, _ := videoProfileLoop(t, false, videoPage)
 	l2.FocusNext(false)
@@ -493,8 +494,8 @@ func TestVideoSourceChild(t *testing.T) {
 	l.FocusNext(false)
 	waitFocus(t, sink)
 	l.Activate()
-	if nav := waitNavigate(t, sink); nav.Href != "https://example.test/dir/b.webm" {
-		t.Fatalf("%+v", nav)
+	if v := waitVideo(t, sink); v.Href != "https://example.test/dir/b.webm" {
+		t.Fatalf("%+v", v)
 	}
 }
 
@@ -507,15 +508,15 @@ func TestVideoSourceChildFollowsTheGate(t *testing.T) {
 		l.FocusNext(false)
 		waitFocus(t, sink)
 		l.Activate()
-		if nav := waitNavigate(t, sink); nav.Href != "https://example.test/dir/"+want || nav.Script {
-			t.Fatalf("media=%s: %+v", p.Media, nav)
+		if v := waitVideo(t, sink); v.Href != "https://example.test/dir/"+want {
+			t.Fatalf("media=%s: %+v", p.Media, v)
 		}
 	}
 }
 
 func TestAutoplayIgnored(t *testing.T) {
 	_, sink, _ := videoProfileLoop(t, true, videoPage)
-	noMessage(t, sink, 300*time.Millisecond, isNavigate)
+	noMessage(t, sink, 300*time.Millisecond, func(m tea.Msg) bool { return isVideo(m) || isNavigate(m) })
 }
 
 func TestScriptCannotStartVideo(t *testing.T) {
@@ -525,6 +526,6 @@ func TestScriptCannotStartVideo(t *testing.T) {
 	l := New(ctx, Config{Profile: testProfile.WithVideo(), Width: 400, MinFrame: 5 * time.Millisecond}, sink)
 	go l.Run()
 	l.LoadPage(videoPage, "https://example.test/", nil)
-	waitLog(t, sink, "play: NotSupportedError")
-	noMessage(t, sink, 200*time.Millisecond, isNavigate)
+	waitLog(t, sink, "play: NotAllowedError")
+	noMessage(t, sink, 200*time.Millisecond, func(m tea.Msg) bool { return isVideo(m) || isNavigate(m) })
 }

@@ -10,15 +10,15 @@ func TestDisclosureReaderDefaults(t *testing.T) {
 	l.post(func() {
 		defer close(done)
 		page := l.page
-		l.activate(page, page.Tree.ByID("s"))
+		l.activate(page, page.Tree.ByID("s"), 0)
 		if _, open := page.Tree.ByID("d").Attr("open"); !open {
 			t.Error("summary did not open details")
 		}
-		l.activate(page, page.Tree.ByID("b"))
+		l.activate(page, page.Tree.ByID("b"), 0)
 		if !page.Tree.ByID("p").PopoverOpen() {
 			t.Error("button did not show popover")
 		}
-		l.activate(page, page.Tree.ByID("c"))
+		l.activate(page, page.Tree.ByID("c"), 0)
 		if page.Tree.ByID("p").PopoverOpen() {
 			t.Error("command did not hide popover")
 		}

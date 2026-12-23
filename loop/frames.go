@@ -38,6 +38,8 @@ type frameHub struct {
 	loads          int
 	endpoints      map[uint64]frameEndpoint
 	pending, bytes int
+	navigation     uint64 // of the top page
+	videos         *videoQueue
 }
 
 func (h *frameHub) allocate() (uint64, error) {
@@ -68,10 +70,26 @@ func (h *frameHub) alive(id uint64) bool {
 	_, ok := h.endpoints[id]
 	return ok
 }
-func (h *frameHub) remove(id uint64) { h.Lock(); delete(h.endpoints, id); h.Unlock() }
+func (h *frameHub) remove(id uint64) {
+	h.Lock()
+	defer h.Unlock()
+	h.videos.gone(id)
+	delete(h.endpoints, id)
+}
+
+// find is the loop that runs one document of an iframe, or nil.
+func (h *frameHub) find(id, revision uint64) *Loop {
+	h.Lock()
+	defer h.Unlock()
+	if e := h.endpoints[id]; e.revision == revision {
+		return e.loop
+	}
+	return nil
+}
 func (h *frameHub) bind(id uint64, l *Loop, o string) uint64 {
 	h.Lock()
 	defer h.Unlock()
+	h.videos.gone(id)
 	e, ok := h.endpoints[id]
 	if !ok {
 		return 0
@@ -162,7 +180,7 @@ func (l *Loop) setupFrameRealm(page *Page, cfg *jsvm.Config) {
 		return
 	}
 	if l.cfg.frameHub == nil || l.cfg.frameID == 0 {
-		l.cfg.frameHub = &frameHub{endpoints: map[uint64]frameEndpoint{}}
+		l.cfg.frameHub = &frameHub{endpoints: map[uint64]frameEndpoint{}, videos: l.cfg.videos, navigation: page.debugNavigation}
 	}
 	h := l.cfg.frameHub
 	id := l.cfg.frameID
@@ -181,6 +199,7 @@ func (l *Loop) setupFrameRealm(page *Page, cfg *jsvm.Config) {
 		ownOrigin = "null"
 	}
 	revision := h.bind(id, l, ownOrigin)
+	page.frameRevision = revision
 	cfg.FrameDOM = func(r jsvm.DOMRequest) (jsvm.DOMReply, error) { return l.frameDOM(page, revision, r) }
 	cfg.CloseFrameDOM = func() { l.releaseFrameDOM(page) }
 	cfg.FrameSelf = id

@@ -36,7 +36,7 @@ func TestPopoverPresentationTransitions(t *testing.T) {
 			if strings.Contains(strings.ToLower(renderedText(first.Result)), "secret") {
 				t.Fatal("closed popover painted")
 			}
-			activate := func() { l.post(func() { l.activate(l.page, l.page.Tree.ByID("b")) }) }
+			activate := func() { l.post(func() { l.activate(l.page, l.page.Tree.ByID("b"), 0) }) }
 			activate()
 			opened := frameWhere(t, sink, patience, func(f FrameMsg) bool { return f.Result != nil && strings.Contains(renderedText(f.Result), "SECRET") })
 			activate()
@@ -118,7 +118,7 @@ document.getElementById("probe").addEventListener("click", () => {
 			go l.Run()
 			l.LoadPage(page, "https://example.test/", nil)
 			nextFrame(t, sink)
-			l.post(func() { l.activate(l.page, l.page.Tree.ByID("probe")) })
+			l.post(func() { l.activate(l.page, l.page.Tree.ByID("probe"), 0) })
 			want := "block|rtl|20px|1|flex|rtl|20px|0.75"
 			if chunked {
 				want = "|||||||"

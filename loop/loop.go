@@ -120,6 +120,7 @@ type Page struct {
 	scrollEvent                    bool
 	windowScroll                   *image.Point
 	frameID                        uint64
+	frameRevision                  uint64 // of this document, in the hub
 	frames                         map[dom.NodeID]*childFrame
 	displayedFrames                map[dom.NodeID]framePresentation
 	frameFocus                     dom.NodeID
@@ -194,6 +195,7 @@ type Config struct {
 	FrameHeight                    int // nonzero only for embedded child raster viewports
 	frameHub                       *frameHub
 	frameOwner                     *sync.Mutex
+	videos                         *videoQueue // shared by all documents of a page
 	frameID, frameParent, frameTop uint64
 	frameDepth                     int
 	frameOpaque                    bool
@@ -246,6 +248,8 @@ type Loop struct {
 	pageScale       atomic.Uint64               // float64 bits of the device pixel ratio the host lays out for; 0 means 1
 	frameSize       atomic.Pointer[image.Point] // of an iframe's window; applied with resizeWake
 	resizeWake      chan struct{}
+	videoState      videoStates
+	videoWake       chan struct{} // videoState has something
 	cfg             Config
 	sink            Sink
 	inbox           chan func()
@@ -272,6 +276,9 @@ type Loop struct {
 func New(ctx context.Context, cfg Config, sink Sink) *Loop {
 	if cfg.frameOwner == nil {
 		cfg.frameOwner = &sync.Mutex{}
+	}
+	if cfg.videos == nil {
+		cfg.videos = newVideoQueue()
 	}
 	if !cfg.Profile.Diagnostics {
 		cfg.Trace = nil
@@ -323,6 +330,7 @@ func New(ctx context.Context, cfg Config, sink Sink) *Loop {
 		cfg.LocalStorage.OnChange(l.localChanged) // runs on this goroutine: writes come from the VM
 	}
 	l.resizeWake = make(chan struct{}, 1)
+	l.videoWake = make(chan struct{}, 1)
 	l.renderJobs = make(chan func(*paintWorker), 1)
 	l.paintWake = make(chan struct{}, 1)
 	l.paintQueue.viewport = nthtml.PaintViewport{Cols: 80, Rows: 24}
@@ -385,6 +393,8 @@ func (l *Loop) Run() {
 					l.afterTask()
 				}
 			}
+		case <-l.videoWake:
+			task = l.takeVideoStates
 		case <-l.timerT.C:
 			task = l.fireTimers
 		case <-l.frameTimer.C:
@@ -404,12 +414,20 @@ func (l *Loop) Run() {
 
 // forward drains the outbox into the (possibly blocking) sink.
 func (l *Loop) forward() {
+	var videos chan struct{} // the top page's loop sends for every iframe
+	if l.cfg.frameID == 0 {
+		videos = l.cfg.videos.wake
+	}
 	for {
 		select {
 		case <-l.ctx.Done():
 			return
 		case m := <-l.outbox:
 			l.sink.Send(m)
+		case <-videos:
+			for _, m := range l.cfg.videos.take() {
+				l.sink.Send(m)
+			}
 		}
 	}
 }
@@ -536,9 +554,6 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 		if ms := l.cfg.Profile.ClockMillis; ms > 0 {
 			cfg.ClockResolution = time.Duration(ms) * time.Millisecond
 		}
-		if l.cfg.Profile.Media.Allows(profile.MediaVideo) {
-			tree.MarkVideos()
-		}
 		page := &Page{debugNavigation: gen, debugRevision: devtools.NextRevision(), Tree: tree, Fetcher: fetcher, Base: base, firstFrame: true, budgetWarned: map[string]bool{}, refused: map[string]bool{}, firing: map[dom.NodeID]bool{}, resetting: map[dom.NodeID]bool{}}
 		page.ctx, page.cancel = context.WithCancel(l.ctx)
 		page.paintCtx, page.paintCancel = context.WithCancel(l.ctx)
@@ -556,6 +571,7 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 			}
 		}
 		l.setupFrameRealm(page, &cfg)
+		l.setupVideo(page, &cfg)
 		l.installFrameScroll(page, &cfg)
 		cfg.ClientRect = func(id dom.NodeID) (image.Rectangle, bool) {
 			n := tree.Node(id)
@@ -820,7 +836,7 @@ func (l *Loop) LinkActivatedAt(gen uint64, link document.Link) {
 		var prevented bool
 		if target != nil {
 			var err error
-			prevented, err = l.page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: target.ID(), Href: href})
+			prevented, err = l.page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: target.ID(), Href: href, Press: l.page.Sandbox.NewPress()})
 			if !errors.Is(err, jsvm.ErrDisabled) {
 				l.report(err) // a dropped runtime cannot prevent; the link just opens
 			}
@@ -923,7 +939,8 @@ func (l *Loop) clickAtFrame(gen uint64, area image.Rectangle, button dom.NodeID)
 		if target == nil {
 			return
 		}
-		if l.clickControl(l.page, target) {
+		press := l.page.Sandbox.NewPress()
+		if l.clickControl(l.page, target, press) {
 			return
 		}
 		if dom.Focusable(target) {
@@ -940,7 +957,7 @@ func (l *Loop) clickAtFrame(gen uint64, area image.Rectangle, button dom.NodeID)
 				break
 			}
 		}
-		prevented, err := l.page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: target.ID(), Href: href})
+		prevented, err := l.page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: target.ID(), Href: href, Press: press})
 		if !errors.Is(err, jsvm.ErrDisabled) {
 			l.report(err)
 		}

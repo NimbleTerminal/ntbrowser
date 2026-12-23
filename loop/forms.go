@@ -14,7 +14,6 @@ import (
 
 	"nimbleterminal.dev/nthtml/document"
 
-	"nimbleterminal.dev/ntbrowser/content"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"nimbleterminal.dev/ntbrowser/jsvm"
 )
@@ -164,9 +163,9 @@ func (l *Loop) changeOnBlur(page *Page, id dom.NodeID) {
 // reports whether it handled the click: a label activates its control; a
 // checkbox, radio or button is focused and activated. Text fields, selects
 // and links take ClickAt's ordinary path (focus, click, navigation).
-func (l *Loop) clickControl(page *Page, target *dom.Node) bool {
+func (l *Loop) clickControl(page *Page, target *dom.Node, press jsvm.Press) bool {
 	if target.Tag() == "label" {
-		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: target.ID()})
+		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: target.ID(), Press: press})
 		l.report(ignoreDisabled(err))
 		c := dom.LabeledControl(page.Tree, target)
 		if prevented || c == nil || !dom.Focusable(c) {
@@ -175,43 +174,17 @@ func (l *Loop) clickControl(page *Page, target *dom.Node) bool {
 		l.userFocus(page, c)
 		switch controlKind(c) {
 		case "checkbox", "radio", "button":
-			l.activate(page, c)
+			l.activate(page, c, press) // the same press goes on
 		}
 		return true
 	}
 	switch controlKind(target) {
 	case "checkbox", "radio", "button", "video", "summary":
 		l.userFocus(page, target)
-		l.activate(page, target)
+		l.activate(page, target, press)
 		return true
 	}
 	return false
-}
-
-// videoSource is a <video>'s src, else its first <source> that the media gate
-// can play.
-func (l *Loop) videoSource(page *Page, n *dom.Node) string {
-	if raw, ok := n.Attr("src"); ok {
-		return document.ResolveURL(page.Base, raw)
-	}
-	for _, c := range n.Children() {
-		if c.Tag() != "source" {
-			continue
-		}
-		raw, _ := c.Attr("src")
-		typ, _ := c.Attr("type")
-		href := document.ResolveURL(page.Base, raw)
-		if href == "" {
-			continue
-		}
-		switch kind := content.Classify(typ, href); kind {
-		case content.Video, content.Stream:
-			if content.Allowed(kind, l.cfg.Profile.Media) {
-				return href
-			}
-		}
-	}
-	return ""
 }
 
 // sendFocus reports the current focus; moved (focus changed element) resets
@@ -248,6 +221,7 @@ func (l *Loop) reconcileFocus(page *Page) {
 	if page.killed {
 		return
 	}
+	page.Sandbox.CheckVideo()
 	act := page.Sandbox.Active()
 	if n := page.Tree.Node(act); act != 0 && (n == nil || !page.Tree.Attached(n) || !dom.Focusable(n)) {
 		l.report(ignoreDisabled(page.Sandbox.SetFocus(0)))
@@ -310,14 +284,16 @@ func (l *Loop) ActivateAt(gen uint64) {
 		if n == nil || !page.Tree.Attached(n) {
 			return
 		}
-		l.activate(page, n)
+		l.activate(page, n, page.Sandbox.NewPress())
 	})
 }
 
-func (l *Loop) activate(page *Page, n *dom.Node) {
+// activate is the reader's click on n, and what follows from it. press is 0 when
+// no act of the reader is behind it.
+func (l *Loop) activate(page *Page, n *dom.Node, press jsvm.Press) {
 	switch kind := controlKind(n); kind {
 	case "summary":
-		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID()})
+		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Press: press})
 		l.report(ignoreDisabled(err))
 		if !prevented && page == l.page && page.Tree.Attached(n) {
 			if parent := n.Parent(); parent != nil && parent.Tag() == "details" {
@@ -339,29 +315,30 @@ func (l *Loop) activate(page *Page, n *dom.Node) {
 
 	case "link":
 		href := anchorHref(page, n)
-		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Href: href})
+		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Href: href, Press: press})
 		l.report(ignoreDisabled(err))
 		href = anchorHref(page, n)
 		if !prevented && href != "" {
 			l.send(NavigateMsg{Href: href})
 		}
 	case "checkbox", "radio":
-		l.toggleCheck(page, n)
+		l.toggleCheck(page, n, press)
 	case "button":
-		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID()})
+		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Press: press})
 		l.report(ignoreDisabled(err))
 		if !prevented {
 			l.buttonDefault(page, n)
 		}
 	case "video":
-		// Only a reader action gets here; script has no play().
-		if href := l.videoSource(page, n); href != "" {
-			l.send(NavigateMsg{Href: href})
+		prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Press: press})
+		l.report(ignoreDisabled(err))
+		if !prevented {
+			l.pressVideo(page, n, press)
 		}
 	case "text", "password", "textarea", "select":
 		// The host edits or chooses; nothing happens in the page.
 	default:
-		_, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID()})
+		_, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Press: press})
 		l.report(ignoreDisabled(err))
 	}
 }
@@ -463,7 +440,7 @@ func (l *Loop) ImplicitSubmit(source string) {
 		}
 		if b := dom.DefaultButton(page.Tree, form); b != nil {
 			if !dom.Disabled(b) {
-				l.activate(page, b)
+				l.activate(page, b, 0)
 			}
 			return
 		}
@@ -587,7 +564,7 @@ func (l *Loop) reset(page *Page, form *dom.Node) {
 
 // toggleCheck is a checkbox's or radio's activation (decision 8): change the
 // state, dispatch click, restore if it was prevented, else input and change.
-func (l *Loop) toggleCheck(page *Page, n *dom.Node) {
+func (l *Loop) toggleCheck(page *Page, n *dom.Node, press jsvm.Press) {
 	group := []*dom.Node{n}
 	if dom.InputType(n) == "radio" {
 		group = dom.RadioGroup(page.Tree, n)
@@ -601,7 +578,7 @@ func (l *Loop) toggleCheck(page *Page, n *dom.Node) {
 	} else {
 		page.Tree.SetChecked(n, !n.Checked())
 	}
-	prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID()})
+	prevented, err := page.Sandbox.Dispatch(jsvm.Event{Type: "click", Target: n.ID(), Press: press})
 	l.report(ignoreDisabled(err))
 	if prevented {
 		for i, m := range group {

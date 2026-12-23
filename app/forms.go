@@ -298,7 +298,7 @@ func (m *Model) formKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 		return true, nil
 	case "space":
 		switch m.focus.Control.Kind {
-		case "checkbox", "radio", "button":
+		case "checkbox", "radio", "button", "video":
 			if m.frameInputReady() {
 				m.loop.ActivateAt(m.gen)
 			}

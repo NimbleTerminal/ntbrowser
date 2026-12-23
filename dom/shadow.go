@@ -22,7 +22,9 @@ func (n *Node) ownerParent() *Node {
 
 // ComposedRoot follows shadow hosts. Ordinary queries, mutations, script
 // discovery and serialization continue to walk only the node's own tree.
-func (t *Tree) ComposedRoot(n *Node) *Node {
+func (t *Tree) ComposedRoot(n *Node) *Node { return n.composedRoot() }
+
+func (n *Node) composedRoot() *Node {
 	for n.templateHost == nil && n.ownerParent() != nil {
 		n = n.ownerParent()
 	}

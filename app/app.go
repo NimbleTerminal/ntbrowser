@@ -30,6 +30,7 @@ import (
 	"nimbleterminal.dev/ntbrowser/devtools"
 	"nimbleterminal.dev/ntbrowser/diagnostics"
 	"nimbleterminal.dev/ntbrowser/dom"
+	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/loop"
 	"nimbleterminal.dev/ntbrowser/netpolicy"
 	"nimbleterminal.dev/ntbrowser/origin"
@@ -532,6 +533,11 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			}
 		}
 		return m, m.admit(v)
+	case loop.VideoMsg:
+		if v.Kind == jsvm.VideoPlay && !v.Framed() {
+			return m, m.admit(loop.NavigateMsg{Href: v.Href})
+		}
+		return m, nil
 	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg, streamStateMsg:
 		return m, m.onVideo(msg)
 	case loop.FocusMsg:

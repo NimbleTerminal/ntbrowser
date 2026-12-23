@@ -1,0 +1,236 @@
+// Copyright (c) 2026 Neomantra Corp. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
+
+package loop
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+
+	"nimbleterminal.dev/nthtml/document"
+
+	"nimbleterminal.dev/ntbrowser/content"
+	"nimbleterminal.dev/ntbrowser/dom"
+	"nimbleterminal.dev/ntbrowser/jsvm"
+	"nimbleterminal.dev/ntbrowser/profile"
+)
+
+// VideoTarget names a <video> in one document. Another document in the same
+// iframe has another Revision, and another page another Navigation.
+type VideoTarget struct {
+	Navigation, Frame, Revision uint64 // Frame 0 is the top page
+	Node                        dom.NodeID
+}
+
+// VideoMsg is what a document wants of the player. Only an act of the reader
+// makes a VideoPlay (jsvm.Press). Its Start is 0 when the document has no
+// running scripts, which then want no state either.
+type VideoMsg struct {
+	jsvm.VideoCommand
+	Target VideoTarget
+}
+
+// Framed says that the video is in an iframe.
+func (v VideoMsg) Framed() bool { return v.Target.Frame != 0 }
+
+// videoQueue takes the messages of all documents of a page to the host, past
+// inboxes that may be full: a lost start or stop would leave a play() waiting
+// for ever. It stays short by itself. Each start needs a press, and a start has
+// one pause, one stop and, here, only its newest seek.
+type videoQueue struct {
+	sync.Mutex
+	queue   []VideoMsg
+	started map[uint64]VideoMsg // the last start in each iframe
+	wake    chan struct{}
+}
+
+func newVideoQueue() *videoQueue {
+	return &videoQueue{started: map[uint64]VideoMsg{}, wake: make(chan struct{}, 1)}
+}
+
+func (q *videoQueue) put(m VideoMsg) {
+	q.Lock()
+	defer q.Unlock()
+	switch m.Kind {
+	case jsvm.VideoPlay:
+		if m.Framed() {
+			q.started[m.Target.Frame] = m
+		}
+	case jsvm.VideoStop:
+		if q.started[m.Target.Frame].Start == m.Start {
+			delete(q.started, m.Target.Frame)
+		}
+	case jsvm.VideoSeek:
+		q.queue = slices.DeleteFunc(q.queue, func(old VideoMsg) bool {
+			return old.Kind == m.Kind && old.Target == m.Target && old.Start == m.Start
+		})
+	}
+	q.add(m)
+}
+
+func (q *videoQueue) add(m VideoMsg) {
+	q.queue = append(q.queue, m)
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+// gone stops the video of an iframe whose document has gone.
+func (q *videoQueue) gone(frame uint64) {
+	if q == nil {
+		return
+	}
+	q.Lock()
+	defer q.Unlock()
+	m, ok := q.started[frame]
+	if !ok {
+		return
+	}
+	delete(q.started, frame)
+	m.Kind, m.Href = jsvm.VideoStop, ""
+	q.add(m)
+}
+
+func (q *videoQueue) take() []VideoMsg {
+	q.Lock()
+	defer q.Unlock()
+	out := q.queue
+	q.queue = nil
+	return out
+}
+
+// setupVideo connects a document's <video> elements to the host.
+func (l *Loop) setupVideo(page *Page, cfg *jsvm.Config) {
+	media := l.cfg.Profile.Media
+	cfg.Video, cfg.CanPlay = nil, nil
+	cfg.VideoSource = func(id dom.NodeID) string {
+		if n := page.Tree.Node(id); n != nil {
+			return l.videoSource(page, n)
+		}
+		return ""
+	}
+	if !media.Allows(profile.MediaVideo) {
+		return
+	}
+	page.Tree.AllowVideos()
+	cfg.CanPlay = func(mime string) string { return canPlay(mime, media) }
+	if l.cfg.frameOpaque {
+		return // a sandboxed document may not make the reader's player load anything
+	}
+	cfg.Video = func(c jsvm.VideoCommand) error {
+		l.cfg.videos.put(VideoMsg{VideoCommand: c, Target: l.videoTarget(page, c.Node)})
+		return nil
+	}
+}
+
+func (l *Loop) videoTarget(page *Page, node dom.NodeID) VideoTarget {
+	t := VideoTarget{Navigation: page.debugNavigation, Node: node}
+	if l.cfg.frameID != 0 {
+		t.Navigation, t.Frame, t.Revision = l.cfg.frameHub.navigation, l.cfg.frameID, page.frameRevision
+	}
+	return t
+}
+
+// pressVideo is the default action of the reader's press on a <video>.
+func (l *Loop) pressVideo(page *Page, n *dom.Node, press jsvm.Press) {
+	err := page.Sandbox.StartVideo(n.ID(), press)
+	if !errors.Is(err, jsvm.ErrDisabled) {
+		l.report(err)
+		return
+	}
+	// Scripts were stopped; the reader's click still works, as on a link.
+	if l.cfg.frameOpaque || !l.cfg.Profile.Media.Allows(profile.MediaVideo) {
+		return
+	}
+	if href := l.videoSource(page, n); href != "" {
+		l.cfg.videos.put(VideoMsg{VideoCommand: jsvm.VideoCommand{Kind: jsvm.VideoPlay, Node: n.ID(), Href: href}, Target: l.videoTarget(page, n.ID())})
+	}
+}
+
+// videoSource is a <video>'s src, else its first <source> that the media gate
+// can play.
+func (l *Loop) videoSource(page *Page, n *dom.Node) string {
+	if raw, ok := n.Attr("src"); ok {
+		return document.ResolveURL(page.Base, raw)
+	}
+	for _, c := range n.Children() {
+		if c.Tag() != "source" {
+			continue
+		}
+		raw, _ := c.Attr("src")
+		typ, _ := c.Attr("type")
+		href := document.ResolveURL(page.Base, raw)
+		if href == "" {
+			continue
+		}
+		switch kind := content.Classify(typ, href); kind {
+		case content.Video, content.Stream:
+			if content.Allowed(kind, l.cfg.Profile.Media) {
+				return href
+			}
+		}
+	}
+	return ""
+}
+
+// canPlay is canPlayType's answer: as sure as HTML lets a browser be of a type
+// that names its codecs, and less sure of one that does not.
+func canPlay(mime string, media profile.Media) string {
+	typ, params, _ := strings.Cut(mime, ";")
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "video/mp4", "video/webm", "video/quicktime", "video/x-m4v":
+		if strings.Contains(strings.ToLower(params), "codecs") {
+			return "probably"
+		}
+		return "maybe"
+	}
+	if content.Classify(typ, "") == content.Stream && content.Allowed(content.Stream, media) {
+		return "maybe"
+	}
+	return ""
+}
+
+// SetVideo tells a document how its video does. It never waits: only the newest
+// state counts.
+func (l *Loop) SetVideo(t VideoTarget, st jsvm.VideoState) {
+	l.videoState.Lock()
+	if l.videoState.states == nil {
+		l.videoState.states = map[VideoTarget]jsvm.VideoState{}
+	}
+	l.videoState.states[t] = st
+	l.videoState.Unlock()
+	select {
+	case l.videoWake <- struct{}{}:
+	default:
+	}
+}
+
+type videoStates struct {
+	sync.Mutex
+	states map[VideoTarget]jsvm.VideoState
+}
+
+// takeVideoStates hands on what SetVideo left: to the document itself, or to
+// the iframe's loop. A document that has been replaced hears nothing.
+func (l *Loop) takeVideoStates() {
+	l.videoState.Lock()
+	states := l.videoState.states
+	l.videoState.states = nil
+	l.videoState.Unlock()
+	page := l.page
+	if page == nil || page.killed {
+		return
+	}
+	for t, st := range states {
+		if t == l.videoTarget(page, t.Node) {
+			l.report(ignoreDisabled(page.Sandbox.SetVideo(t.Node, st)))
+		} else if l.cfg.frameID == 0 && t.Navigation == page.debugNavigation && l.cfg.frameHub != nil {
+			if to := l.cfg.frameHub.find(t.Frame, t.Revision); to != nil {
+				to.SetVideo(t, st)
+			}
+		}
+	}
+}

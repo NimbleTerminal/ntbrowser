@@ -6,6 +6,7 @@ package dom
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -298,24 +299,20 @@ func Focusable(n *Node) bool {
 	case "button", "input", "select", "textarea", "summary":
 		return true
 	case "video":
-		return n.playable
+		return n.hasSource() && n.composedRoot().videos
 	}
 	return false
 }
 
-// MarkVideos makes the document's <video> elements with a source focusable.
-// The loop calls it only when the profile opened video.
-func (t *Tree) MarkVideos() {
-	Walk(t.root, func(n *Node) {
-		if n.tag != "video" {
-			return
-		}
-		_, ok := n.Attr("src")
-		for _, c := range n.children {
-			ok = ok || c.tag == "source"
-		}
-		n.playable = ok
-	})
+// AllowVideos makes the document's <video> elements focusable while they have a
+// source. The loop calls it only when the profile opened video.
+func (t *Tree) AllowVideos() { t.root.videos = true }
+
+func (n *Node) hasSource() bool {
+	if _, ok := n.Attr("src"); ok {
+		return true
+	}
+	return slices.ContainsFunc(n.children, func(c *Node) bool { return c.tag == "source" })
 }
 
 // InputType is an input's type attribute, lower-cased, "text" when missing.
