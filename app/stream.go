@@ -352,8 +352,13 @@ func (p *player) streamStatus() string {
 
 // playerHelp is the key line while a video plays.
 func (m *Model) playerHelp() string {
-	if p := m.player; p.stream != nil && p.state.Live {
-		return "Space pause · End live edge · Esc back · ^C quit"
+	p := m.player
+	space, move := "Space pause", "←→ seek"
+	if !p.playing {
+		space = "Space resume"
 	}
-	return "Space pause · ←→ seek · Esc back · ^C quit"
+	if p.stream != nil && p.state.Live {
+		move = "End live edge"
+	}
+	return space + " · " + move + " · Esc back · ^C quit"
 }

@@ -209,6 +209,9 @@ func TestStreamKeys(t *testing.T) {
 		r.status(t, "● LIVE")
 		press(r.m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 		r.status(t, "⏸ LIVE paused · End for live")
+		if got := statusLines(r.m); !strings.Contains(got, "Space resume · End live edge") {
+			t.Errorf("help is %q", got)
+		}
 		if !r.d.saw("pause") {
 			t.Error("the helper goes on")
 		}
@@ -232,6 +235,9 @@ func TestStreamKeys(t *testing.T) {
 		r.status(t, "▶ 0:10 / 2:00")
 		press(r.m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 		r.status(t, "⏸ 0:10 / 2:00")
+		if got := statusLines(r.m); !strings.Contains(got, "Space resume · ←→ seek") {
+			t.Errorf("help is %q", got)
+		}
 		press(r.m, tea.KeyPressMsg{Code: tea.KeyEnd}) // there is no live edge
 		press(r.m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 		r.status(t, "▶ 0:10 / 2:00")

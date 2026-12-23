@@ -17,6 +17,7 @@
 - **Fix:** in a large window, video looked frozen while it played, and moved
   only when paused. Each frame now waits until the one before it is on screen,
   and frames that come too fast are skipped.
+- The help line says `Space resume` while a video is paused.
 - Esc stops any navigation from its start. Before, it was ignored until the
   server had answered.
 - A connection that died while the computer slept or changed networks is
