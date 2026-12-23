@@ -29,6 +29,9 @@
 - **Fix:** an external `<script src>` in the page's HTML fires `load` once it
   has run, or `error` when it could not be fetched or was refused. Before, only
   scripts that the page inserted did.
+- **Fix:** an uncaught error in a script, module, timer or animation frame, and
+  a script's syntax error, fire `error` at `window`. `preventDefault()`, or
+  `return true` from `window.onerror`, keeps it out of the console.
 
 ## v0.5.1 (2026-12-16)
 

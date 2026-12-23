@@ -519,6 +519,15 @@ func (s *Sandbox) Run(fn func(vm *sobek.Runtime) error) (err error) {
 	}()
 	s.scheduleMutations()
 	err = fn(s.vm)
+	var uncaught *sobek.Exception
+	if errors.As(err, &uncaught) {
+		canceled, fireErr := s.fireUncaught(uncaught)
+		if fireErr != nil {
+			err = fireErr // an interrupt or overflow in a listener takes the strike path
+		} else if canceled {
+			err = nil
+		}
+	}
 	s.scheduleDisclosureToggles()
 	if err == nil {
 		s.scheduleMutations()
@@ -675,11 +684,11 @@ func (s *Sandbox) Eval(name, src string) error {
 	}
 	ast, err := sobek.Parse(name, src, sandboxParserOptions()...)
 	if err != nil {
-		return classifyCompileError(err)
+		return s.reportSyntaxError(classifyCompileError(err))
 	}
 	prg, err := sobek.CompileAST(ast, false)
 	if err != nil {
-		return classifyCompileError(err)
+		return s.reportSyntaxError(classifyCompileError(err))
 	}
 	if len(s.programURLs) < MaxModules && (s.cfg.AllowDynamicCode || strings.Contains(src, "import")) {
 		if base := scriptBaseURL(name, ""); base != "" {

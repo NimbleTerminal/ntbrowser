@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime"
 	"strconv"
+	"strings"
 	"weak"
 
 	"github.com/grafana/sobek"
@@ -455,21 +456,9 @@ func (s *Sandbox) reportEventError(err error, typ string) error {
 			}
 		}
 	}
-	canceled := false
-	if !s.eventErrorReporting {
-		s.eventErrorReporting = true
-		defer func() { s.eventErrorReporting = false }()
-		p := s.specialEventProtos["ErrorEvent"]
-		e := s.newEvent("error", false, true, false, p)
-		st := s.private(e)
-		for k, v := range map[string]any{"message": message, "filename": filename, "lineno": line, "colno": column, "error": thrown, "trusted": true} {
-			_ = st.Set(k, v)
-		}
-		var reportErr error
-		canceled, reportErr = s.dispatchEvent(s.vm.GlobalObject(), e)
-		if reportErr != nil {
-			return reportErr
-		}
+	canceled, reportErr := s.fireErrorEvent(message, filename, line, column, thrown)
+	if reportErr != nil {
+		return reportErr
 	}
 	if !canceled {
 		if line > 0 {
@@ -478,6 +467,80 @@ func (s *Sandbox) reportEventError(err error, typ string) error {
 		s.host.Log("error", "uncaught in "+typ+" listener: "+safeString(s.vm.ToValue(message)))
 	}
 	return nil
+}
+
+// fireErrorEvent dispatches a trusted ErrorEvent at window and reports whether
+// a listener canceled it, which marks the error handled. It runs inside an
+// active Run, under its watchdog; a returned error is an interrupt or stack
+// overflow for the strike path. An error thrown while one is being reported
+// fires no further event.
+func (s *Sandbox) fireErrorEvent(message, filename string, line, column int, thrown sobek.Value) (canceled bool, err error) {
+	if s.eventErrorReporting {
+		return false, nil
+	}
+	s.eventErrorReporting = true
+	defer func() { s.eventErrorReporting = false }()
+	e := s.newEvent("error", false, true, false, s.specialEventProtos["ErrorEvent"])
+	st := s.private(e)
+	for _, internal := range []string{"#inline-", "#dynamic-inline"} {
+		// Logs tell inline scripts apart by a suffix; to the page they are the document.
+		if i := strings.LastIndex(filename, internal); i > 0 {
+			filename = filename[:i]
+		}
+	}
+	for k, v := range map[string]any{"message": message, "filename": filename, "lineno": line, "colno": column, "error": thrown, "trusted": true} {
+		_ = st.Set(k, v)
+	}
+	return s.dispatchEvent(s.vm.GlobalObject(), e)
+}
+
+// fireUncaught reports an exception that escaped a script, module, timer or
+// other callback.
+func (s *Sandbox) fireUncaught(exception *sobek.Exception) (canceled bool, err error) {
+	filename, line, column := "", 0, 0
+	for _, frame := range exception.Stack() {
+		if p := frame.Position(); p.Line > 0 {
+			filename, line, column = p.Filename, p.Line, p.Column
+			break
+		}
+	}
+	return s.fireErrorEvent(safeString(exception.Value()), filename, line, column, exception.Value())
+}
+
+// reportSyntaxError fires the error event for a script that did not parse and
+// returns the error to log, or nil when a listener handled it. Syntax this
+// engine lacks is a gap of the browser, not an error of the page.
+func (s *Sandbox) reportSyntaxError(err error) error {
+	var syntax *sobek.CompilerSyntaxError
+	if errors.Is(err, ErrUnsupportedSyntax) || !errors.As(err, &syntax) {
+		return err
+	}
+	fire := func(vm *sobek.Runtime) error {
+		message, filename, line, column := "SyntaxError: "+safeString(vm.ToValue(syntax.Message)), "", 0, 0
+		if syntax.File != nil {
+			p := syntax.File.Position(syntax.Offset)
+			filename, line, column = p.Filename, p.Line, p.Column
+		}
+		thrown := sobek.Value(sobek.Null())
+		if obj, newErr := vm.New(vm.Get("SyntaxError"), vm.ToValue(syntax.Message)); newErr == nil {
+			thrown = obj
+		}
+		canceled, fireErr := s.fireErrorEvent(message, filename, line, column, thrown)
+		if canceled {
+			err = nil
+		}
+		return fireErr
+	}
+	var fireErr error
+	if s.running {
+		fireErr = fire(s.vm)
+	} else {
+		fireErr = s.Run(fire)
+	}
+	if fireErr != nil {
+		return fireErr
+	}
+	return err
 }
 
 func (s *Sandbox) defaultPassive(w *sobek.Object, typ string) bool {

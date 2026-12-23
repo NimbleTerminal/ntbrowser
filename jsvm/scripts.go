@@ -242,14 +242,24 @@ func (s *Sandbox) evalInserted(name, src string) error {
 	}
 	ast, err := sobek.Parse(name, src, sandboxParserOptions()...)
 	if err != nil {
-		return classifyCompileError(err)
+		return s.reportSyntaxError(classifyCompileError(err))
 	}
 	program, err := sobek.CompileAST(ast, false)
 	if err != nil {
-		return classifyCompileError(err)
+		return s.reportSyntaxError(classifyCompileError(err))
 	}
 	if s.running {
 		_, err = s.vm.RunProgram(program)
+		var uncaught *sobek.Exception
+		if errors.As(err, &uncaught) {
+			canceled, fireErr := s.fireUncaught(uncaught)
+			if fireErr != nil {
+				return fireErr
+			}
+			if canceled {
+				return nil
+			}
+		}
 		return err
 	}
 	return s.Run(func(vm *sobek.Runtime) error { _, err := vm.RunProgram(program); return err })
