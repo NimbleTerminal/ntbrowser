@@ -68,6 +68,7 @@ func (s *Session) onList(r listResult) error {
 func (s *Session) adopt(m *Media, began time.Time) {
 	if s.list != nil {
 		s.origin += shift(s.list, m)
+		sameDiscs(s.list, m)
 	}
 	wait := m.Target / 2
 	if n := len(m.Segments); n > 0 {
@@ -126,6 +127,25 @@ func (s *Session) liveStart() int {
 		}
 	}
 	return 0
+}
+
+// sameDiscs makes b count discontinuities as a does. Many servers let one leave
+// the playlist without raising the discontinuity sequence, and each time that
+// would look like another discontinuity.
+func sameDiscs(a, b *Media) {
+	if len(a.Segments) == 0 || len(b.Segments) == 0 {
+		return
+	}
+	lastA, lastB := a.Segments[len(a.Segments)-1], b.Segments[len(b.Segments)-1]
+	common := min(lastA.Seq, lastB.Seq)
+	if common < a.Segments[0].Seq || common < b.Segments[0].Seq {
+		return
+	}
+	// Unsigned, so it may wrap: these numbers are only ever compared.
+	by := a.Segments[common-a.Segments[0].Seq].Disc - b.Segments[common-b.Segments[0].Seq].Disc
+	for i := range b.Segments {
+		b.Segments[i].Disc += by
+	}
 }
 
 // shift is how much later the first segment of b plays than that of a.

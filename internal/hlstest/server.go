@@ -29,6 +29,7 @@ type Server struct {
 	Length time.Duration // of each segment
 	Window int           // segments listed; 0 lists all of them
 	Count  int           // segments in all; 0 goes on for ever
+	Discs  bool          // raise the discontinuity sequence, as RFC 8216 asks; many servers do not
 	Live   bool          // segments appear as time passes; otherwise all are there
 
 	Variants []Variant
@@ -157,6 +158,13 @@ func (s *Server) playlist(w http.ResponseWriter, variant string, first, end uint
 	}
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	fmt.Fprintf(w, "#EXTM3U\n#EXT-X-TARGETDURATION:%g\n#EXT-X-MEDIA-SEQUENCE:%d\n%s", s.Target.Seconds(), first, s.Head)
+	if s.Discs {
+		n := 0
+		for seq := range first {
+			n += strings.Count(s.Tags(variant, seq), "#EXT-X-DISCONTINUITY\n")
+		}
+		fmt.Fprintf(w, "#EXT-X-DISCONTINUITY-SEQUENCE:%d\n", n)
+	}
 	for seq := first; seq < end; seq++ {
 		if s.Tags != nil {
 			fmt.Fprint(w, s.Tags(variant, seq))

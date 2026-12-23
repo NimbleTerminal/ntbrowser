@@ -45,6 +45,8 @@ type rig struct {
 	paused            bool
 	states            []State
 	openErr, writeErr error
+	mute              bool // never says that a stream has ended
+	quit              bool // says so in the middle of one
 	ran               chan error
 	cancel            context.CancelFunc
 }
@@ -189,6 +191,8 @@ type fakeStream struct {
 	played   time.Duration
 	ended    bool
 	replaced bool
+	early    bool // replaced before it had been played to its end
+	opened   time.Time
 	pieces   []string // what came before each label, without the padding
 }
 
@@ -199,10 +203,11 @@ func (r *rig) open() (Stream, error) {
 		return nil, r.openErr
 	}
 	if n := len(r.streams); n > 0 {
-		r.streams[n-1].replaced = true
+		old := r.streams[n-1]
+		old.replaced, old.early = true, !old.ended || old.played < old.media
 	}
 	r.paused = true
-	st := &fakeStream{r: r}
+	st := &fakeStream{r: r, opened: time.Now()}
 	r.streams = append(r.streams, st)
 	return st, nil
 }
@@ -271,7 +276,8 @@ func (r *rig) helper(ctx context.Context) {
 		if !r.paused && !starved {
 			f.played = min(f.played+tick, f.media)
 		}
-		st := Status{Stream: f, Position: r.first + f.played, Loading: f.media == 0, Buffering: starved && !f.ended, Ended: starved && f.ended}
+		st := Status{Stream: f, Position: r.first + f.played, Loading: f.media == 0, Buffering: starved && !f.ended, Ended: starved && f.ended && !r.mute || r.quit}
+		r.quit = false
 		r.mu.Unlock()
 		r.s.Status(st)
 	}

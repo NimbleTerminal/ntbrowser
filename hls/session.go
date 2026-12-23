@@ -145,6 +145,7 @@ type Session struct {
 	held        []*job // in order; all but the last are fetched
 	fetching    bool
 	cancelFetch context.CancelFunc
+	secrets     secrets
 	hungry      time.Time // media has been wanted since; zero when it is not
 
 	current *epoch
@@ -160,6 +161,7 @@ type Session struct {
 type job struct {
 	seg     Segment
 	at      time.Duration // when it plays, on the session's clock
+	init    []byte        // for the start of a stream
 	body    []byte
 	ready   bool
 	writing bool
@@ -173,6 +175,8 @@ type epoch struct {
 	stream    Stream
 	cancel    context.CancelFunc
 	queue     chan *job // closed when the stream is to end
+	disc      uint64    // of all its segments
+	init      *Init     // and the init segment they need
 	base      time.Duration
 	first     time.Duration // the position of its first picture
 	started   bool
@@ -190,9 +194,10 @@ type listResult struct {
 }
 
 type fetchResult struct {
-	job  *job
-	body []byte
-	err  error
+	job     *job
+	body    []byte
+	secrets secrets
+	err     error
 }
 
 type writeResult struct {
@@ -387,8 +392,6 @@ func (s *Session) pause(on bool) {
 // the helper is gone, and the next write says so.
 func (s *Session) lastPlay(error) {}
 
-func (s *Session) step(time.Duration) {}
-
 // cut leaves what is being played for the segment seq. The old stream goes on
 // until there is something to show in its place.
 func (s *Session) cut(seq uint64) {
@@ -469,7 +472,7 @@ func (s *Session) state(now time.Time) State {
 	}
 	switch e := s.current; {
 	case s.over():
-		st.Phase = Ended
+		st.Phase, st.Position = Ended, st.Duration
 	case s.paused:
 		st.Phase = Paused
 	case s.stalled(now):
@@ -512,9 +515,6 @@ func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
 			return nil
 		}
 		j = &job{seg: s.list.Segments[i], at: s.origin + s.list.Segments[i].Start}
-		if j.seg.Key != nil || j.seg.Init != nil {
-			return ErrUnsupported
-		}
 		s.held = append(s.held, j)
 		s.next++
 	} else {
@@ -528,26 +528,23 @@ func (s *Session) fetchNext(ctx context.Context, now time.Time) error {
 	}
 	fctx, cancel := context.WithCancel(ctx)
 	s.fetching, s.cancelFetch = true, cancel
-	total := max(minTotal, 3*s.list.Target)
+	total, known := max(minTotal, 3*s.list.Target), s.secrets
 	s.wg.Go(func() {
 		defer cancel()
-		r, err := s.cfg.Fetch(fctx, Request{URL: j.seg.URL, Kind: SegmentRequest, Range: j.seg.Range, Limit: s.cfg.SegmentLimit, Total: total})
-		if err == nil && len(r.Body) == 0 {
-			err = errEmpty
-		}
-		s.fetched <- fetchResult{job: j, body: r.Body, err: err}
+		body, learned, err := gather(fctx, s.cfg.Fetch, j.seg, known, s.cfg.SegmentLimit, total)
+		s.fetched <- fetchResult{job: j, body: body, secrets: learned, err: err}
 	})
 	return nil
 }
 
 func (s *Session) onFetched(r fetchResult) error {
-	s.fetching = false
+	s.fetching, s.secrets = false, r.secrets
 	j := r.job
 	if j != s.pending() {
 		return nil // cut away while it was being fetched
 	}
 	if r.err == nil {
-		j.body, j.ready = r.body, true
+		j.init, j.body, j.ready = r.secrets.body, r.body, true
 		s.hungry, s.lastErr = time.Time{}, nil
 		return nil
 	}
@@ -578,6 +575,10 @@ func (s *Session) feed(ctx context.Context, now time.Time) error {
 	if !j.ready || j.writing || (s.current != nil && s.current.finishing) {
 		return nil
 	}
+	if s.current != nil && s.current.drains(j) {
+		s.current.finish()
+		return nil
+	}
 	if s.current == nil {
 		if now.Before(s.opened.Add(openGap)) {
 			return nil
@@ -585,6 +586,8 @@ func (s *Session) feed(ctx context.Context, now time.Time) error {
 		if err := s.open(ctx, j); err != nil {
 			return err
 		}
+	} else {
+		j.init = nil // the stream has it
 	}
 	j.writing = true
 	s.current.queue <- j
@@ -600,7 +603,7 @@ func (s *Session) open(ctx context.Context, j *job) error {
 		s.lastPlay(s.cfg.Play(true))
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	e := &epoch{stream: stream, cancel: cancel, queue: make(chan *job, 1), base: j.at, moved: time.Now()}
+	e := &epoch{stream: stream, cancel: cancel, queue: make(chan *job, 1), base: j.at, moved: time.Now(), disc: j.seg.Disc, init: j.seg.Init}
 	s.current, s.opened, s.pos = e, time.Now(), j.at
 	s.wg.Go(func() { s.write(ctx, e) })
 	return nil
@@ -617,7 +620,11 @@ func (s *Session) write(ctx context.Context, e *epoch) {
 		case j, ok := <-e.queue:
 			var err error
 			if ok {
-				_, err = e.stream.Write(ctx, j.body)
+				for _, part := range [][]byte{j.init, j.body} {
+					if err == nil && len(part) > 0 {
+						_, err = e.stream.Write(ctx, part)
+					}
+				}
 			} else {
 				err = e.stream.End()
 			}
