@@ -284,6 +284,9 @@ type Event struct {
 	// AllowDetached is reserved for host-delivered image load/error events.
 	AllowDetached bool
 	NonCancelable bool
+	// Press is the reader's act behind a click. While the page handles that
+	// click, play() may start one video.
+	Press Press
 }
 
 // Dispatch is host-only. Synthetic dispatch never enters default-action code.
@@ -324,6 +327,9 @@ func (s *Sandbox) Dispatch(ev Event) (prevented bool, err error) {
 	if s.running {
 		err = run(s.vm)
 	} else {
+		if ev.Type == "click" {
+			s.press = ev.Press // until Run returns
+		}
 		err = s.Run(run)
 	}
 	return

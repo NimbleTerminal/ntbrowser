@@ -59,7 +59,7 @@ func sandboxHeld(s *Sandbox) []string {
 // Close must release every reference a sandbox holds. A feature that adds a
 // field and forgets Close fails here; so does a field Close has always missed.
 func TestCloseReleasesEveryReference(t *testing.T) {
-	tree, err := dom.Parse(strings.NewReader(`<body><form id=f><input id=i></form><a id=a href="/x">x</a><img id=g><iframe id=fr></iframe></body>`), dom.Limits{})
+	tree, err := dom.Parse(strings.NewReader(`<body><form id=f><input id=i></form><a id=a href="/x">x</a><img id=g><iframe id=fr></iframe><video id=v src=/v.mp4></video></body>`), dom.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +72,7 @@ func TestCloseReleasesEveryReference(t *testing.T) {
 		new MutationObserver(() => {}).observe(document.body, {childList: true, subtree: true});
 		document.body.appendChild(document.createElement('p'));
 		const ch = new MessageChannel(); ch.port1.onmessage = () => {}; ch.port2.postMessage({k: 1});
+		document.getElementById('v').play().catch(() => {}); document.getElementById('v').volume = 0;
 		const ac = new AbortController(); ac.signal.addEventListener('abort', () => {});
 		matchMedia('(min-width: 1px)').addEventListener('change', () => {});
 		a.style.color = 'red'; a.relList.add('nofollow'); a.classList.add('c');

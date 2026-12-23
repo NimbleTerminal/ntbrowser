@@ -71,6 +71,9 @@ func (s *Sandbox) wrap(n *dom.Node) sobek.Value {
 	if n.Tag() == "iframe" {
 		_ = w.SetPrototype(s.iframeProto)
 	}
+	if n.Tag() == "video" && n.NamespaceURI() == dom.HTMLNamespace {
+		_ = w.SetPrototype(s.videoProto)
+	}
 	if n.Kind() == dom.ShadowRoot {
 		defineFrozen(w, "mode", s.vm.ToValue("open"))
 		s.accessor(w, "host", func(sobek.Value) sobek.Value { return s.wrap(n.ShadowHost()) }, nil)
@@ -137,6 +140,11 @@ func (s *Sandbox) reap() {
 	for id := range s.scripts {
 		if s.tree.Node(id) == nil {
 			delete(s.scripts, id)
+		}
+	}
+	for id := range s.videos {
+		if s.tree.Node(id) == nil {
+			delete(s.videos, id)
 		}
 	}
 	if s.active != 0 && s.tree.Node(s.active) == nil {
@@ -436,7 +444,7 @@ func (s *Sandbox) buildElementProto() *sobek.Object {
 			if obj := m.handles[attr]; obj != nil && obj == c.Argument(0) {
 				s.tree.RemoveAttr(n, attr.Name())
 				delete(m.handles, attr)
-				s.imageAttributeChanged(n, attr.Name())
+				s.attributeChanged(n, attr.Name())
 				return obj
 			}
 		}
@@ -458,7 +466,7 @@ func (s *Sandbox) buildElementProto() *sobek.Object {
 		n := s.node(c.This)
 		name := c.Argument(0).String()
 		s.must(s.tree.SetAttr(n, name, c.Argument(1).String()))
-		s.imageAttributeChanged(n, name)
+		s.attributeChanged(n, name)
 		if n.Tag() == "script" && strings.EqualFold(name, "async") {
 			s.scriptState(n).ordered = true
 		}
@@ -471,7 +479,7 @@ func (s *Sandbox) buildElementProto() *sobek.Object {
 		n := s.node(c.This)
 		name := c.Argument(0).String()
 		s.tree.RemoveAttr(n, name)
-		s.imageAttributeChanged(n, name)
+		s.attributeChanged(n, name)
 		return sobek.Undefined()
 	})
 	s.method(s.nodeProto, "appendChild", func(c sobek.FunctionCall) sobek.Value {

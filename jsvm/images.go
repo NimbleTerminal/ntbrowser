@@ -65,10 +65,20 @@ func (s *Sandbox) imageChanged(n *dom.Node) {
 	st.pin = s.wrap(n).(*sobek.Object)
 }
 
-func (s *Sandbox) imageAttributeChanged(n *dom.Node, name string) {
-	if n.Tag() != "img" {
-		return
+// attributeChanged follows a write by this page's script to an element that has
+// state beyond the tree.
+func (s *Sandbox) attributeChanged(n *dom.Node, name string) {
+	switch n.Tag() {
+	case "img":
+		s.imageAttributeChanged(n, name)
+	case "video":
+		if strings.EqualFold(name, "src") {
+			s.resetVideo(n.ID(), s.video(n))
+		}
 	}
+}
+
+func (s *Sandbox) imageAttributeChanged(n *dom.Node, name string) {
 	switch strings.ToLower(name) {
 	case "src":
 		s.imageChanged(n)

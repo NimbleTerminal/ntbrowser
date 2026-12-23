@@ -50,6 +50,10 @@ type Config struct {
 	FrameAlive                       func(uint64) bool
 	PostFrame                        func(FramePost) error
 
+	Video       func(VideoCommand) error // asks the host to play, or tells it about a start; nil: no video
+	VideoSource func(dom.NodeID) string  // the address that a start would play, "" for none
+	CanPlay     func(mime string) string // canPlayType; nil: nothing
+
 	MaxMessagePorts int                        // live ports (default 128)
 	MaxMessages     int                        // queued messages per page (default 256)
 	MaxMessageBytes int                        // total queued clone charge (default 4 MiB)
@@ -250,6 +254,7 @@ type Sandbox struct {
 	moduleFields
 	mutationFields
 	resizeFields
+	videoFields
 	frameFields
 	messageFields
 	eventFields
@@ -472,6 +477,7 @@ func (s *Sandbox) installGlobals() {
 	s.installURL()
 	s.installFormData()
 	s.installResizeObserver()
+	s.installVideo()
 	navigator := vm.NewObject()
 	defineFrozen(navigator, "cookieEnabled", vm.ToValue(s.cfg.CookieRead != nil && s.cfg.CookieWrite != nil))
 	defineFrozen(navigator, "userAgent", vm.ToValue("ntbrowser"))
@@ -501,6 +507,7 @@ func (s *Sandbox) Run(fn func(vm *sobek.Runtime) error) (err error) {
 	s.wd.arm(s.cfg.Slice)
 	s.mutationDeliveries = 0
 	defer func() {
+		s.press = 0
 		s.pendingRejections = nil
 		s.rejectionsDropped = false
 		s.wd.disarm()
@@ -643,6 +650,7 @@ func (s *Sandbox) Close() {
 	s.moduleFields = moduleFields{}
 	s.mutationFields = mutationFields{}
 	s.resizeFields = resizeFields{}
+	s.videoFields = videoFields{}
 	s.frameFields = frameFields{}
 	s.messageFields = messageFields{}
 	s.eventFields = eventFields{}

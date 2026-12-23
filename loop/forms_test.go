@@ -470,7 +470,7 @@ func mediaProfileLoop(t *testing.T, p profile.Profile, page string) (*Loop, chan
 	return l, sink, f.(FrameMsg)
 }
 
-const videoPage = `<p><video id=v width=100 height=50 src="clip.mp4" autoplay></video></p><script>console.log("play " + typeof document.getElementById("v").play)</script>`
+const videoPage = `<p><video id=v width=100 height=50 src="clip.mp4" autoplay></video></p><script>document.getElementById("v").play().catch(e => console.log("play: " + e.name))</script>`
 
 func TestVideoElementFocusableOnlyWhenOn(t *testing.T) {
 	l, sink, _ := videoProfileLoop(t, true, videoPage)
@@ -525,5 +525,6 @@ func TestScriptCannotStartVideo(t *testing.T) {
 	l := New(ctx, Config{Profile: testProfile.WithVideo(), Width: 400, MinFrame: 5 * time.Millisecond}, sink)
 	go l.Run()
 	l.LoadPage(videoPage, "https://example.test/", nil)
-	waitLog(t, sink, "play undefined")
+	waitLog(t, sink, "play: NotSupportedError")
+	noMessage(t, sink, 200*time.Millisecond, isNavigate)
 }

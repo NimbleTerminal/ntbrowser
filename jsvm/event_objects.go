@@ -212,7 +212,7 @@ func (s *Sandbox) createLegacyEvent(name string) sobek.Value {
 }
 func (s *Sandbox) bindEventHandlers(p *sobek.Object) {
 	global := p == s.vm.GlobalObject()
-	for _, typ := range strings.Fields("beforetoggle toggle abort click dblclick auxclick contextmenu keydown keyup keypress mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave pointerdown pointerup pointermove pointercancel touchstart touchmove touchend wheel input beforeinput change submit reset focus blur focusin focusout load error resize scroll message messageerror online offline hashchange popstate visibilitychange readystatechange DOMContentLoaded pageshow pagehide beforeunload unload animationstart animationend transitionend unhandledrejection rejectionhandled") {
+	for _, typ := range strings.Fields("beforetoggle toggle abort click dblclick auxclick contextmenu keydown keyup keypress mousedown mouseup mousemove mouseover mouseout mouseenter mouseleave pointerdown pointerup pointermove pointercancel touchstart touchmove touchend wheel input beforeinput change submit reset focus blur focusin focusout load error resize scroll message messageerror online offline hashchange popstate visibilitychange readystatechange DOMContentLoaded pageshow pagehide beforeunload unload animationstart animationend transitionend unhandledrejection rejectionhandled loadstart durationchange loadedmetadata loadeddata canplay play playing waiting timeupdate seeking seeked pause ended emptied volumechange") {
 		s.accessorWith(p, "on"+strings.ToLower(typ), func(t sobek.Value) sobek.Value {
 			st := s.brand(t, "EventTarget")
 			bag := st.Get("handlers").(*sobek.Object)
