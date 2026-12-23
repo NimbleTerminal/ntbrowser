@@ -13,6 +13,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"nimbleterminal.dev/nthtml/document"
+
+	"nimbleterminal.dev/ntbrowser/profile"
 )
 
 // formLoop loads page and returns the loop, its sink and the first frame.
@@ -450,10 +452,14 @@ func TestChangeFiresOnBlur(t *testing.T) {
 
 func videoProfileLoop(t *testing.T, video bool, page string) (*Loop, chanSink, FrameMsg) {
 	t.Helper()
-	p := testProfile
 	if video {
-		p = p.WithVideo()
+		return mediaProfileLoop(t, testProfile.WithVideo(), page)
 	}
+	return mediaProfileLoop(t, testProfile, page)
+}
+
+func mediaProfileLoop(t *testing.T, p profile.Profile, page string) (*Loop, chanSink, FrameMsg) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	sink := make(chanSink, 256)
@@ -489,6 +495,21 @@ func TestVideoSourceChild(t *testing.T) {
 	l.Activate()
 	if nav := waitNavigate(t, sink); nav.Href != "https://example.test/dir/b.webm" {
 		t.Fatalf("%+v", nav)
+	}
+}
+
+// Sites list HLS first and a file after it: each profile gets the first one it
+// can play.
+func TestVideoSourceChildFollowsTheGate(t *testing.T) {
+	const page = `<p><video id=v width=100 height=50><source src="live.m3u8" type="application/vnd.apple.mpegurl"><source src="b.mp4" type="video/mp4"></video></p>`
+	for want, p := range map[string]profile.Profile{"live.m3u8": testProfile.WithStream(), "b.mp4": testProfile.WithVideo()} {
+		l, sink, _ := mediaProfileLoop(t, p, page)
+		l.FocusNext(false)
+		waitFocus(t, sink)
+		l.Activate()
+		if nav := waitNavigate(t, sink); nav.Href != "https://example.test/dir/"+want || nav.Script {
+			t.Fatalf("media=%s: %+v", p.Media, nav)
+		}
 	}
 }
 

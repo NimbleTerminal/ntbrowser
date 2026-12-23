@@ -85,6 +85,7 @@ const (
 	MediaImage     Media = "image"
 	MediaAnimation Media = "animation"
 	MediaVideo     Media = "video"
+	MediaStream    Media = "stream"
 
 	ClipboardOff  Clipboard = "off"
 	ClipboardCopy Clipboard = "copy"
@@ -252,7 +253,7 @@ func (p Profile) check() error {
 		oneOf("frame-dom", p.FrameDOM, "off", "same-origin"),
 		oneOf("dynamic-code", p.DynamicCode, DynamicOff, DynamicOn),
 		oneOf("files", p.Files, FilesOff, FilesStartPage, FilesTemp),
-		oneOf("media", p.Media, MediaOff, MediaImage, MediaAnimation, MediaVideo),
+		oneOf("media", p.Media, MediaOff, MediaImage, MediaAnimation, MediaVideo, MediaStream),
 		oneOf("clipboard", p.Clipboard, ClipboardOff, ClipboardCopy),
 		oneOf("enforcement", p.Enforcement, EnforceRequired, EnforceBestEffort),
 	} {
@@ -268,12 +269,12 @@ func (p Profile) Validate() error {
 	if err := p.check(); err != nil {
 		return err
 	}
-	if p.Media == MediaVideo {
+	if p.Media.Allows(MediaVideo) {
 		if !p.NativeCode {
-			return fmt.Errorf("profile: media=video requires native-code=on")
+			return fmt.Errorf("profile: media=%s requires native-code=on", p.Media)
 		}
 		if p.Files != FilesTemp {
-			return fmt.Errorf("profile: media=video requires files=temp")
+			return fmt.Errorf("profile: media=%s requires files=temp", p.Media)
 		}
 	}
 	return nil
@@ -302,6 +303,15 @@ func (p Profile) ValidateStart(raw string) error {
 // no shorthand.
 func (p Profile) WithVideo() Profile {
 	p.Media, p.NativeCode, p.Files = MediaVideo, true, FilesTemp
+	return p
+}
+
+// WithStream is the same shorthand for -media stream, which allows all that
+// video does and HLS streams. Streams are a gate of their own because one goes
+// on making requests, to hosts its playlist names, for as long as it plays.
+func (p Profile) WithStream() Profile {
+	p = p.WithVideo()
+	p.Media = MediaStream
 	return p
 }
 
@@ -335,6 +345,8 @@ func mediaRank(m Media) int {
 		return 2
 	case MediaVideo:
 		return 3
+	case MediaStream:
+		return 4
 	}
 	return 0
 }
@@ -375,6 +387,10 @@ func (p Profile) Table(s Strengths) string {
 	if name == "" {
 		name = "(unnamed)"
 	}
+	mediaCap := "download cap for media"
+	if p.Media.Allows(MediaStream) {
+		mediaCap += "; for each segment of a stream, which has no total cap"
+	}
 	rows := [][3]string{
 		{"script-navigation", orOff(p.ScriptNavigation), "Location requests; intersects navigate gate"},
 		{"script-navigation-limit", strconv.Itoa(p.ScriptNavBudget()), "automatic navigations per reader-initiated chain"},
@@ -406,13 +422,13 @@ func (p Profile) Table(s Strengths) string {
 		{"files", orOff(p.Files), "start-page: the file: URL given at launch; temp adds the media directory"},
 		{"native-code", onOff(p.NativeCode), "only ever in the ntbrowser-media helper"},
 		{"media", orOff(p.Media), "top-level responses; embedded images: subresources"},
-		{"max-media-bytes", strconv.FormatInt(p.MaxMediaBytes, 10), "download cap for media"},
+		{"max-media-bytes", strconv.FormatInt(p.MaxMediaBytes, 10), mediaCap},
 		{"clipboard", orOff(p.Clipboard), "selected-text copy"},
 		{"environment", "off", "nothing in the sandbox reads the environment"},
 		{"process", "off", "no process is started after launch"},
 		{"enforcement", string(p.Enforcement), "required: exit if the OS cannot enforce"},
 	}
-	if p.Media == MediaVideo {
+	if p.Media.Allows(MediaVideo) {
 		rows = append(rows, [3]string{"media-helper", "on", "started before lockdown; no network, terminal or environment; reads only its libraries and the media directory"})
 	}
 	var b strings.Builder

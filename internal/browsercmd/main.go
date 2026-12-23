@@ -149,7 +149,7 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	cookieMode := fs.String("cookies", "", "cookies: off, session (default from profile; memory only)")
 	dynamic := fs.String("dynamic-code", "", "eval and Function-family compilation: off, on (default from profile)")
 	clipboard := fs.String("clipboard", "", "selected-text copy: off, copy")
-	media := fs.String("media", "", "most a response may be shown as: off, image, animation, video (video also opens native-code and files=temp)")
+	media := fs.String("media", "", "most a response may be shown as: off, image, animation, video, stream (video and stream also open native-code and files=temp)")
 	maxMedia := fs.Int64("max-media-bytes", 0, "download cap for media")
 	fs.BoolVar(&c.Chunked, "chunked", false, "read long pages in bounded semantic chunks (reduced CSS support)")
 	fs.IntVar(&c.Width, "width", 800, "document pixel width")
@@ -325,6 +325,8 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	case "":
 	case "video":
 		p = p.WithVideo()
+	case "stream":
+		p = p.WithStream()
 	default:
 		p.Media = profile.Media(*media)
 	}
@@ -589,7 +591,7 @@ func mediaTemp() (string, error) {
 }
 
 // needsHelper is true only for a profile that opened video.
-func needsHelper(p profile.Profile) bool { return p.Media == profile.MediaVideo }
+func needsHelper(p profile.Profile) bool { return p.Media.Allows(profile.MediaVideo) }
 
 // startMedia starts the media helper before lockdown, when the profile
 // allows video; afterwards the main process cannot start anything. The macOS

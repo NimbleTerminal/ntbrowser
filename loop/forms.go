@@ -188,8 +188,9 @@ func (l *Loop) clickControl(page *Page, target *dom.Node) bool {
 	return false
 }
 
-// videoSource is a <video>'s src, else its first <source> that is a video.
-func videoSource(page *Page, n *dom.Node) string {
+// videoSource is a <video>'s src, else its first <source> that the media gate
+// can play.
+func (l *Loop) videoSource(page *Page, n *dom.Node) string {
 	if raw, ok := n.Attr("src"); ok {
 		return document.ResolveURL(page.Base, raw)
 	}
@@ -200,8 +201,14 @@ func videoSource(page *Page, n *dom.Node) string {
 		raw, _ := c.Attr("src")
 		typ, _ := c.Attr("type")
 		href := document.ResolveURL(page.Base, raw)
-		if href != "" && content.Classify(typ, href) == content.Video {
-			return href
+		if href == "" {
+			continue
+		}
+		switch kind := content.Classify(typ, href); kind {
+		case content.Video, content.Stream:
+			if content.Allowed(kind, l.cfg.Profile.Media) {
+				return href
+			}
 		}
 	}
 	return ""
@@ -348,7 +355,7 @@ func (l *Loop) activate(page *Page, n *dom.Node) {
 		}
 	case "video":
 		// Only a reader action gets here; script has no play().
-		if href := videoSource(page, n); href != "" {
+		if href := l.videoSource(page, n); href != "" {
 			l.send(NavigateMsg{Href: href})
 		}
 	case "text", "password", "textarea", "select":

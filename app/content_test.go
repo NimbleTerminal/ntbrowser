@@ -136,6 +136,24 @@ func TestRefusedKindReadsNoBody(t *testing.T) {
 	}
 }
 
+func TestRefusedStreamReadsNoBody(t *testing.T) {
+	var w atomic.Int64
+	big := strings.Repeat("#", 8<<20)
+	srv := contentServer(t, &w, map[string][2]string{"/live": {"application/vnd.apple.mpegurl", big}})
+	for _, media := range []profile.Media{profile.MediaOff, profile.MediaVideo} {
+		m := contentModel(t, openProfile(media), srv.URL)
+		m.current = mustURL(t, srv.URL+"/here")
+		w.Store(0)
+		run(t, m, srv.URL+"/live")
+		if m.status.text != "stream is off in this profile" || m.current.Path != "/here" {
+			t.Fatalf("media=%s: status %q", media, m.status.text)
+		}
+		if w.Load() >= int64(len(big)) {
+			t.Fatal("the whole body was sent; it should have been abandoned")
+		}
+	}
+}
+
 func TestImageShown(t *testing.T) {
 	var w atomic.Int64
 	srv := contentServer(t, &w, map[string][2]string{"/i": {"image/png", string(pngBytes(t))}})

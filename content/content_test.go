@@ -39,6 +39,15 @@ func TestClassifyTable(t *testing.T) {
 		{"", "https://a.test/a.html", Unknown},
 		{"", "https://a.test/a", Unknown},
 		{"not a type;;;", "https://a.test/a", Unknown},
+		{"application/vnd.apple.mpegurl", "https://a.test/a", Stream},
+		{"application/vnd.apple.mpegurl; charset=utf-8", "https://a.test/a", Stream},
+		{"application/x-mpegURL", "https://a.test/a", Stream},
+		{"audio/mpegurl", "https://a.test/a", Stream},
+		{"Audio/X-MpegURL", "https://a.test/a", Stream},
+		{"", "https://a.test/live.m3u8?token=1", Stream},
+		{"application/octet-stream", "https://a.test/live.M3U8", Stream},
+		{"text/plain", "https://a.test/live.m3u8", Text},
+		{"text/html", "https://a.test/live.m3u8", Page},
 	} {
 		if got := Classify(c.mime, c.url); got != c.want {
 			t.Errorf("Classify(%q, %q) = %v, want %v", c.mime, c.url, got, c.want)
@@ -56,8 +65,9 @@ func TestAllowedMatrix(t *testing.T) {
 		{profile.MediaImage, map[Kind]bool{Page: true, Text: true, Image: true}},
 		{profile.MediaAnimation, map[Kind]bool{Page: true, Text: true, Image: true, Animation: true}},
 		{profile.MediaVideo, map[Kind]bool{Page: true, Text: true, Image: true, Animation: true, Video: true}},
+		{profile.MediaStream, map[Kind]bool{Page: true, Text: true, Image: true, Animation: true, Video: true, Stream: true}},
 	} {
-		for _, k := range []Kind{Page, Text, Image, Animation, Video, Unknown} {
+		for _, k := range []Kind{Page, Text, Image, Animation, Video, Stream, Unknown} {
 			if got := Allowed(k, r.media); got != r.want[k] {
 				t.Errorf("Allowed(%v, %s) = %v", k, r.media, got)
 			}

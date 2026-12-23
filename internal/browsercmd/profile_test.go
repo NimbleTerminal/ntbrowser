@@ -51,6 +51,16 @@ func TestMediaVideoFlagOpensItsGates(t *testing.T) {
 	}
 }
 
+func TestMediaStreamFlagOpensItsGates(t *testing.T) {
+	c, err := parseArgs([]string{"-media", "stream", "https://a.test/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Profile.Media != profile.MediaStream || !c.Profile.NativeCode || c.Profile.Files != profile.FilesTemp {
+		t.Fatalf("%+v", c.Profile)
+	}
+}
+
 func TestProfileFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "p.json")
 	if err := os.WriteFile(path, []byte(`{"name":"mine","base":"reader","media":"video"}`), 0o600); err != nil {
@@ -96,6 +106,9 @@ func TestHelperOnlyWhenVideo(t *testing.T) {
 	}
 	if !needsHelper(p.WithVideo()) {
 		t.Fatal("video needs the helper")
+	}
+	if !needsHelper(p.WithStream()) {
+		t.Fatal("streams need the helper")
 	}
 }
 

@@ -67,9 +67,18 @@ func TestParseBase(t *testing.T) {
 }
 
 func TestValidateVideoNeedsGates(t *testing.T) {
+	for _, m := range []Media{MediaVideo, MediaStream} {
+		t.Run(string(m), func(t *testing.T) { validateNeedsGates(t, m) })
+	}
+}
+
+func validateNeedsGates(t *testing.T, m Media) {
 	p, _ := Builtin("browse")
-	p.Media = MediaVideo
+	p.Media = m
 	err := p.Validate()
+	if err != nil && !strings.Contains(err.Error(), "media="+string(m)) {
+		t.Fatalf("the error does not name the gate: %v", err)
+	}
 	if err == nil || !strings.Contains(err.Error(), "native-code") {
 		t.Fatalf("%v", err)
 	}
@@ -117,6 +126,39 @@ func TestWithVideoSetsThree(t *testing.T) {
 func TestMediaIsCumulative(t *testing.T) {
 	if !MediaVideo.Allows(MediaAnimation) || !MediaAnimation.Allows(MediaImage) || MediaImage.Allows(MediaAnimation) || MediaOff.Allows(MediaImage) {
 		t.Fatal("media order")
+	}
+	if !MediaStream.Allows(MediaVideo) || !MediaStream.Allows(MediaStream) || MediaVideo.Allows(MediaStream) || Media("").Allows(MediaStream) {
+		t.Fatal("stream is above video")
+	}
+}
+
+// A stream has no end and no total size, so no built-in opens it and video
+// does not imply it.
+func TestStreamGateOpensOnlyByName(t *testing.T) {
+	for _, name := range []string{"locked", "reader", "browse", "glynx"} {
+		if p, ok := Builtin(name); ok && p.Media.Allows(MediaStream) {
+			t.Errorf("%s plays streams", name)
+		}
+	}
+	p, _ := Builtin("browse")
+	if p.WithVideo().Media.Allows(MediaStream) {
+		t.Fatal("video opened streams")
+	}
+	p = p.WithStream()
+	if p.Media != MediaStream || !p.NativeCode || p.Files != FilesTemp {
+		t.Fatalf("%+v", p)
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	out := p.Table(nil)
+	for _, want := range []string{"media-helper", "each segment of a stream, which has no total cap"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("table lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(p.WithVideo().Table(nil), "segment") {
+		t.Error("video's table speaks of streams")
 	}
 }
 

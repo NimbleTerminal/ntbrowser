@@ -25,10 +25,11 @@ const (
 	Image
 	Animation
 	Video
+	Stream // an HLS playlist: media that arrives over time
 )
 
 func (k Kind) String() string {
-	return [...]string{"unknown", "page", "text", "image", "animation", "video"}[k]
+	return [...]string{"unknown", "page", "text", "image", "animation", "video", "stream"}[k]
 }
 
 // Node is one piece of content. Size is -1 when unknown.
@@ -48,6 +49,7 @@ var mediaKinds = map[string]Kind{
 	".png": Image, ".jpg": Image, ".jpeg": Image, ".svg": Image,
 	".gif": Animation, ".webp": Animation,
 	".mp4": Video, ".m4v": Video, ".webm": Video, ".mov": Video,
+	".m3u8": Stream,
 }
 
 // Classify decides a Kind from a Content-Type and the URL.
@@ -63,6 +65,8 @@ func Classify(mime, rawURL string) Kind {
 		return Image
 	case strings.HasPrefix(mt, "video/"):
 		return Video
+	case mt == "application/vnd.apple.mpegurl", mt == "application/x-mpegurl", mt == "audio/mpegurl", mt == "audio/x-mpegurl":
+		return Stream
 	case strings.HasPrefix(mt, "text/"), mt == "application/json", strings.HasSuffix(mt, "+json"):
 		return Text
 	case mt == "", mt == "application/octet-stream":
@@ -85,6 +89,8 @@ func Allowed(k Kind, m profile.Media) bool {
 		return m.Allows(profile.MediaAnimation)
 	case Video:
 		return m.Allows(profile.MediaVideo)
+	case Stream:
+		return m.Allows(profile.MediaStream)
 	}
 	return false
 }
@@ -106,6 +112,7 @@ const (
 	PresentImage                         // a still picture
 	PresentAnimation                     // a moving picture
 	PresentPlayer                        // a video player
+	PresentStream                        // a video player fed by a stream
 )
 
 // Surface is what a host implements. It may choose a lesser presentation

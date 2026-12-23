@@ -55,6 +55,10 @@ func (s termSurface) Present(n *content.Node) content.Presentation {
 		if s.player {
 			return content.PresentPlayer
 		}
+	case content.Stream:
+		if s.player {
+			return content.PresentStream
+		}
 	}
 	return content.PresentLine
 }
@@ -96,9 +100,13 @@ func load(ctx context.Context, stop context.CancelFunc, f *netpolicy.Fetcher, u 
 	n := &content.Node{Kind: content.Classify(o.ContentType, o.URL), MIME: o.ContentType, URL: o.URL, Size: o.Length}
 	msg.finalURL = o.URL
 	switch pres := content.Decide(termSurface{player: video != nil}, n, p.Media); pres {
-	case content.PresentPlayer:
+	case content.PresentPlayer, content.PresentStream:
 		if msg.by != byReader {
 			msg.line = scriptMediaBlocked // from the headers; the body stays unread
+			return msg
+		}
+		if pres == content.PresentStream {
+			msg.line = describe(n, "can't display")
 			return msg
 		}
 		download(ctx, body, n, video, &msg)

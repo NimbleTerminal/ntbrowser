@@ -531,7 +531,7 @@ func (l *Loop) LoadPage(html string, base string, fetcher *netpolicy.Fetcher) ui
 		if ms := l.cfg.Profile.ClockMillis; ms > 0 {
 			cfg.ClockResolution = time.Duration(ms) * time.Millisecond
 		}
-		if l.cfg.Profile.Media == profile.MediaVideo {
+		if l.cfg.Profile.Media.Allows(profile.MediaVideo) {
 			tree.MarkVideos()
 		}
 		page := &Page{debugNavigation: gen, debugRevision: devtools.NextRevision(), Tree: tree, Fetcher: fetcher, Base: base, firstFrame: true, budgetWarned: map[string]bool{}, refused: map[string]bool{}, firing: map[dom.NodeID]bool{}, resetting: map[dom.NodeID]bool{}}
