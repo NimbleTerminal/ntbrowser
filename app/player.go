@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -244,25 +245,48 @@ type player struct {
 	toldAt  time.Time
 }
 
-func (m *Model) framePixels() image.Point {
-	if m.player != nil {
-		// Glyph geometry (before Kitty is detected) is about a pixel per cell.
-		if px := m.player.pic.RasterGeometry().Pixels; px.X > m.cols && px.Y > m.viewRows()*2 {
-			return image.Pt(min(px.X, ntmediabox.MaxFrameSide), min(px.Y, ntmediabox.MaxFrameSide))
-		}
+// maxVideoPixels bounds a frame; the terminal enlarges it to the picture's
+// size. The picture compresses one frame at a time on one core, which has to
+// take less than a frame's time: 1920×1080 came to 18 to 21 frames per second,
+// this to 24 of the video's 25.
+const maxVideoPixels = 1600 * 900
+
+// videoArea is the size of the player's picture on screen, in pixels. A
+// terminal that has yet to answer, or draws with glyphs, has cells of 10×20.
+func (m *Model) videoArea() image.Point {
+	g := m.player.pic.RasterGeometry()
+	w, h := 10, 20
+	if g.Mode != ntpicture.PictureGlyph {
+		w, h = m.player.pic.CellPixelSize()
 	}
-	return image.Pt(min(m.cols*10, ntmediabox.MaxFrameSide), min(m.viewRows()*20, ntmediabox.MaxFrameSide))
+	return image.Pt(g.Cells.X*w, g.Cells.Y*h)
 }
 
+// framePixels is the size of the frames to ask for. With pixels to draw, it is
+// the picture's own choice within maxVideoPixels, so that nothing scales them
+// on the way.
+func (m *Model) framePixels() image.Point {
+	px := m.videoArea()
+	if g := m.player.pic.RasterGeometry(); g.Mode != ntpicture.PictureGlyph {
+		px = g.Pixels
+	} else if n := px.X * px.Y; n > maxVideoPixels {
+		scale := math.Sqrt(maxVideoPixels / float64(n))
+		px = image.Pt(int(float64(px.X)*scale), int(float64(px.Y)*scale))
+	}
+	return image.Pt(min(max(px.X, 1), ntmediabox.MaxFrameSide), min(max(px.Y, 1), ntmediabox.MaxFrameSide))
+}
+
+// sendSize tells the stream how large the picture is, for its choice of a
+// quality, and the helper how large the frames are to be.
 func (m *Model) sendSize() {
 	if m.player == nil {
 		return
 	}
+	if s := m.player.stream; s != nil {
+		s.height.Store(int64(pictureHeight(m.videoArea())))
+	}
 	if px := m.framePixels(); px != m.player.sized {
 		m.player.sized = px
-		if s := m.player.stream; s != nil {
-			s.height.Store(int64(pictureHeight(px)))
-		}
 		m.command(m.bridge.client.Resize(px.X, px.Y))
 	}
 }
@@ -275,7 +299,9 @@ func (m *Model) command(error) {}
 // openPlayer puts p in the page's place.
 func (m *Model) openPlayer(p *player) tea.Cmd {
 	closing := m.endPlayer(jsvm.VideoReplaced) // never two
-	p.pic = ntpicture.New(m.pictureOptions())
+	opts := m.pictureOptions()
+	opts.Render.MaxRasterPixels = maxVideoPixels
+	p.pic = ntpicture.New(opts)
 	p.playing, p.dead = true, m.bridge.dead.Load()
 	m.player = p
 	m.clearStatus()

@@ -340,6 +340,57 @@ func TestFramePixelsIgnoresGlyphGeometry(t *testing.T) {
 	}
 }
 
+// kittyPlayer opens a player in a window of cols×rows cells, status lines
+// included, whose cells have the size cell.
+func kittyPlayer(t *testing.T, r *videoRig, url string, cols, rows int, cell image.Point) {
+	t.Helper()
+	r.m.Update(tea.WindowSizeMsg{Width: cols, Height: rows})
+	run(t, r.m, url)
+	drain(t, r.m, r.m.player.pic.SetTerminal(true, cell.X, cell.Y))
+	r.m.sendSize()
+}
+
+// The terminal enlarges the picture; a frame as large as a big window takes
+// longer to make and to send than the next one takes to come.
+func TestVideoFramesAreCapped(t *testing.T) {
+	srv := videoServer(t)
+	for _, c := range []struct {
+		cols, rows int
+		cell       image.Point
+	}{{200, 56 + 2, image.Pt(17, 33)}, {108, 32 + 2, image.Pt(10, 19)}} {
+		r := videoModel(t, srv.URL)
+		kittyPlayer(t, r, srv.URL+"/v.mp4", c.cols, c.rows, c.cell)
+		asked, area := r.m.player.sized, image.Pt(c.cols*c.cell.X, (c.rows-2)*c.cell.Y)
+		if got := r.m.videoArea(); got != area {
+			t.Errorf("area %v, want %v", got, area)
+		}
+		if want := r.m.player.pic.RasterGeometry().Pixels; asked != want || asked.X*asked.Y > maxVideoPixels {
+			t.Errorf("%v: asked for %v, the picture takes %v", area, asked, want)
+		}
+		if small := area.X*area.Y <= maxVideoPixels; small != (asked == area) {
+			t.Errorf("%v: asked for %v", area, asked)
+		}
+	}
+}
+
+// A picture may be smaller than the window.
+func TestSmallPictureSize(t *testing.T) {
+	srv := videoServer(t)
+	r := videoModel(t, srv.URL)
+	r.m.Update(tea.WindowSizeMsg{Width: 200, Height: 60})
+	run(t, r.m, srv.URL+"/v.mp4")
+	drain(t, r.m, r.m.player.pic.SetSize(15, 8))
+	r.m.sendSize()
+	if got := r.m.player.sized; got != image.Pt(150, 160) {
+		t.Errorf("in glyphs: %v", got)
+	}
+	drain(t, r.m, r.m.player.pic.SetTerminal(true, 12, 24))
+	r.m.sendSize()
+	if got := r.m.player.sized; got != image.Pt(180, 192) {
+		t.Errorf("in Kitty mode: %v", got)
+	}
+}
+
 // Kitty discovery happened once, for the viewer; a player or image view must
 // share it, or it draws in glyphs.
 func TestPicturesShareTheViewerSession(t *testing.T) {

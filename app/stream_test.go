@@ -738,6 +738,26 @@ func TestStreamKeyIsNotRecorded(t *testing.T) {
 	}
 }
 
+// The quality follows the size on screen. The size of the frames would hold it
+// where it is.
+func TestQualityFollowsTheWindow(t *testing.T) {
+	srv := liveSite()
+	srv.Variants = append(srv.Variants, hlstest.Variant{Name: "1080", Bandwidth: 5_000_000, Width: 1920, Height: 1080, Codecs: "avc1.640028,mp4a.40.2"})
+	url := serve(t, srv)
+	r := streamModel(t, url)
+	kittyPlayer(t, r.videoRig, url+"/live.m3u8", 200, 56+2, image.Pt(17, 33))
+	s, frames := r.m.player.stream, r.m.player.sized
+	if got := s.height.Load(); got != 1848 || frames.Y >= 1080 {
+		t.Errorf("height %d, frames %v", got, frames)
+	}
+	r.status(t, "360p")
+	r.status(t, "1080p")
+	r.m.Update(tea.WindowSizeMsg{Width: 180, Height: 50 + 2}) // much the same shape
+	if got := s.height.Load(); got != 1650 || r.m.player.sized.X*r.m.player.sized.Y < maxVideoPixels*98/100 {
+		t.Errorf("then height %d, frames %v", got, r.m.player.sized)
+	}
+}
+
 func TestPictureHeight(t *testing.T) {
 	for area, want := range map[image.Point]int{
 		{X: 2000, Y: 960}:  960, // the usual: wider than the video
@@ -752,7 +772,7 @@ func TestPictureHeight(t *testing.T) {
 	r := streamModel(t, url)
 	run(t, r.m, url+"/live.m3u8")
 	before := r.m.player.stream.height.Load()
-	if px := r.m.framePixels(); before != int64(pictureHeight(px)) || before == 0 {
+	if px := r.m.videoArea(); before != int64(pictureHeight(px)) || before == 0 {
 		t.Errorf("height %d for %v", before, px)
 	}
 	r.status(t, "● LIVE")
