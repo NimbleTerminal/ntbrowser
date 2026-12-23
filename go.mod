@@ -19,7 +19,7 @@ require (
 	nimbleterminal.dev/ntfonts v0.3.1
 	nimbleterminal.dev/ntfonts/cjk v0.3.1
 	nimbleterminal.dev/nthtml v0.10.1
-	nimbleterminal.dev/ntmediabox v0.3.0
+	nimbleterminal.dev/ntmediabox v0.5.0
 	nimbleterminal.dev/ntpicture v0.3.1
 	nimbleterminal.dev/nttypeset v0.4.0
 )
@@ -51,7 +51,7 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.4.1-0.20261215032301-16898ad98e11 // indirect
-	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0 // indirect
+	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.5.0 // indirect
 	nimbleterminal.dev/ntsvg v0.7.0 // indirect
 )
 

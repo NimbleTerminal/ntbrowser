@@ -39,7 +39,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## charm.land/bubbletea/v2 v2.3.0
+## charm.land/bubbletea/v2 v2.4.1
 
 ```
 MIT License
@@ -279,7 +279,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/go-webgpu/goffi v0.6.8
+## github.com/go-webgpu/goffi v0.6.10
 
 ```
 MIT License
@@ -1327,7 +1327,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntmediabox v0.3.0
+## nimbleterminal.dev/ntmediabox v0.5.0
 
 ```
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
@@ -2031,7 +2031,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0
+## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.5.0
 
 ```
 MIT License
@@ -2057,7 +2057,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntpicture v0.3.2-0.20261213232530-5f25c959b63e
+## nimbleterminal.dev/ntpicture v0.3.2
 
 ```
 MIT License
@@ -2110,7 +2110,7 @@ these two fixtures. Animation decoder/player source and baseline tests are
 also adapted from Gloss under the same MIT license.
 ```
 
-## nimbleterminal.dev/ntvideo v0.7.0
+## nimbleterminal.dev/ntvideo v0.10.0
 
 ```
 MIT License

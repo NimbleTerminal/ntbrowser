@@ -178,10 +178,10 @@ nimbleterminal.dev/ntfonts/cjk v0.3.1 h1:sUXLRA7U7IQc8YKZzkJ8ks3jtMcbeeaaZA21Vfb
 nimbleterminal.dev/ntfonts/cjk v0.3.1/go.mod h1:PZj1pWP7Bfk9k8PTLhX2UzRsjSVyt3MeI9x/NqFIGss=
 nimbleterminal.dev/nthtml v0.10.1 h1:5CC5Nh1Wf/vdPfCX58EBOqh0Q/lF0WLYS/qUk71obQs=
 nimbleterminal.dev/nthtml v0.10.1/go.mod h1:ELKRpglILSeqnDlnfA9rntgTDZhDlCYbjzFnsFKhrGQ=
-nimbleterminal.dev/ntmediabox v0.3.0 h1:8tnwgsW3m10RT4fnf1fabDY+MbEo8Af1qZNKwAC+Bfk=
-nimbleterminal.dev/ntmediabox v0.3.0/go.mod h1:8RIwZjT7xG8XRtAY/JhesWw1LerNBCwG9huCXM8c50A=
-nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0 h1:FuNrfjZ/o3Spkwada2xVsAOx77srSRk7cC8L+uxN6Io=
-nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0/go.mod h1:xhqy84YnNQvoSKQjSvJSSku2mKCP4tzI44fgOu4NlgU=
+nimbleterminal.dev/ntmediabox v0.5.0 h1:NyVeLIRJOHTPughYGcM+MMs+hVzkvJHvLI8JEcbk5XI=
+nimbleterminal.dev/ntmediabox v0.5.0/go.mod h1:IoMN/0hctrHzZQbN1MjavLh9WP+cu318antfCDexu1w=
+nimbleterminal.dev/ntmediabox/pkg/mediabox v0.5.0 h1:LWVkyE3o+zs4Fxg27uFqu7VKwFsf3fFUdhtCS2mbiFc=
+nimbleterminal.dev/ntmediabox/pkg/mediabox v0.5.0/go.mod h1:xhqy84YnNQvoSKQjSvJSSku2mKCP4tzI44fgOu4NlgU=
 nimbleterminal.dev/ntpicture v0.3.1 h1:iWMJy0kYa1jb6681kFIkybEoWazHMzH09CEZAsxH/G4=
 nimbleterminal.dev/ntpicture v0.3.1/go.mod h1:maBQxAMLnPM6fP+vvjHqK4eSMJJTubpbx16C2hqdClI=
 nimbleterminal.dev/ntsvg v0.7.0 h1:LpfZ7n+JtnR9RDZZ5XW4OdABfx/FDbke7OqiRGl9ntk=

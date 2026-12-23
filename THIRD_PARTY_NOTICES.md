@@ -3730,7 +3730,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntmediabox v0.3.0
+## nimbleterminal.dev/ntmediabox v0.5.0
 
 ```
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
@@ -4434,7 +4434,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0
+## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.5.0
 
 ```
 MIT License
