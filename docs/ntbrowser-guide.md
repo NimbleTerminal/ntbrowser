@@ -55,6 +55,7 @@ ntbrowser --scripts=external --script-sources=any URL   # run the page's externa
 ntbrowser --cookies=session URL                          # cookies for this run only
 ntbrowser --nav=allowlist --allow=example.com,.example.org URL
 ntbrowser --media=video URL                              # play a video link through mpv
+ntbrowser --media=stream URL                             # that, and HLS streams (.m3u8), live or recorded
 ntbrowser --allow-private http://localhost:8080/        # development server
 ```
 

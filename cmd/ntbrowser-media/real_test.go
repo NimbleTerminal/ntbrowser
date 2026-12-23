@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -27,7 +28,52 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, syscall.Exec(main, []string{main, sandbox.StageArg, os.Args[2]}, nil))
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if builtDir != "" {
+		os.RemoveAll(builtDir)
+	}
+	os.Exit(code)
+}
+
+var builtDir string
+
+// built is the directory with the real helper, and the real ntbrowser beside it.
+var built = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "ntbrowser-media-test-")
+	if err != nil {
+		return "", err
+	}
+	builtDir = dir
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return "", err
+	}
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "ntbrowser-media"), ".").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%w: %s", err, out)
+	}
+	main := exec.Command("go", "build", "-o", filepath.Join(dir, "ntbrowser"), "./cmd/ntbrowser")
+	main.Dir = "../.."
+	if out, err := main.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%w: %s", err, out)
+	}
+	return dir, nil
+})
+
+// realHelper starts the real binary under its real sandbox, with media as its
+// media directory.
+func realHelper(t *testing.T, media string) *sandbox.Helper {
+	t.Helper()
+	dir, err := built()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := profile.Builtin("browse")
+	p.Enforcement = profile.EnforceRequired
+	h, err := sandbox.StartHelper(p.WithStream(), filepath.Join(dir, "ntbrowser-media"), media)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	return h
 }
 
 // TestRealHelperDecodes runs the real binary under its real sandbox and
@@ -38,15 +84,6 @@ func TestRealHelperDecodes(t *testing.T) {
 		t.Skip("set NTVIDEO_TEST_FILE")
 	}
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	bin := filepath.Join(dir, "ntbrowser-media")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	build := exec.Command("go", "build", "-o", filepath.Join(dir, "ntbrowser"), "./cmd/ntbrowser")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
 	data, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)
@@ -54,13 +91,7 @@ func TestRealHelperDecodes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "clip"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := profile.Builtin("browse")
-	p.Enforcement = profile.EnforceRequired
-	h, err := sandbox.StartHelper(p.WithVideo(), bin, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
+	h := realHelper(t, dir)
 	frames := make(chan ntmediabox.Frame, 4)
 	statuses := make(chan ntmediabox.Status, 64)
 	c := ntmediabox.NewClientWithKill(h.Conn, func(s ntmediabox.Status) {

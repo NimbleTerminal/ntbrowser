@@ -126,7 +126,8 @@ not publish anything or change the interactive browser's permissions.
 
 ## Development dependencies
 
-Use Go 1.26.12 and run `task ci` for the full local and GitHub Actions gate:
+Use Go 1.27 or later (the libraries need only 1.26.12; the media helper needs
+1.27) and run `task ci` for the full local and GitHub Actions gate:
 formatting, module tidy/verification, vet and tests for both modules, `nocjk`,
 WASM compilation, notices, builds, and a 30-second DOM fuzz run. Tasks set
 `GOWORK=off CGO_ENABLED=0`. Override the fuzz duration with `task ci DURATION=10s`;
@@ -147,6 +148,9 @@ and passes the profile's file budget to the decoder. The worker also applies
 ntvideo's default source-dimension limits. The opt-in real playback check is
 `NTVIDEO_TEST_FILE=/absolute/path/clip.mp4 task test`; it requires libmpv and OS
 confinement and checks file-limit rejection, recovery, and repeated playback.
+`task test-media` makes its own clip and also plays HLS streams through the
+real helper; it needs FFmpeg as well. Add `NTBROWSER_TEST_LIVE=5m` to watch
+memory over a long live stream.
 
 ## MathML equations
 
@@ -349,8 +353,8 @@ supported.
 | `--cookies off\|session` | In-memory cookies for this browser session (default off) |
 | `--dynamic-code off\|on` | Native `eval` and Function-family compilation (default off) |
 | `--clipboard off\|copy` | Selected-text copy |
-| `--media off\|image\|animation\|video` | The most a top-level response may be shown as. Images inside a page are `--subresources`. `video` also opens `native-code` and `files=temp` |
-| `--max-media-bytes n` | Download cap for media (64 MiB) |
+| `--media off\|image\|animation\|video\|stream` | The most a top-level response may be shown as. Images inside a page are `--subresources`. `video` and `stream` also open `native-code` and `files=temp`. `stream` adds HLS: a playlist may keep making requests for as long as it plays |
+| `--max-media-bytes n` | Download cap for media (64 MiB). For a stream it caps one segment, which is never over 16 MiB |
 | `--width px` | Initial document width; the terminal's pixel geometry takes over once known |
 | `--color-scheme auto\|light\|dark` | Page color scheme for `prefers-color-scheme` and `light-dark()`; `auto` (default) follows the terminal's reported background |
 | `--scale auto\|N` | Device pixels per CSS pixel (`window.devicePixelRatio`), 1 to 4; `auto` (default) picks a whole factor from the terminal's cell height: 1x up to 23 px, 2x up to 39 px, then 3x and 4x, so a HiDPI terminal gets pages at the size a browser gives them on a retina display |
@@ -375,6 +379,34 @@ A navigation is classified from its headers before its body is read, so a refuse
 With `-media video` and `mpv` installed, activating a link to a video or a focused `<video>` downloads it through the same network policy and plays it: Space pause, ←/→ seek, Esc back. Only the reader can start it: there is no autoplay and no `play()`, and when page script submits a form or changes `location` and the response is a video, it is refused unread with `page tried to start a video · blocked`. Accepting a `Script requests ...` prompt counts as the reader.
 
 Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`. All native code lives there; the main binary links none, and a test proves it. The helper starts before the main process locks itself down and is sandboxed more tightly: no network, no terminal, an empty environment, with read access to its libraries and the media directory. On macOS it also reads the system LibreSSL configuration file at `/private/etc/ssl/openssl.cnf` during libmpv startup. It decodes in software with no audio, and sends frames the main process checks and draws. A `<video>` without a known size has no box and cannot be reached this way.
+
+### HLS streams
+
+With `--media stream`, a link to an HLS playlist (`.m3u8`) or a focused `<video>` with one as its source plays in the same place, live or recorded:
+
+```sh
+glynx --media=stream https://example.com/live.m3u8
+```
+
+| Key | Live | Recording |
+| --- | --- | --- |
+| Space | pause; playback resumes where it stopped if the server still has it | pause |
+| `End` | jump to the live edge | |
+| ←/→ | | step about 5 s, to the start of a segment |
+| Esc | back, and every request stops | the same |
+
+ntbrowser reads the playlist and fetches the segments itself, under the network policy; the sandboxed helper only gets bytes to decode and still has no network. Nothing is written to disk. MPEG-TS and fragmented MP4 work, with byte ranges, discontinuities, and AES-128 encryption. The quality follows the size of the picture and the measured speed, up to 1080 lines. DRM, separate audio or subtitle tracks, and low-latency parts are not supported, and there is no sound.
+
+A playlist decides what else is fetched, so `media=stream` is a gate of its own and off in every built-in profile. How far its requests may go follows `navigate`:
+
+| `navigate` | Hosts a playlist may use |
+| --- | --- |
+| `free` | any public host |
+| `confirm` | any public host if you confirmed the playlist's address or started with it; otherwise its own origin and the profile's `hosts` |
+| `allowlist` | its own origin and the profile's `hosts` |
+| `off` | its own origin |
+
+A refused host is named in the status line. Private addresses, and HTTP from an HTTPS playlist, are always refused. Playlists inside an iframe do not play yet.
 
 ## Keys
 

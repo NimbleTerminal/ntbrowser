@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## Unreleased
+
+- **HLS streams:** `--media=stream` plays a live or recorded HLS playlist from
+  a link or a `<video>`: MPEG-TS and fragmented MP4, byte ranges,
+  discontinuities, AES-128, and a quality that follows the picture and the
+  network. Space pauses, `End` jumps to the live edge, and ←/→ step through a
+  recording. The browser fetches everything under its network policy and hands
+  the sandboxed helper bytes; nothing reaches the disk. The gate is off in
+  every built-in profile, and `navigate` decides which hosts a playlist may
+  use.
+- **Fix:** page script could start a video by submitting a form or changing
+  `location`. Such a response is now refused unread.
+- Opening another address closes a playing video at once. Before, the new page
+  loaded unseen beneath it.
+- Playback times over an hour show hours.
+- Building the media helper needs Go 1.27.
+
 ## v0.5.1 (2026-12-16)
 
 This is the first published release since v0.3.1. It includes the v0.5.0 work
