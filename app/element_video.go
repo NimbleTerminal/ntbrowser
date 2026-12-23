@@ -129,7 +129,7 @@ func (m *Model) playElement(v loop.VideoMsg) tea.Cmd {
 	}
 	if p := m.player; p != nil && p.element != nil && p.element.Target == v.Target && p.element.Href == v.Href {
 		m.dropVideoRequest(jsvm.VideoReplaced) // the last press wins
-		p.element = &v                         // it was paused
+		p.element, p.keys = &v, true           // it was paused
 		m.setPlaying(true)
 		return m.reportElement()
 	}

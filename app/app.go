@@ -567,9 +567,10 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	case elementLoadedMsg:
 		return m, m.onElementLoaded(v)
 	case videoBoxTimeoutMsg:
-		if m.player != v.of || v.of.where != awaitingBox {
+		if m.player != v.of || !v.of.awaiting() {
 			return m, nil
 		}
+		v.of.where = wholeWindow
 		return m, m.fillWindow()
 	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg, streamStateMsg:
 		return m, m.onVideo(msg)
@@ -616,6 +617,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			m.loop.HoverAtFrame(m.gen, area)
 		}
 	case tea.MouseClickMsg:
+		if m.videoMouse(v) {
+			return m, nil
+		}
 		if m.overlay() {
 			return m, nil // nothing reaches the page beneath a picture or video
 		}
@@ -638,6 +642,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			}
 		}
 	case tea.MouseReleaseMsg:
+		if m.videoMouse(v) {
+			return m, m.reportElement()
+		}
 		if cmd, handled := m.onMouseRelease(v); handled {
 			return m, cmd
 		}
@@ -963,7 +970,7 @@ func (m *Model) onMouseWheel(v tea.MouseWheelMsg) (cmd tea.Cmd, handled bool) {
 				delta.X = -40
 			}
 			for _, region := range m.frameRegions {
-				if region.Overlaps(area) && delta != (image.Point{}) {
+				if region.Overlaps(area) && delta != (image.Point{}) && !m.overVideo(image.Pt(v.X, v.Y)) {
 					if m.frameInputReady() {
 						m.loop.ScrollFrameAt(m.gen, area, delta)
 					}
@@ -1031,13 +1038,26 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 			return v, nil, true
 		}
 	}
-	if m.player != nil {
+	fromVideo := false // the key takes the keys from the video to the page
+	switch {
+	case m.player == nil:
+	case !m.player.inline():
 		if handled, cmd := m.playerKey(v); handled {
 			return v, tea.Batch(cmd, m.reportElement()), true
 		}
+	case m.mode == modeBrowse && !searching:
+		had := m.player.keys
+		cmd, handled, scrolls := m.inlineKey(v)
+		if handled {
+			return v, tea.Batch(cmd, m.reportElement()), true
+		}
+		if scrolls {
+			return v, nil, false
+		}
+		fromVideo = had && !m.player.keys
 	}
 	if !searching {
-		if m.glynx && m.mode == modeBrowse && !m.overlay() && !m.embeddedFocus && !m.prompting() {
+		if m.glynx && m.mode == modeBrowse && !m.overlay() && (!m.embeddedFocus || fromVideo) && !m.prompting() {
 			switch v.String() {
 			case "g":
 				return v, m.openAddress(), true
@@ -1172,9 +1192,7 @@ func (m *Model) View() tea.View {
 	if line, ok := m.formStatus(); ok && !m.prompting() {
 		status = line // the editor or chooser; a question always wins
 	}
-	if m.player != nil {
-		status = ansi.Truncate(m.playerStatus(), max(1, m.cols), "…")
-	}
+	searching := m.viewer != nil && m.viewer.SearchInputActive()
 	if prompt := m.prompt(); prompt != "" {
 		status = ansi.Truncate(prompt, max(1, m.cols), "…")
 	}
@@ -1204,8 +1222,14 @@ func (m *Model) View() tea.View {
 	if h := m.helpLine(); h != "" {
 		help = "\n" + h
 	}
-	if m.player != nil && m.pendingNav == "" {
-		help = "\n " + m.playerHelp()
+	if searching {
+		status = ansi.Truncate(clean("/"+m.viewer.SearchInput()), max(1, m.cols), "…")
+		help = "\n Enter find · Esc cancel · ^C quit"
+	}
+	if m.player != nil && !m.prompting() && !m.addressOpen && !searching && (m.mode == modeBrowse || !m.player.inline()) {
+		var line string
+		status, line = m.videoLines(status, strings.TrimPrefix(help, "\n "))
+		status, help = ansi.Truncate(status, max(1, m.cols), "…"), "\n "+line
 	}
 	if m.pendingVideo != nil {
 		help = "\n " + m.videoPromptHelp()

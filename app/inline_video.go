@@ -37,7 +37,10 @@ const minVideoCols, minVideoRows = 8, 4
 type videoBoxTimeoutMsg struct{ of *player }
 
 // inline reports a video that leaves the page on screen.
-func (p *player) inline() bool { return p != nil && p.where != wholeWindow }
+func (p *player) inline() bool { return p != nil && p.where != wholeWindow && !p.enlarged }
+
+// awaiting reports one whose place is yet to come.
+func (p *player) awaiting() bool { return p.inline() && p.where == awaitingBox }
 
 // perCell is how many document pixels a cell of the page covers.
 func (m *Model) perCell() ([2]float64, bool) {
@@ -99,11 +102,136 @@ func (m *Model) awaitBox() tea.Cmd {
 }
 
 func (m *Model) fillWindow() tea.Cmd {
-	p := m.player
-	p.where = wholeWindow
-	cmd := p.pic.SetSize(m.cols, m.viewRows())
+	cmd := m.player.pic.SetSize(m.cols, m.viewRows())
 	m.sendSize()
-	return cmd
+	return tea.Batch(cmd, m.showFrame())
+}
+
+// enlarge shows the page's video in the whole window, or in its place again.
+func (m *Model) enlarge(on bool) tea.Cmd {
+	p := m.player
+	p.enlarged, p.pressed = on, false
+	if on {
+		return m.fillWindow()
+	}
+	p.cells = image.Point{} // to be sized anew
+	if p.awaiting() {
+		return m.awaitBox()
+	}
+	return m.placeVideo()
+}
+
+// inlineKey handles a key while a video plays in the page. The rest is for the
+// page and the viewer; for the viewer alone when scrolls is true, since the
+// reader may have started the video in an iframe, which would scroll instead.
+func (m *Model) inlineKey(k tea.KeyPressMsg) (cmd tea.Cmd, handled, scrolls bool) {
+	p, key := m.player, k.String()
+	if key == "esc" {
+		return m.closePlayer(), true, false
+	}
+	if !p.keys {
+		if (key != "enter" && key != "space") || p.element == nil || m.focus.Video != p.element.Target {
+			return nil, false, false
+		}
+		p.keys = true
+		if key == "space" {
+			m.setPlaying(!p.playing)
+		}
+		return nil, true, false
+	}
+	switch key {
+	case "space":
+		m.setPlaying(!p.playing)
+		return nil, true, false
+	case "enter":
+		return m.enlarge(true), true, false
+	case "left", "right":
+		m.moveKey(key)
+		return nil, true, false
+	case "end":
+		if p.stream != nil && p.state.Live {
+			m.moveKey(key)
+			return nil, true, false
+		}
+		return nil, false, true
+	case "home", "pgup", "pgdown":
+		return nil, false, true
+	case "up", "down":
+		if !m.glynx {
+			return nil, false, true
+		}
+		p.keys = false
+	case "tab", "shift+tab":
+		p.keys = false
+	}
+	return nil, false, false
+}
+
+// overVideo reports that a cell shows the page's video, in its place or
+// enlarged.
+func (m *Model) overVideo(cell image.Point) bool {
+	p := m.player
+	if p == nil || len(m.scriptPermissions) > 0 {
+		return false
+	}
+	return p.enlarged && cell.In(image.Rect(0, 0, m.cols, m.viewRows())) || p.inline() && cell.In(p.visible)
+}
+
+// videoMouse takes the clicks on the page's video, which never reach the page.
+func (m *Model) videoMouse(msg tea.Msg) (handled bool) {
+	switch v := msg.(type) {
+	case tea.MouseClickMsg:
+		if !m.overVideo(image.Pt(v.X, v.Y)) {
+			if m.player.inline() && v.Button == tea.MouseLeft {
+				m.player.keys = false
+			}
+			return false
+		}
+		m.player.pressed, m.pressed = v.Button == tea.MouseLeft, false
+		return true
+	case tea.MouseReleaseMsg:
+		p := m.player
+		if p == nil || !p.pressed {
+			return false
+		}
+		p.pressed = false
+		if m.overVideo(image.Pt(v.X, v.Y)) {
+			p.keys = true
+			m.setPlaying(!p.playing)
+		}
+		return true
+	}
+	return false
+}
+
+const stopVideoHint = " · Esc stop video"
+
+// videoLines puts the video's state and keys in the two bottom lines, unless
+// something of the page needs them.
+func (m *Model) videoLines(status, help string) (string, string) {
+	p := m.player
+	if !p.inline() {
+		return m.playerStatus(), m.playerHelp()
+	}
+	if p.keys {
+		return m.playerStatus(), m.inlineHelp()
+	}
+	if m.status.kind != statusFocus && !m.status.sticky() {
+		status = m.playerStatus()
+	}
+	return status, ansi.Truncate(help, max(1, m.cols-1-ansi.StringWidth(stopVideoHint)), "…") + stopVideoHint
+}
+
+func (m *Model) inlineHelp() string {
+	p := m.player
+	help := "Space pause"
+	if !p.playing {
+		help = "Space resume"
+	}
+	if p.stream == nil || !p.state.Live {
+		help += " · ←→ seek"
+	}
+	return help + " · Enter whole window · Esc stop · Tab page · ^C quit"
 }
 
 // placeVideo has the video follow its box. It keeps its size while the page is

@@ -238,6 +238,9 @@ type player struct {
 	sized   image.Point
 
 	where          videoPlace
+	enlarged       bool            // from its place on the page to the whole window, for a while
+	keys           bool            // the video has the keys, not the page around it
+	pressed        bool            // the mouse, on the video
 	place, visible image.Rectangle // of a video in its box, in cells of the window
 	cells          image.Point     // that the picture was given there
 
@@ -264,7 +267,7 @@ func (m *Model) videoArea() image.Point {
 	if g.Mode != ntpicture.PictureGlyph {
 		w, h = m.player.pic.CellPixelSize()
 	}
-	if m.player.where == awaitingBox { // which can only be smaller
+	if m.player.awaiting() { // which can only be smaller
 		g.Cells = image.Pt(m.cols, m.viewRows())
 	}
 	return image.Pt(g.Cells.X*w, g.Cells.Y*h)
@@ -293,7 +296,7 @@ func (m *Model) sendSize() {
 	if s := m.player.stream; s != nil {
 		s.height.Store(int64(pictureHeight(m.videoArea())))
 	}
-	if m.player.where == awaitingBox {
+	if m.player.awaiting() {
 		return // the helper sends no frame before it knows a size
 	}
 	if px := m.framePixels(); px != m.player.sized {
@@ -317,6 +320,7 @@ func (m *Model) openPlayer(p *player) tea.Cmd {
 	m.player = p
 	m.clearStatus()
 	if p.element != nil && m.viewer != nil && m.cssPainted {
+		p.keys = true
 		return tea.Batch(closing, p.pic.Init(), m.awaitBox())
 	}
 	return tea.Batch(closing, p.pic.Init(), m.fillWindow())
@@ -374,7 +378,7 @@ func (m *Model) setPlaying(on bool) {
 
 // playerKey handles a key while a video plays; ctrl+c and q still quit.
 func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
-	p, c := m.player, m.bridge.client
+	p := m.player
 	switch k.String() {
 	case "ctrl+c", "q":
 		return false, nil
@@ -382,16 +386,30 @@ func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 		if m.current == nil { // a video start URL: no page beneath
 			return true, m.quit()
 		}
+		if p.enlarged {
+			return true, m.enlarge(false)
+		}
 		return true, m.closePlayer()
+	case "enter":
+		if p.enlarged {
+			return true, m.enlarge(false)
+		}
 	case "space":
 		m.setPlaying(!p.playing)
-		return true, nil
+	default:
+		m.moveKey(k.String())
 	}
+	return true, nil
+}
+
+// moveKey goes to another place in the video.
+func (m *Model) moveKey(key string) {
+	p, c := m.player, m.bridge.client
 	if p.stream != nil {
-		m.streamKey(k.String())
-		return true, nil
+		m.streamKey(key)
+		return
 	}
-	switch k.String() {
+	switch key {
 	case "left":
 		p.seekTo = nil
 		m.command(c.Seek(max(p.status.Position-seekStep, 0)))
@@ -399,7 +417,6 @@ func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 		p.seekTo = nil
 		m.command(c.Seek(min(p.status.Position+seekStep, p.status.Duration)))
 	}
-	return true, nil
 }
 
 // onVideo handles the helper's messages.

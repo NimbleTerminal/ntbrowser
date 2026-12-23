@@ -41,6 +41,7 @@ type (
 	FocusMsg struct {
 		Source  string
 		Control ControlInfo
+		Video   VideoTarget // of a focused <video>, else zero
 		User    bool
 	}
 	// ValueMsg reports a script write to the focused control's value.
@@ -211,7 +212,11 @@ func (l *Loop) sendFocus(page *Page, user, moved bool) {
 			l.pendingFrame = true
 		}
 	}
-	l.send(FocusMsg{Source: source, Control: controlInfo(page.Tree, n), User: user})
+	msg := FocusMsg{Source: source, Control: controlInfo(page.Tree, n), User: user}
+	if n.Tag() == "video" {
+		msg.Video = l.videoTarget(page, n.ID())
+	}
+	l.send(msg)
 }
 
 // reconcileFocus runs after every task: a focused element that was removed
