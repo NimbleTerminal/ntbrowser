@@ -393,9 +393,9 @@ glynx --media=stream https://example.com/live.m3u8
 | Space | pause; playback resumes where it stopped if the server still has it | pause |
 | `End` | jump to the live edge | |
 | ←/→ | | step about 5 s, to the start of a segment |
-| Esc | back, and every request stops | the same |
+| Esc | back, and every request stops; also while it is still loading | the same |
 
-ntbrowser reads the playlist and fetches the segments itself, under the network policy; the sandboxed helper only gets bytes to decode and still has no network. Nothing is written to disk. MPEG-TS and fragmented MP4 work, with byte ranges, discontinuities, and AES-128 encryption. The quality follows the size of the picture and the measured speed, up to 1080 lines. DRM, separate audio or subtitle tracks, and low-latency parts are not supported, and there is no sound.
+ntbrowser reads the playlist and fetches the segments itself, under the network policy; the sandboxed helper only gets bytes to decode and still has no network. Nothing is written to disk. MPEG-TS and fragmented MP4 work, with byte ranges, discontinuities, and AES-128 encryption. The quality follows the size of the picture and the measured speed, up to 1080 lines; a live stream may pause for a moment (under half a second) when it changes. DRM, separate audio or subtitle tracks, and low-latency parts are not supported, and there is no sound.
 
 A playlist decides what else is fetched, so `media=stream` is a gate of its own and off in every built-in profile. How far its requests may go follows `navigate`:
 
@@ -406,7 +406,7 @@ A playlist decides what else is fetched, so `media=stream` is a gate of its own 
 | `allowlist` | its own origin and the profile's `hosts` |
 | `off` | its own origin |
 
-A refused host is named in the status line. Private addresses, and HTTP from an HTTPS playlist, are always refused. Playlists inside an iframe do not play yet.
+A refused host is named in the status line. HTTP from an HTTPS playlist is always refused, and private addresses are unless you pass `--allow-private`. Playlists inside an iframe do not play yet.
 
 ## Keys
 

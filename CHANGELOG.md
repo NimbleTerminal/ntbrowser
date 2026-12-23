@@ -12,6 +12,12 @@
   use.
 - **Fix:** page script could start a video by submitting a form or changing
   `location`. Such a response is now refused unread.
+- **Fix:** clicks on a page's links did nothing after a video, a cancelled
+  download or a file that can't be displayed, until another page was loaded.
+- Esc stops any navigation from its start. Before, it was ignored until the
+  server had answered.
+- A connection that died while the computer slept or changed networks is
+  noticed within 10 seconds.
 - Opening another address closes a playing video at once. Before, the new page
   loaded unseen beneath it.
 - Playback times over an hour show hours.

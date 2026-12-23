@@ -2,6 +2,7 @@ bin/
 *.test
 .DS_Store
 dist/
+/cmd/ntbrowser-media/ntbrowser-media
 __pycache__/
 
 # Optional local dependency experiments; Taskfile keeps GOWORK=off.
