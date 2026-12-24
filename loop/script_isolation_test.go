@@ -94,6 +94,10 @@ func TestErrorsOfOtherSitesScriptsAreMuted(t *testing.T) {
 			fmt.Fprint(w, `secret_abc`)
 		case "syntax.js":
 			fmt.Fprint(w, "ok = 1;\n secret_abc secret_def")
+		case "importer.mjs":
+			fmt.Fprint(w, `import "/value.js"`)
+		case "late.mjs":
+			fmt.Fprint(w, `await new Promise(r => setTimeout(r, 5)); throw { secret: "secret_abc" }`)
 		case "value.js":
 			fmt.Fprint(w, `throw { secret: "secret_abc" }`)
 		case "eval.js":
@@ -122,6 +126,12 @@ func TestErrorsOfOtherSitesScriptsAreMuted(t *testing.T) {
 		{"listener", external(other.URL + "/listener.js"), muted},
 		{"timer", external(other.URL + "/timer.js"), muted},
 		{"module", `<script type="module" src="` + other.URL + `/name.mjs"></script>`, muted},
+		{"imported", `<script type="module">import "` + other.URL + `/name.mjs"</script>`, muted},
+		{"thrown value, module", `<script type="module" src="` + other.URL + `/value.js"></script>`, muted},
+		{"thrown value, imported", `<script type="module">import "` + other.URL + `/value.js"</script>`, muted},
+		{"thrown value, imported twice", `<script type="module">import "` + other.URL + `/value.js"</script><script type="module">import "` + other.URL + `/value.js"</script>`, muted},
+		{"thrown value, imported by a shared module", `<script type="module" src="` + other.URL + `/shared/importer.mjs"></script>`, muted},
+		{"thrown value, after a wait", `<script type="module">import "` + other.URL + `/late.mjs"</script>`, muted},
 		{"inserted", `<script>const s = document.createElement("script"); s.src = "` + other.URL + `/name.js"; document.body.append(s)</script>`, muted},
 		{"redirected there", external("/name.js"), muted},
 		{"shared with all", external(other.URL + "/shared/name.js"), "ReferenceError: secret_abc is not defined | " + other.URL + "/shared/name.js|1|1|{}"},
@@ -140,6 +150,27 @@ func TestErrorsOfOtherSitesScriptsAreMuted(t *testing.T) {
 				t.Errorf("the console lost the details: %q", all)
 			}
 		})
+	}
+}
+
+// A thrown value that isn't an Error leaves no stack; one from the page's own
+// module still reaches it, also when another site's script is on the page.
+func TestPageSeesWhatItsOwnModulesThrow(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+	}))
+	defer other.Close()
+	p := externalProfile
+	p.ScriptSources = profile.ScriptSourcesAny
+	for _, module := range []string{`throw "mine"`, `await null; throw "mine"`} {
+		l, sink, f := scriptTestLoopSlice(t, p, "http://page.test", 5*time.Second)
+		l.LoadPage(`<!doctype html><body><script>
+			addEventListener("error", e => console.log(e.message, e.error));
+			addEventListener("load", () => setTimeout(() => console.log("END"), 50));
+			</script><script src="`+other.URL+`/a.js"></script><script type="module">`+module+`</script>`, "http://page.test/", f)
+		if lines, all := logsUntil(t, sink, "END"); lines[0] != "mine mine" {
+			t.Errorf("%s: the page saw %q:\n%s", module, lines[0], strings.Join(all, "\n"))
+		}
 	}
 }
 
