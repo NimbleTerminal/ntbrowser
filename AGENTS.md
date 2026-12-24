@@ -54,3 +54,13 @@ Check every change against these, also when the task doesn't mention them:
 - **A sandboxed frame is a stranger, to its own site too.** Without `allow-same-origin` its origin is opaque (`frameOpaque` in `loop`): it is same-origin with nothing, whatever its URL says, and may read only what a server shares with everyone (`*`). `netpolicy.Policy.Origin` is then just the address its relative URLs resolve against.
 - **Work on page input is linear and bounded.** The script time limit stops the page's code, not ours: a parser, scanner or loader that is slow on a large input freezes the page. Don't go over the whole input again for each item found in it, and cap what is kept.
 - When a change lets a page load something new or find out something new, test it from another origin that hasn't consented, from a sandboxed frame, and with input near its size cap.
+
+### Answer these before you finish
+
+End your final report with a section "What a page may learn" that answers all three for your change. For each, name the test you wrote and ran that shows it; an answer without a test is a guess. "Doesn't apply" needs its reason.
+
+1. **From another site:** what can a page now load or find out from an origin that hasn't consented through CORS?
+2. **In a sandboxed frame:** what can a frame without `allow-same-origin` now load or find out, from its own site and from others?
+3. **With huge input:** how long does the change take on the largest input a page can give it, and on half of that?
+
+If a browser hides something from the page that your change shows it, hide it too. Don't argue in the report that showing it is harmless.
