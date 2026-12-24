@@ -62,6 +62,8 @@ func (m *Model) onVideoCommand(v loop.VideoMsg) tea.Cmd {
 		return m.playElement(v)
 	case v.Leaves():
 		return m.documentLeaves(v)
+	case v.Kind == jsvm.VideoSound:
+		return nil // so far nobody listens
 	case sameStart(m.pendingVideo, v):
 		m.dropVideoPrompt(jsvm.VideoStopped)
 		m.tookBack = time.Now()

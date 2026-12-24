@@ -4,6 +4,7 @@
 package jsvm
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"time"
@@ -27,6 +28,7 @@ const (
 	VideoPause
 	VideoSeek
 	VideoStop
+	VideoSound // what the element says about its sound has changed
 )
 
 // VideoCommand is what the page wants of the host.
@@ -37,6 +39,10 @@ type VideoCommand struct {
 	Seq   uint64        // rises with every command of this document
 	Href  string        // VideoPlay
 	At    time.Duration // VideoSeek
+
+	// VideoPlay and VideoSound: the element's muted and its volume, 0 to 1.
+	Muted  bool
+	Volume float64
 }
 
 type VideoPhase uint8
@@ -62,6 +68,7 @@ type VideoState struct {
 	Position, Duration, Buffered time.Duration // Position is the time played when Live; Buffered is what follows it
 	Width, Height                int
 	Reason                       string // of VideoFailed; for the console, already cleaned
+	Unmute                       uint64 // rises each time the reader undoes the page's own mute; 0 for never
 }
 
 const (
@@ -110,8 +117,9 @@ type videoElement struct {
 	err      *sobek.Object
 	ticked   time.Time
 
-	muted  *bool
-	volume *float64
+	muted   *bool // nil: as the attribute says
+	volume  *float64
+	unmuted uint64 // the last VideoState.Unmute
 }
 
 type videoEvent struct {
@@ -176,7 +184,11 @@ func (s *Sandbox) startVideo(n *dom.Node, v *videoElement) bool {
 	if href != "" {
 		s.pressUsed = true
 		s.videoSeq++
-		err = s.cfg.Video(VideoCommand{Kind: VideoPlay, Node: n.ID(), Start: s.videoSeq, Seq: s.videoSeq, Href: href})
+		// The attribute is what an element begins with. Once the host has been
+		// told, only the property changes it.
+		muted := isMuted(n, v)
+		v.muted = &muted
+		err = s.cfg.Video(VideoCommand{Kind: VideoPlay, Node: n.ID(), Start: s.videoSeq, Seq: s.videoSeq, Href: href, Muted: muted, Volume: volumeOf(v)})
 	}
 	if err != nil {
 		if v.start == 0 {
@@ -204,6 +216,22 @@ func (s *Sandbox) videoCommand(node dom.NodeID, v *videoElement, kind VideoKind,
 	v.await = s.videoSeq
 	if s.cfg.Video != nil {
 		_ = s.cfg.Video(VideoCommand{Kind: kind, Node: node, Start: v.start, Seq: s.videoSeq, At: at})
+	}
+}
+
+// setSound changes what the element says about its sound, where not nil, and
+// passes a change on. The host's states have nothing to do with it, so none is
+// out of date.
+func (s *Sandbox) setSound(n *dom.Node, v *videoElement, muted *bool, volume *float64) {
+	wasMuted, was := isMuted(n, v), volumeOf(v)
+	v.muted, v.volume = cmp.Or(muted, v.muted), cmp.Or(volume, v.volume)
+	if isMuted(n, v) == wasMuted && volumeOf(v) == was {
+		return
+	}
+	s.videoEvent(n.ID(), v, "volumechange")
+	if v.start != 0 && s.cfg.Video != nil {
+		s.videoSeq++
+		_ = s.cfg.Video(VideoCommand{Kind: VideoSound, Node: n.ID(), Start: v.start, Seq: s.videoSeq, Muted: isMuted(n, v), Volume: volumeOf(v)})
 	}
 }
 
@@ -236,7 +264,7 @@ func (s *Sandbox) resetVideo(node dom.NodeID, v *videoElement) {
 	if v.loaded || v.err != nil {
 		s.videoEvent(node, v, "emptied")
 	}
-	*v = videoElement{muted: v.muted, volume: v.volume}
+	*v = videoElement{muted: v.muted, volume: v.volume, unmuted: v.unmuted}
 }
 
 func (s *Sandbox) seekVideo(node dom.NodeID, v *videoElement, to time.Duration) {
@@ -383,9 +411,17 @@ func (s *Sandbox) SetVideo(node dom.NodeID, st VideoState) error {
 	if s.disabled {
 		return ErrDisabled
 	}
-	v := s.videos[node]
-	if v == nil || v.start == 0 || st.Start != v.start || s.tree.Node(node) == nil {
+	v, n := s.videos[node], s.tree.Node(node)
+	if v == nil || v.start == 0 || st.Start != v.start || n == nil {
 		return nil
+	}
+	if st.Unmute > v.unmuted { // an act of the reader's, whatever the page has asked for since
+		v.unmuted = st.Unmute
+		muted, volume := false, volumeOf(v)
+		if volume == 0 {
+			volume = 1
+		}
+		s.setSound(n, v, &muted, &volume)
 	}
 	over := st.Phase >= VideoStopped
 	if !over && st.Seq < v.await {

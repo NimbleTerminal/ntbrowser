@@ -126,11 +126,7 @@ func (s *Sandbox) installVideo() {
 		return vm.ToValue(isMuted(s.videoNode(t), s.video(s.videoNode(t))))
 	}, func(t, to sobek.Value) {
 		n, muted := s.videoNode(t), to.ToBoolean()
-		v := s.video(n)
-		if muted != isMuted(n, v) {
-			s.videoEvent(n.ID(), v, "volumechange")
-		}
-		v.muted = &muted
+		s.setSound(n, s.video(n), &muted, nil)
 	})
 	s.accessor(p, "volume", func(t sobek.Value) sobek.Value {
 		return vm.ToValue(volumeOf(s.video(s.videoNode(t))))
@@ -139,11 +135,7 @@ func (s *Sandbox) installVideo() {
 		if volume < 0 || volume > 1 {
 			panic(s.eventException("IndexSizeError", "volume must be from 0 to 1"))
 		}
-		v := s.video(n)
-		if volume != volumeOf(v) {
-			s.videoEvent(n.ID(), v, "volumechange")
-		}
-		v.volume = &volume
+		s.setSound(n, s.video(n), nil, &volume)
 	})
 	// The helper has one speed.
 	s.accessor(p, "playbackRate", func(t sobek.Value) sobek.Value {

@@ -53,7 +53,8 @@ func (v VideoMsg) Framed() bool { return v.Target.Frame != 0 }
 // videoQueue takes the messages of all documents of a page to the host, past
 // inboxes that may be full: a lost start or stop would leave a play() waiting
 // for ever. It stays short by itself. Each start needs a press, and a start has
-// one pause, one stop and, here, only its newest seek.
+// one pause, one stop and, here, only its newest seek. An element has only its
+// newest word on its sound.
 type videoQueue struct {
 	sync.Mutex
 	queue   []VideoMsg
@@ -78,6 +79,10 @@ func (q *videoQueue) put(m VideoMsg) {
 	case jsvm.VideoSeek:
 		q.queue = slices.DeleteFunc(q.queue, func(old VideoMsg) bool {
 			return old.Kind == m.Kind && old.Target == m.Target && old.Start == m.Start
+		})
+	case jsvm.VideoSound:
+		q.queue = slices.DeleteFunc(q.queue, func(old VideoMsg) bool {
+			return old.Kind == m.Kind && old.Target == m.Target
 		})
 	}
 	q.add(m)
@@ -207,7 +212,8 @@ func (l *Loop) pressVideo(page *Page, n *dom.Node, press jsvm.Press) {
 		return
 	}
 	if href := l.videoSource(page, n); href != "" {
-		l.cfg.videos.put(VideoMsg{VideoCommand: jsvm.VideoCommand{Kind: jsvm.VideoPlay, Node: n.ID(), Href: href}, Target: l.videoTarget(page, n.ID())})
+		_, muted := n.Attr("muted")
+		l.cfg.videos.put(VideoMsg{VideoCommand: jsvm.VideoCommand{Kind: jsvm.VideoPlay, Node: n.ID(), Href: href, Muted: muted, Volume: 1}, Target: l.videoTarget(page, n.ID())})
 	}
 }
 
