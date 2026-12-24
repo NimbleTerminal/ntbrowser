@@ -246,7 +246,6 @@ func newBindingFields() bindingFields {
 
 type Sandbox struct {
 	mutedScripts       map[string]bool              // by URL; see MuteErrors
-	evaluating         *compiledModule              // the module EvaluateModule is running or reporting
 	parserScripts      map[dom.NodeID]*sobek.Object // see FinishParserScript
 	disclosurePending  map[dom.NodeID]*disclosureToggle
 	disclosureOrder    []dom.NodeID

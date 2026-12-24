@@ -3,7 +3,6 @@
 package jsvm
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"runtime"
@@ -529,19 +528,14 @@ func exceptionPosition(exception *sobek.Exception) (filename string, line, colum
 // listener or other callback.
 func (s *Sandbox) fireUncaught(exception *sobek.Exception) (canceled bool, err error) {
 	filename, line, column := exceptionPosition(exception)
-	named := false
 	for _, frame := range exception.Stack() {
 		// Evaluated code belongs to the script that called eval.
 		if name := frame.Position().Filename; name != "" && !strings.HasPrefix(name, "<") {
 			if s.mutedScripts[name] {
 				filename = name
 			}
-			named = true
 			break
 		}
-	}
-	if !named && s.evaluating != nil {
-		filename = cmp.Or(s.mutedInGraph(s.evaluating), filename)
 	}
 	return s.fireErrorEvent(safeString(exception.Value()), filename, line, column, exception.Value())
 }

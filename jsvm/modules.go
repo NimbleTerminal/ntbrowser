@@ -4,7 +4,6 @@
 package jsvm
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -654,36 +653,10 @@ func (s *Sandbox) formatAsyncModuleRejection(cm *compiledModule, val sobek.Value
 
 // fireModuleRejection reports a module that failed after a top-level await.
 func (s *Sandbox) fireModuleRejection(cm *compiledModule, val sobek.Value) (canceled bool, err error) {
-	defer func(previous *compiledModule) { s.evaluating = previous }(s.evaluating)
-	s.evaluating = cm
 	if val != nil && val.ExportType() == reflect.TypeOf(&sobek.Exception{}) {
 		return s.fireUncaught(val.Export().(*sobek.Exception))
 	}
-	return s.fireErrorEvent(safeString(val), cmp.Or(s.mutedInGraph(cm), cm.url), 0, 0, val)
-}
-
-// mutedInGraph returns a muted script among a module and its imports, or "".
-// A module that throws something other than an Error leaves no stack to tell
-// which of them did, so then one muted module mutes the graph's error.
-func (s *Sandbox) mutedInGraph(root *compiledModule) string {
-	visited := map[string]bool{}
-	var find func(cm *compiledModule) string
-	find = func(cm *compiledModule) string {
-		if cm == nil || visited[cm.key] {
-			return ""
-		}
-		visited[cm.key] = true
-		if s.mutedScripts[cm.url] {
-			return cm.url
-		}
-		for _, dep := range cm.deps {
-			if url := find(s.modules[dep]); url != "" {
-				return url
-			}
-		}
-		return ""
-	}
-	return find(root)
+	return s.fireErrorEvent(safeString(val), cm.url, 0, 0, val)
 }
 
 // EvaluateModule links and evaluates a compiled module graph on the VM
@@ -706,8 +679,6 @@ func (s *Sandbox) EvaluateModule(key string, done func(error)) {
 		settled(fmt.Errorf("ntbrowser/jsvm: unknown module %q", key))
 		return
 	}
-	defer func(previous *compiledModule) { s.evaluating = previous }(s.evaluating)
-	s.evaluating = cm
 	if prior := s.graphEvalError(key, map[string]bool{}); prior != nil {
 		err := s.Run(func(*sobek.Runtime) error { return prior })
 		settled(err)
