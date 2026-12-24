@@ -1,0 +1,14 @@
+github.com/sinshu/go-meltysynth v0.0.0-20230205031334-05d311382fc4 h1:VgeknFh4pciKVtwtjn9tZtItvV20x/+10NnUXKfyW6s=
+github.com/sinshu/go-meltysynth v0.0.0-20230205031334-05d311382fc4/go.mod h1:Afi/YpLztHvWSbiLFi6RgtxLLwmIiRmd/q7f3Ymed2g=
+gitlab.com/gomidi/midi/v2 v2.3.24 h1:afkq5nhlzKvZaj9QK80YbK8tH3lIlKLnPPP9HxxD7Do=
+gitlab.com/gomidi/midi/v2 v2.3.24/go.mod h1:jDpP4O4skYi+7iVwt6Zyp18bd2M4hkjtMuw2cmgKgfw=
+nimbleterminal.dev/ntaudio v0.2.0 h1:Wof61Uspidm549gjrfVJET/qv/khWwybEX/CDLWR4Mk=
+nimbleterminal.dev/ntaudio v0.2.0/go.mod h1:Io/YYFFU3/2HuQL6ABR4JkVHLXHwLDqmQkMliFTSFos=
+nimbleterminal.dev/ntconfine v0.5.0 h1:qNJctk1d1n6ufnpICt7CW6vzTWxGqHtN2GCo6UeGdNo=
+nimbleterminal.dev/ntconfine v0.5.0/go.mod h1:OY2/5v3Enqkxj8HsRMxH7FIg9IBRNKxohzY2nDJzXas=
+nimbleterminal.dev/ntconfine/pkg/confine v0.5.0 h1:tSVhWXt2PIXxi3Jx6beyT+9Ivr/k5yjVyFlbsQVLjGo=
+nimbleterminal.dev/ntconfine/pkg/confine v0.5.0/go.mod h1:SZhYAR6sFLohqY8Uu57x3M6rzuzsMd2E9D5agF3XR20=
+nimbleterminal.dev/ntmediabox v0.6.0 h1:T7ocy6s/l4z0nhoO7zMJMz8ee5MFJRbOp0S4EcAsXgs=
+nimbleterminal.dev/ntmediabox v0.6.0/go.mod h1:lHHNP8xEQnfSh1A2CKP9BhYaUsMvdX3PnMUWgKCZYME=
+nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0 h1:pgzRsKgK4sB8At0ohR5aAE5Na5LgSSz+eNTtBSaoVYI=
+nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0/go.mod h1:xhqy84YnNQvoSKQjSvJSSku2mKCP4tzI44fgOu4NlgU=
