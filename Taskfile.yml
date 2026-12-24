@@ -89,6 +89,8 @@ tasks:
         ./subres:FuzzAbsolutize
         ./netpolicy:FuzzResolve
         ./hls:FuzzParse
+        ./sound:FuzzReader
+        ./sound:FuzzSpeakerState
         ./internal/browsercmd:FuzzLoadState
     env:
       NTBROWSER_FUZZ_DURATION: '{{.DURATION}}'
