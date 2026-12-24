@@ -156,7 +156,7 @@ func TestStreamPlays(t *testing.T) {
 	if r.m.player == nil {
 		t.Fatalf("no player; status %q", r.m.status.text)
 	}
-	r.status(t, "● LIVE · 360p · no audio in this profile")
+	r.status(t, "● LIVE · 360p · sound is off in this profile")
 	r.pump(t, func() bool { return r.m.player.frames > 0 })
 	if got := statusLines(r.m); !strings.Contains(got, "End live edge") || strings.Contains(got, "seek") {
 		t.Errorf("help is %q", got)
@@ -176,21 +176,21 @@ func TestStreamStatusLines(t *testing.T) {
 		want string
 	}{
 		{hls.State{Phase: hls.Loading, Live: true}, "loading video"},
-		{hls.State{Phase: hls.Playing, Live: true, Height: 360}, "● LIVE · 360p · no audio in this profile"},
-		{hls.State{Phase: hls.Playing, Live: true}, "● LIVE · no audio in this profile"},
-		{hls.State{Phase: hls.Playing, Position: 84 * time.Second, Duration: 606 * time.Second, Height: 720}, "▶ 1:24 / 10:06 · 720p · no audio in this profile"},
-		{hls.State{Phase: hls.Playing, Position: 3601 * time.Second, Duration: 7265 * time.Second}, "▶ 1:00:01 / 2:01:05 · no audio in this profile"},
-		{hls.State{Phase: hls.Paused, Position: 84 * time.Second, Duration: 606 * time.Second, Height: 720}, "⏸ 1:24 / 10:06 · 720p · no audio in this profile"},
+		{hls.State{Phase: hls.Playing, Live: true, Height: 360}, "● LIVE · 360p · sound is off in this profile"},
+		{hls.State{Phase: hls.Playing, Live: true}, "● LIVE · sound is off in this profile"},
+		{hls.State{Phase: hls.Playing, Position: 84 * time.Second, Duration: 606 * time.Second, Height: 720}, "▶ 1:24 / 10:06 · 720p · sound is off in this profile"},
+		{hls.State{Phase: hls.Playing, Position: 3601 * time.Second, Duration: 7265 * time.Second}, "▶ 1:00:01 / 2:01:05 · sound is off in this profile"},
+		{hls.State{Phase: hls.Paused, Position: 84 * time.Second, Duration: 606 * time.Second, Height: 720}, "⏸ 1:24 / 10:06 · 720p · sound is off in this profile"},
 		{hls.State{Phase: hls.Paused, Live: true, Height: 360}, "⏸ LIVE paused · End for live"},
 		{hls.State{Phase: hls.Buffering, Live: true, Height: 360}, "buffering · 360p"},
 		{hls.State{Phase: hls.Buffering}, "buffering"},
 		{hls.State{Phase: hls.Stalled, Live: true, Height: 360}, "stream stopped responding · retrying"},
 		{hls.State{Phase: hls.Ended, Live: true}, "stream ended"},
-		{hls.State{Phase: hls.Ended, Position: 606 * time.Second, Duration: 606 * time.Second, Height: 720}, "■ 10:06 / 10:06 · 720p · no audio in this profile"},
+		{hls.State{Phase: hls.Ended, Position: 606 * time.Second, Duration: 606 * time.Second, Height: 720}, "■ 10:06 / 10:06 · 720p · sound is off in this profile"},
 		{hls.State{Phase: hls.Failed, Err: hls.ErrProtected}, "can't play: protected stream (DRM) can't be played"},
 		{hls.State{Phase: hls.Failed, Err: errors.New("\x1b]0;owned\x07bad\u0085")}, "can't play: ]0;ownedbad"},
 	} {
-		r.m.player = &player{stream: &stream{}, state: c.st, playing: true}
+		r.m.player = &player{stream: &stream{}, state: c.st, playing: true, pageVolume: 1}
 		if got := r.m.playerStatus(); got != c.want {
 			t.Errorf("%+v:\n got %q\nwant %q", c.st, got, c.want)
 		}
@@ -534,7 +534,7 @@ func TestStreamFailures(t *testing.T) {
 	}{
 		"not a playlist": {playlist("hello"), "can't play: not an HLS playlist"},
 		"protected":      {playlist(media + "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXTINF:2,\na.ts\n"), "can't play: protected stream (DRM) can't be played"},
-		"audio only":     {playlist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\"\na.m3u8\n"), "can't play: audio-only stream · no audio in this profile"},
+		"audio only":     {playlist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\"\na.m3u8\n"), "can't play: audio-only stream · not supported yet"},
 		"too large":      {playlist("#EXTM3U\n" + strings.Repeat("#", hls.MaxPlaylistBytes)), "can't play: the playlist is over a limit"},
 	} {
 		t.Run(name, func(t *testing.T) {

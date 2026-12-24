@@ -31,17 +31,25 @@ import (
 type soundStub struct {
 	streamStub
 	silent string // why they have none after all
+	none   bool   // they have no sound track
+	moves  bool   // tell the real position instead of a fixed one
 	only   int    // if not 0, nothing is known of the sound of later streams
 
+	told int // the last stream whose kind of sound was told
 	of   int // the stream that at is about
 	at   time.Duration
 	last time.Time
 }
 
-// Status says where the sound is: a stream that has been paused falls behind.
+// Status can say where the sound is: a stream that has been paused falls behind.
 func (d *soundStub) Status() (ntmediabox.Status, error) {
 	st, err := d.streamStub.Status()
-	st.Position = d.at
+	if d.moves {
+		st.Position = d.at
+	}
+	if n, _ := d.streams(); n > 0 && st.State == ntmediabox.Ended && d.sounds(n) && !d.over() {
+		st.State = ntmediabox.Playing
+	}
 	return st, err
 }
 
@@ -50,15 +58,29 @@ func (d *soundStub) AudioState() (ntmediabox.AudioState, bool) {
 	switch {
 	case n == 0 || got == 0 || d.only != 0 && n > d.only:
 		return ntmediabox.AudioState{}, false
-	case d.silent != "":
+	case d.silent != "" || d.none || d.over():
 		return ntmediabox.AudioState{Reason: d.silent}, true
 	}
+	d.told = n
 	return ntmediabox.AudioState{Rate: 48000, Channels: 2, MaxFrames: 960}, true
+}
+
+// sounds says that the n-th stream has sound.
+func (d *soundStub) sounds(n int) bool {
+	return d.silent == "" && !d.none && (d.only == 0 || n <= d.only)
+}
+
+// over says that all of the newest stream has arrived and that a little of it,
+// which has to do for all, was heard.
+func (d *soundStub) over() bool {
+	d.smu.Lock()
+	defer d.smu.Unlock()
+	return d.plays[len(d.plays)-1].ended && d.of == len(d.plays) && d.at >= 200*time.Millisecond
 }
 
 func (d *soundStub) AudioChunk() (ntmediabox.AudioChunk, bool) {
 	n, _ := d.streams()
-	if d.silent != "" || d.only != 0 && n > d.only || time.Since(d.last) < 20*time.Millisecond {
+	if n != d.told || !d.sounds(n) || d.over() || time.Since(d.last) < 20*time.Millisecond {
 		return ntmediabox.AudioChunk{}, false
 	}
 	if d.of != n {
@@ -95,6 +117,17 @@ func (s *speakerStub) commands() []sound.Command {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.got)
+}
+
+// gain is the newest, or -1.
+func (s *speakerStub) gain() float64 {
+	g := -1.0
+	for _, c := range s.commands() {
+		if c.Kind == sound.Gain {
+			g = c.Gain
+		}
+	}
+	return g
 }
 
 // order says what came, in short: streams are numbered from 1, chunks in a row
@@ -136,12 +169,20 @@ type soundRig struct {
 
 func soundModel(t *testing.T, srvURL string) *soundRig {
 	t.Helper()
+	conn, stub := newSpeakerStub(t)
+	d := &soundStub{streamStub: streamStub{done: t.Context().Done()}}
+	r := &soundRig{videoRig: mediaModelWith(t, srvURL, profile.MediaStream, d, conn), d: d, stub: stub}
+	r.m.profile.Sound = profile.SoundOn
+	return r
+}
+
+// newSpeakerStub is a speaker's connection and what it hears.
+func newSpeakerStub(t *testing.T) (net.Conn, *speakerStub) {
 	a, b := net.Pipe()
 	t.Cleanup(func() { a.Close(); b.Close() })
 	stub := &speakerStub{conn: b}
 	go stub.listen()
-	d := &soundStub{streamStub: streamStub{done: t.Context().Done()}}
-	return &soundRig{videoRig: mediaModelWith(t, srvURL, profile.MediaStream, d, a), d: d, stub: stub}
+	return a, stub
 }
 
 func (r *soundRig) hears(t *testing.T, want string) {
@@ -190,9 +231,15 @@ func TestBridgePassesSoundOn(t *testing.T) {
 
 	run(t, r.m, url+"/live.m3u8")
 	r.hears(t, "close, open 2, sound 2")
+	streams := map[uint64]int16{}
 	for _, c := range r.stub.commands() {
-		if c.Kind == sound.Chunk && int(c.Samples[0]) != map[bool]int{true: 1, false: 2}[c.Gen == r.stub.commands()[1].Gen] {
-			t.Fatalf("sound of another stream: %+v", c)
+		switch c.Kind {
+		case sound.OpenStream:
+			streams[c.Gen] = int16(len(streams) + 1)
+		case sound.Chunk:
+			if c.Samples[0] != streams[c.Gen] {
+				t.Fatalf("sound of another stream: %+v", c)
+			}
 		}
 	}
 }
@@ -271,6 +318,7 @@ func TestBridgeOrder(t *testing.T) {
 	t.Run("the live edge", func(t *testing.T) {
 		url := serve(t, liveSite())
 		r := soundModel(t, url)
+		r.d.moves = true
 		run(t, r.m, url+"/live.m3u8")
 		r.hears(t, "open 1, sound 1")
 		press(r.m, tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})

@@ -139,6 +139,9 @@ func (m *Model) inlineKey(k tea.KeyPressMsg) (cmd tea.Cmd, handled, scrolls bool
 		}
 		return nil, true, false
 	}
+	if m.soundKey(key) {
+		return nil, true, false
+	}
 	switch key {
 	case "space":
 		m.setPlaying(!p.playing)
@@ -227,6 +230,9 @@ func (m *Model) inlineHelp() string {
 	help := "Space pause"
 	if !p.playing {
 		help = "Space resume"
+	}
+	if m.canSound() {
+		help += " · m/-/= sound"
 	}
 	if p.stream == nil || !p.state.Live {
 		help += " · ←→ seek"

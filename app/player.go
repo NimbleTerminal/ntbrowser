@@ -97,8 +97,14 @@ func NewMediaBridge(conn io.ReadWriteCloser, send func(tea.Msg), kill func(), sp
 	if speaker != nil {
 		kind = ntmediabox.KindAV
 		opts.OnAudio = speaker.Chunk
+		var sounding uint64
 		opts.OnAudioState = func(st ntmediabox.AudioState) {
 			speaker.Announce(st)
+			if st.Channels > 0 {
+				sounding = st.Gen
+			} else if st.Gen == sounding && st.Reason == "" {
+				return // it has come to its end, which the reader need not know
+			}
 			b.audio.Store(&st)
 			if b.audioPending.CompareAndSwap(false, true) {
 				notifications <- newSound
@@ -295,6 +301,11 @@ type player struct {
 	seekTo  *time.Duration // in the file, once the helper has done the last one
 	told    jsvm.VideoState
 	toldAt  time.Time
+
+	// What the page says about the sound; false and 1 for a link.
+	pageMuted  bool
+	pageVolume float64
+	unmute     uint64 // Model.unmutes when the reader last undid that; 0 for never
 }
 
 // maxVideoPixels bounds a frame; the terminal enlarges it to the picture's
@@ -362,6 +373,11 @@ func (m *Model) openPlayer(p *player) tea.Cmd {
 	p.pic = ntpicture.New(opts)
 	p.playing, p.dead = true, m.bridge.dead.Load()
 	m.player = p
+	p.pageVolume = 1
+	if p.element != nil {
+		p.pageMuted, p.pageVolume = p.element.Muted, p.element.Volume
+	}
+	m.sendGain()
 	m.clearStatus()
 	if p.element != nil && m.viewer != nil && m.cssPainted {
 		p.keys = true
@@ -442,7 +458,9 @@ func (m *Model) playerKey(k tea.KeyPressMsg) (handled bool, cmd tea.Cmd) {
 	case "space":
 		m.setPlaying(!p.playing)
 	default:
-		m.moveKey(k.String())
+		if !m.soundKey(k.String()) {
+			m.moveKey(k.String())
+		}
 	}
 	return true, nil
 }
@@ -541,7 +559,11 @@ func (m *Model) playerStatus() string {
 	case p.dead:
 		return helperStopped
 	case p.stream != nil:
-		return p.streamStatus()
+		line, heard := p.streamStatus()
+		if heard {
+			line = m.withSound(line)
+		}
+		return line
 	case p.status.State == ntmediabox.Failed:
 		return clean("can't play: " + p.status.Err)
 	case p.status.State == ntmediabox.Loading || p.status.State == ntmediabox.Buffering || p.status.Duration == 0:
@@ -551,5 +573,5 @@ func (m *Model) playerStatus() string {
 	if !p.playing {
 		mark = "⏸"
 	}
-	return mark + " " + clock(p.status.Position) + " / " + clock(p.status.Duration) + " · no audio in this profile"
+	return m.withSound(mark + " " + clock(p.status.Position) + " / " + clock(p.status.Duration))
 }

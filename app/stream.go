@@ -318,9 +318,9 @@ func (m *Model) streamKey(key string) {
 	}
 }
 
-// streamStatus is the status line while a stream plays.
-func (p *player) streamStatus() string {
-	const silent = " · no audio in this profile"
+// streamStatus is the status line while a stream plays, but for its sound;
+// heard is false when that does not matter now.
+func (p *player) streamStatus() (line string, heard bool) {
 	st, height := p.state, ""
 	if st.Height > 0 {
 		height = fmt.Sprintf(" · %dp", st.Height)
@@ -328,28 +328,28 @@ func (p *player) streamStatus() string {
 	mark := "▶"
 	switch st.Phase {
 	case hls.Loading:
-		return "loading video"
+		return "loading video", false
 	case hls.Buffering:
-		return "buffering" + height
+		return "buffering" + height, false
 	case hls.Stalled:
-		return "stream stopped responding · retrying"
+		return "stream stopped responding · retrying", false
 	case hls.Failed:
-		return clean("can't play: " + st.Err.Error())
+		return clean("can't play: " + st.Err.Error()), false
 	case hls.Paused:
 		mark = "⏸"
 		if st.Live {
-			return "⏸ LIVE paused · End for live"
+			return "⏸ LIVE paused · End for live", false
 		}
 	case hls.Ended:
 		mark = "■"
 		if st.Live {
-			return "stream ended"
+			return "stream ended", false
 		}
 	}
 	if st.Live {
-		return "● LIVE" + height + silent
+		return "● LIVE" + height, true
 	}
-	return mark + " " + clock(st.Position) + " / " + clock(st.Duration) + height + silent
+	return mark + " " + clock(st.Position) + " / " + clock(st.Duration) + height, true
 }
 
 // playerHelp is the key line while a video plays.
@@ -361,6 +361,13 @@ func (m *Model) playerHelp() string {
 	}
 	if p.stream != nil && p.state.Live {
 		move = "End live edge"
+	}
+	if m.canSound() {
+		mute := "m mute"
+		if m.volume.muted || p.mutedByPage() {
+			mute = "m unmute"
+		}
+		space += " · " + mute + " · -/= volume"
 	}
 	return space + " · " + move + " · Esc back · ^C quit"
 }

@@ -160,6 +160,8 @@ type Model struct {
 	bridge      *MediaBridge
 	speaker     sound.State // of the helper that plays sound
 	soundError  string      // why there is none
+	volume      volume
+	unmutes     uint64 // times that the reader undid a page's mute
 	mediaDir    string
 	player      *player
 	navCancel   context.CancelFunc
@@ -228,7 +230,7 @@ func New(l *loop.Loop, p profile.Profile, o Options) *Model {
 	m := &Model{loop: l, profile: p, policy: PolicyFor(p), nav: p.Navigate, cols: 80, rows: 24, start: o.Start, hIndex: -1, session: ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})}
 	m.programStatus = o.ProgramStatus
 	m.glynx, m.autoScheme, m.pageBytes, m.notEnforced, m.openLocal = o.Glynx, o.ColorSchemeAuto, o.PageBytes, o.Unenforced, o.OpenLocal
-	m.soundError = o.SoundError
+	m.soundError, m.volume = o.SoundError, volume{percent: fullVolume}
 	if o.PageScale >= 1 && o.PageScale <= 4 {
 		m.pageScale = o.PageScale
 	}

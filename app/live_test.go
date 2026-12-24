@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"image"
+	"io"
 	"net"
 	"reflect"
 	"slices"
@@ -30,6 +31,8 @@ type liveRig struct {
 	t    *testing.T
 	m    *Model
 	d    *streamStub
+	of   *soundStub // the same helper, for its sound
+	stub *speakerStub
 	dir  string
 	end  net.Conn // the helper's
 	msgs chan tea.Msg
@@ -63,9 +66,24 @@ func liveProfile() profile.Profile {
 
 func live(t *testing.T, p profile.Profile, start string, config ...func(*loop.Config)) *liveRig {
 	t.Helper()
+	return liveWith(t, p, start, nil, config...)
+}
+
+// liveSound is live with a speaker, which streams are heard from.
+func liveSound(t *testing.T, p profile.Profile, start string, config ...func(*loop.Config)) *liveRig {
+	t.Helper()
+	conn, stub := newSpeakerStub(t)
+	r := liveWith(t, p, start, conn, config...)
+	r.stub = stub
+	return r
+}
+
+func liveWith(t *testing.T, p profile.Profile, start string, speaker io.ReadWriteCloser, config ...func(*loop.Config)) *liveRig {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	r := &liveRig{t: t, ctx: ctx, dir: t.TempDir(), msgs: make(chan tea.Msg, 4096), d: &streamStub{done: ctx.Done()}}
+	r := &liveRig{t: t, ctx: ctx, dir: t.TempDir(), msgs: make(chan tea.Msg, 4096), of: &soundStub{streamStub: streamStub{done: ctx.Done()}}}
+	r.d = &r.of.streamStub
 	send := func(msg tea.Msg) {
 		select {
 		case r.msgs <- msg:
@@ -78,12 +96,16 @@ func live(t *testing.T, p profile.Profile, start string, config ...func(*loop.Co
 	}
 	l := loop.New(ctx, cfg, sinkFunc(send))
 	go l.Run()
-	r.m = New(l, p, Options{Start: start, Glynx: true, ProgramStatus: true, Cookies: cookies.New()})
+	opts := Options{Start: start, Glynx: true, ProgramStatus: true, Cookies: cookies.New()}
+	if speaker == nil {
+		opts.SoundError = "ntbrowser-sound is missing"
+	}
+	r.m = New(l, p, opts)
 	a, b := net.Pipe()
 	r.end = b
 	t.Cleanup(func() { a.Close(); b.Close() })
-	go ntmediabox.Serve(b, func(string) (ntmediabox.Decoder, error) { return r.d, nil })
-	bridge, err := NewMediaBridge(a, send, nil, nil)
+	go ntmediabox.Serve(b, func(string) (ntmediabox.Decoder, error) { return r.of, nil })
+	bridge, err := NewMediaBridge(a, send, nil, NewSpeaker(speaker, 0, send))
 	if err != nil {
 		t.Fatal(err)
 	}

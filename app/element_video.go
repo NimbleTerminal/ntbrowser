@@ -63,7 +63,8 @@ func (m *Model) onVideoCommand(v loop.VideoMsg) tea.Cmd {
 	case v.Leaves():
 		return m.documentLeaves(v)
 	case v.Kind == jsvm.VideoSound:
-		return nil // so far nobody listens
+		m.onElementSound(v)
+		return nil
 	case sameStart(m.pendingVideo, v):
 		m.dropVideoPrompt(jsvm.VideoStopped)
 		m.tookBack = time.Now()
@@ -133,6 +134,7 @@ func (m *Model) playElement(v loop.VideoMsg) tea.Cmd {
 	if p := m.player; p != nil && p.element != nil && p.element.Target == v.Target && p.element.Href == v.Href {
 		m.dropVideoRequest(jsvm.VideoReplaced) // the last press wins
 		p.element, p.keys = &v, true           // it was paused
+		m.pageSound(v)
 		m.setPlaying(true)
 		return m.reportElement()
 	}
@@ -366,7 +368,7 @@ func (p *player) elementPhase() (phase jsvm.VideoPhase, failure string) {
 }
 
 func (p *player) elementState() jsvm.VideoState {
-	st := jsvm.VideoState{Start: p.element.Start, Seq: p.element.Seq, Width: p.shape.X, Height: p.shape.Y}
+	st := jsvm.VideoState{Start: p.element.Start, Seq: p.element.Seq, Width: p.shape.X, Height: p.shape.Y, Unmute: p.unmute}
 	if p.stream == nil {
 		st.Position, st.Duration = p.status.Position, p.status.Duration
 		st.Buffered = max(st.Duration-st.Position, 0) // the file is all there

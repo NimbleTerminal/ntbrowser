@@ -19,7 +19,7 @@ const (
 	outFor         = time.Minute // a quality that failed
 )
 
-var errAudioOnly = errors.New("audio-only stream · no audio in this profile")
+var errAudioOnly = errors.New("audio-only stream · not supported yet")
 
 // usable keeps the qualities that can be shown, from the lowest bandwidth up.
 func usable(vs []Variant) []Variant {

@@ -58,7 +58,7 @@ func TestUsable(t *testing.T) {
 
 func TestAudioOnlyIsExplained(t *testing.T) {
 	_, err := New(Config{}, Response{URL: base, Body: []byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\"\na.m3u8\n")})
-	if err == nil || err.Error() != "audio-only stream · no audio in this profile" {
+	if err == nil || err.Error() != "audio-only stream · not supported yet" {
 		t.Errorf("%v", err)
 	}
 }

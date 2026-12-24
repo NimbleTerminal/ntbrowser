@@ -176,7 +176,7 @@ func TestVideoLinkPlays(t *testing.T) {
 	}
 	r.pump(t, func() bool { return r.d.saw("load") && r.d.saw("play") && r.m.player.frames > 0 })
 	r.pump(t, func() bool { return strings.Contains(statusLines(r.m), "0:12 / 0:32") })
-	if !strings.Contains(statusLines(r.m), "no audio in this profile") {
+	if !strings.Contains(statusLines(r.m), "sound is off in this profile") {
 		t.Fatalf("%q", statusLines(r.m))
 	}
 }
