@@ -12,7 +12,7 @@ import (
 	"nimbleterminal.dev/ntbrowser/profile"
 )
 
-const tookBackReason = "the page has just taken back a question"
+const tookBackReason = "a question was closed a moment ago"
 
 type scriptPlan struct {
 	request loop.ScriptNavigateMsg

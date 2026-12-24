@@ -8,6 +8,7 @@ import (
 	"nimbleterminal.dev/ntbrowser/loop"
 	"nimbleterminal.dev/ntbrowser/origin"
 	"nimbleterminal.dev/ntbrowser/profile"
+	"time"
 )
 
 func (m *Model) scriptPermission(message loop.ScriptPermissionMsg) {
@@ -51,6 +52,7 @@ func (m *Model) scriptPermissionKey(key string) bool {
 		decision = "session"
 	case "esc":
 		decision = "deny"
+		m.tookBack = time.Now()
 	case "q", "ctrl+c":
 		return false
 	default:

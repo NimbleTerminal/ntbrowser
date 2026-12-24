@@ -31,8 +31,8 @@ import (
 // tellEvery is the shortest time between two reports of nothing but progress.
 const tellEvery = 250 * time.Millisecond
 
-// askAgainAfter is how long a page that takes back its question has to wait for
-// another one: an Enter on its way answers what the reader has read.
+// askAgainAfter is how long scripts have to wait with another question once one
+// has gone without a yes: an Enter on its way answers what the reader has read.
 const askAgainAfter = time.Second
 
 type elementLoadedMsg struct {
@@ -117,8 +117,9 @@ func (m *Model) seekFile() {
 	}
 }
 
-// justTookBack reports that the page has closed a question of its own, so that
-// another one would get the reader's answer to the first.
+// justTookBack reports that a question has gone without a yes: the page closed
+// its own, or the reader closed it. Another one now would get a key that the
+// reader means for the first, or for the page.
 func (m *Model) justTookBack() bool { return time.Since(m.tookBack) < askAgainAfter }
 
 // playElement judges a start as if the reader had clicked a link to the video
@@ -447,6 +448,7 @@ func (m *Model) videoPromptKey(key string) (handled bool, cmd tea.Cmd) {
 		return true, m.requestVideo(v, reachAny) // the reader saw the host
 	case "esc":
 		m.dropVideoPrompt(jsvm.VideoDenied)
+		m.tookBack = time.Now()
 		return true, nil
 	}
 	return false, nil

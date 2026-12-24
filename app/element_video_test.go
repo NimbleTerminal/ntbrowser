@@ -273,6 +273,52 @@ func TestElementPrompt(t *testing.T) {
 			}
 		})
 	}
+	// A page that asks something else at once would get the Enter that the reader
+	// means for what is on the page.
+	t.Run("no other question for a second after esc", func(t *testing.T) {
+		r, _, other := prompted(t, "/clip.mp4", `v.addEventListener('click', () => setInterval(() => { location.href = '/other' }, 400))`, nil)
+		for _, what := range []string{"the video", "the address"} {
+			r.key(esc)
+			closed := time.Now()
+			if r.m.prompting() {
+				t.Fatalf("Esc did not close the question about %s", what)
+			}
+			r.until("the next question", func() bool { return r.m.pendingNav != "" })
+			if after := time.Since(closed); after < askAgainAfter {
+				t.Errorf("another question %v after Esc on that about %s", after, what)
+			}
+		}
+		r.m.profile.ScriptPrompts, r.m.pendingNav, r.m.pendingScript, r.m.tookBack = true, "", nil, time.Time{}
+		r.update(loop.ScriptPermissionMsg{ID: 1, Navigation: r.m.documentNav, Source: r.m.current.String(), Destination: "https://scripts.test"})
+		if r.key(esc); r.m.prompting() || !r.m.justTookBack() {
+			t.Error("no pause after Esc on the question about a script")
+		}
+		if other.count("/clip.mp4") != 0 || len(r.m.history) != 1 {
+			t.Error("something was opened")
+		}
+	})
+	t.Run("no other question for a second after a click", func(t *testing.T) {
+		r, _, _ := prompted(t, "/clip.mp4", `v.addEventListener('click', () => setInterval(() => { location.href = '/other' }, 400))`, nil)
+		r.start(r.m.admit(loop.NavigateMsg{Href: "https://[bad"})) // the reader's, and it leads nowhere
+		closed := time.Now()
+		if r.m.prompting() {
+			t.Fatal("the click did not close the question")
+		}
+		r.until("the next question", func() bool { return r.m.pendingNav != "" })
+		if after := time.Since(closed); after < askAgainAfter {
+			t.Errorf("another question after %v", after)
+		}
+	})
+	t.Run("the reader can ask at once", func(t *testing.T) {
+		r, _, _ := prompted(t, "/clip.mp4", "", nil)
+		r.key(esc)
+		r.log("play: NotAllowedError")
+		r.click("v")
+		r.until("the question", func() bool { return r.m.pendingVideo != nil })
+		if !r.m.justTookBack() {
+			t.Skip("too slow to tell")
+		}
+	})
 	t.Run("nothing covers it", func(t *testing.T) {
 		r, site, _ := prompted(t, "/clip.mp4", `v.addEventListener('click', () => setTimeout(() => { location.href = '/other'; document.body.append('more'); console.error('look here') }, 50))`, nil)
 		r.log("look here")

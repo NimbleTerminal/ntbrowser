@@ -4,6 +4,7 @@ package loop
 
 import (
 	"image"
+	"nimbleterminal.dev/ntbrowser/dom"
 	"nimbleterminal.dev/ntbrowser/jsvm"
 )
 
@@ -116,13 +117,20 @@ func (l *Loop) routeFrameScroll(area image.Rectangle, delta image.Point) bool {
 	}
 	return false
 }
-func (l *Loop) frameRegions(p *Page) []image.Rectangle {
-	var regions []image.Rectangle
+
+// FrameRegion is where an iframe of the page is.
+type FrameRegion struct {
+	Node   dom.NodeID
+	Bounds image.Rectangle
+}
+
+func (l *Loop) frameRegions(p *Page) []FrameRegion {
+	var regions []FrameRegion
 	for _, b := range p.boxes {
 		n := p.Tree.ByID(b.Anchor)
 		if n != nil && n.Tag() == "iframe" {
 			if _, ok := p.displayedFrames[n.ID()]; ok {
-				regions = append(regions, b.Bounds)
+				regions = append(regions, FrameRegion{n.ID(), b.Bounds})
 			}
 		}
 	}

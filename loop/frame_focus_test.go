@@ -385,3 +385,152 @@ func TestFrameFocusLeftByMouse(t *testing.T) {
 		t.Errorf("click beside: %+v", f)
 	}
 }
+
+// A wheel over an iframe gives it the scrolling keys, never Enter: also when the
+// iframe is the page's focused element already, or a script makes it that.
+func TestWheelDoesNotEnterAnIframe(t *testing.T) {
+	inside := `<button id=b>In</button><div style="height:900px">long</div><script>
+document.getElementById('b').onclick = () => console.log('pressed');
+document.getElementById('b').focus()</script>`
+	for _, by := range []string{"reader", "script"} {
+		t.Run("focused by "+by, func(t *testing.T) {
+			l, sink := videoLoop(t, testProfile.WithVideo(), `<button id=a>A</button>`+frameOf("f", "", inside))
+			settle(t, l, "f")
+			if by == "reader" {
+				walk(t, l, sink, []string{"f"}, [2]string{"tab", "a button A"}, [2]string{"tab", "f iframe"})
+				settle(t, l, "f")
+			}
+			onLoop(l, func() {
+				for _, b := range l.page.boxes {
+					if b.Anchor == "f" && !b.Bounds.Empty() {
+						l.ScrollFrameAt(l.page.frameGen, image.Rectangle{Max: image.Pt(1, 1)}.Add(b.Bounds.Min.Add(image.Pt(20, 90))), image.Pt(0, 40))
+						return
+					}
+				}
+				t.Error("no box")
+			})
+			waitFor(t, sink, func(m tea.Msg) bool { f, ok := m.(FrameFocusMsg); return ok && f.Active })
+			settle(t, l, "f")
+			if by == "script" {
+				onLoop(l, func() { l.report(l.page.Sandbox.SetFocus(l.page.Tree.ByID("f").ID())) })
+				if f := waitFocus(t, sink); focusLine(f) != "f iframe" {
+					t.Fatalf("%+v", f)
+				}
+				settle(t, l, "f")
+			}
+			walk(t, l, sink, []string{"f"}, [2]string{"enter", "f> iframe"})
+			waitFor(t, sink, func(m tea.Msg) bool {
+				if isLogWith("pressed")(m) {
+					t.Error("Enter went to a button that the reader had not reached")
+				}
+				f, ok := m.(FocusMsg)
+				return ok && focusLine(f) == "f> button In"
+			})
+			settle(t, l, "f")
+			l.Activate()
+			waitLogContaining(t, sink, "pressed")
+		})
+	}
+}
+
+// Esc works however much an iframe has to say: its console lines go through the
+// same queue as the reader's keys.
+func TestLeaveFrameWithAFullInbox(t *testing.T) {
+	l, sink := videoLoop(t, testProfile.WithVideo(), frameOf("f", "", `<button id=b>In</button>`)+`<button id=a>A</button>`)
+	walk(t, l, sink, []string{"f"}, [2]string{"tab", "f iframe"}, [2]string{"enter", "f> iframe"}, [2]string{"tab", "f> button In"})
+	settle(t, l, "f")
+	var child *Loop
+	onLoop(l, func() { child = inner(l, "f") })
+	busy, free := make(chan struct{}), make(chan struct{})
+	l.tryPost(func() { close(busy); <-free })
+	<-busy
+	for _, full := range []*Loop{l, child} {
+		for full.tryPost(func() {}) {
+		}
+		time.Sleep(5 * time.Millisecond) // the iframe's loop takes one, and waits for the page's
+		for full.tryPost(func() {}) {
+		}
+	}
+	l.LeaveFrameFocus()
+	close(free)
+	if f := waitFocus(t, sink); focusLine(f) != "f iframe" {
+		t.Fatalf("%+v", f)
+	}
+	settle(t, l, "f")
+	onLoop(l, func() {
+		if l.page.frameFocus != 0 || child.page.Sandbox.Active() != 0 {
+			t.Error("the iframe still has the keys, or a control in it the focus")
+		}
+	})
+}
+
+// Tab leaves an iframe whose scripts were stopped. Its page goes on.
+func TestTabLeavesAStoppedIframe(t *testing.T) {
+	l, sink := videoLoop(t, testProfile.WithVideo(), `<button id=a>A</button>`+frameOf("f", "", `<button id=b>In</button>`)+`<button id=z>Z</button>`)
+	in := [][2]string{{"tab", "f iframe"}, {"enter", "f> iframe"}, {"tab", "f> button In"}}
+	walk(t, l, sink, []string{"f"}, append([][2]string{{"tab", "a button A"}}, in...)...)
+	settle(t, l, "f")
+	onLoop(l, func() { child := inner(l, "f"); child.dropPage(child.page) })
+	l.FocusNext(false)
+	if f := waitFocus(t, sink); focusLine(f) != "z button Z" {
+		t.Fatalf("Tab: %+v", f)
+	}
+	for _, s := range [][3]string{{"back", "f iframe"}, {"enter", "f> iframe"}, {"back", "a button A"}} {
+		switch s[0] {
+		case "back":
+			l.FocusNext(true)
+		case "enter":
+			l.Activate()
+		}
+		if f := waitFocus(t, sink); focusLine(f) != s[1] {
+			t.Fatalf("%s: %+v", s[0], f)
+		}
+	}
+}
+
+// A click that comes too late for the picture it was made on is told, and does
+// nothing else: the host may try it on the next one.
+func TestLateClickIsTold(t *testing.T) {
+	page := `<style>body{margin:0}</style>` + frameOf("f", "", `<style>body{margin:0}</style><button id=b style="display:block;width:200px;height:80px">In</button><script>
+document.getElementById('b').onclick = () => console.log('pressed')</script>`)
+	missed := func(gen uint64) func(tea.Msg) bool {
+		return func(m tea.Msg) bool { c, ok := m.(ClickMissedMsg); return ok && c.Gen == gen }
+	}
+	for name, late := range map[string]func(*Loop){
+		"the page has changed":    func(l *Loop) { l.page.Tree.MarkDirty() },
+		"the iframe has changed":  func(l *Loop) { inner(l, "f").page.Tree.MarkDirty() },
+		"the iframe is far ahead": func(l *Loop) { l.page.frames[l.page.Tree.ByID("f").ID()].generation++ },
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, sink := videoLoop(t, testProfile.WithVideo(), page)
+			settle(t, l, "f")
+			var gen uint64
+			var area image.Rectangle
+			onLoop(l, func() {
+				gen = l.page.frameGen
+				for _, b := range l.page.boxes {
+					if b.Anchor == "f" && !b.Bounds.Empty() {
+						area = image.Rectangle{Max: image.Pt(1, 1)}.Add(b.Bounds.Min.Add(image.Pt(20, 20)))
+					}
+				}
+				late(l)
+				l.ClickAtFrame(gen, area)
+			})
+			waitFor(t, sink, func(m tea.Msg) bool {
+				if isLogWith("pressed")(m) {
+					t.Error("clicked")
+				}
+				return missed(gen)(m)
+			})
+			noMessage(t, sink, 50*time.Millisecond, isLogWith("pressed"))
+		})
+	}
+	l, sink := videoLoop(t, testProfile.WithVideo(), page)
+	press(t, l, "b", "f")
+	waitFor(t, sink, func(m tea.Msg) bool {
+		if _, ok := m.(ClickMissedMsg); ok {
+			t.Error("a click that was made is told as missed")
+		}
+		return isLogWith("pressed")(m)
+	})
+}

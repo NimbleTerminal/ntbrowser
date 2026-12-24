@@ -56,12 +56,13 @@ type Sink interface{ Send(tea.Msg) }
 type (
 	FrameMsg struct {
 		ButtonNodes  map[string]dom.NodeID
+		VideoNodes   map[string]dom.NodeID // the same for the page's videos and iframes
 		LinkNodes    map[string]dom.NodeID // serialized anchor to node in this document snapshot
 		FrameImage   image.Image
 		Videos       []VideoBox // those that can play, of the page and its iframes
 		Width        int        // that the page was laid out for
 		FrameOrigin  image.Point
-		FrameRegions []image.Rectangle
+		FrameRegions []FrameRegion
 		Painted      *nthtml.PaintedResult // CSS layout and initial band, installed atomically
 		Navigation   uint64
 		Gen          uint64 // monotonically increasing; stale frames are dropped by the host
@@ -125,7 +126,8 @@ type Page struct {
 	frameRevision                  uint64 // of this document, in the hub
 	frames                         map[dom.NodeID]*childFrame
 	displayedFrames                map[dom.NodeID]framePresentation
-	frameFocus                     dom.NodeID
+	frameFocus                     dom.NodeID // the iframe that the scrolling keys go to
+	frameEntered                   bool       // and all others, while it is the focused element
 
 	scriptPermissions map[uint64]*scriptPermission
 
@@ -250,6 +252,7 @@ type Loop struct {
 	pageScale       atomic.Uint64               // float64 bits of the device pixel ratio the host lays out for; 0 means 1
 	frameSize       atomic.Pointer[image.Point] // of an iframe's window; applied with resizeWake
 	resizeWake      chan struct{}
+	leaveAsked      atomic.Bool // LeaveFrameFocus found the inbox full
 	videoState      videoStates
 	videoWake       chan struct{} // videoState has something
 	cfg             Config
@@ -408,6 +411,9 @@ func (l *Loop) Run() {
 			defer l.cfg.frameOwner.Unlock()
 			if l.ctx.Err() != nil {
 				return
+			}
+			if l.leaveAsked.Swap(false) {
+				l.leaveFrames()
 			}
 			task()
 			l.afterTask()
@@ -897,21 +903,28 @@ func (l *Loop) HoverAtFrame(gen uint64, area image.Rectangle) {
 	})
 }
 
+// ClickMissedMsg says that nothing came of a click on the picture Gen, because
+// the page or an iframe had changed meanwhile. A newer picture is on its way.
+type ClickMissedMsg struct{ Gen uint64 }
+
 func (l *Loop) ClickAtFrame(gen uint64, area image.Rectangle) {
-	l.clickAtFrame(gen, area, 0)
+	l.clickAtFrame(gen, gen, area, 0)
 }
 
 // ClickButtonAtFrame rechecks the node that received the mouse press after
 // the terminal presents a replacement raster.
 func (l *Loop) ClickButtonAtFrame(gen uint64, area image.Rectangle, button dom.NodeID) {
 	if button != 0 {
-		l.clickAtFrame(gen, area, button)
+		l.clickAtFrame(gen, gen, area, button)
 	}
 }
 
-func (l *Loop) clickAtFrame(gen uint64, area image.Rectangle, button dom.NodeID) {
+// clickAtFrame clicks on the picture gen of this document, which is part of the
+// host's picture top.
+func (l *Loop) clickAtFrame(gen, top uint64, area image.Rectangle, button dom.NodeID) {
 	l.tryPost(func() {
 		if l.page == nil || gen != 0 && (!l.FrameCurrent(gen) || l.page.frameGen != gen || l.page.Tree.Dirty()) {
+			l.send(ClickMissedMsg{top})
 			return
 		}
 		if button != 0 {
@@ -920,7 +933,7 @@ func (l *Loop) clickAtFrame(gen uint64, area image.Rectangle, button dom.NodeID)
 				return
 			}
 		}
-		if button == 0 && l.clickFrame(area) {
+		if button == 0 && l.clickFrame(top, area) {
 			return
 		}
 		entered := l.inFrame(l.page)
@@ -1259,19 +1272,24 @@ func (l *Loop) startRender() {
 	linkNodes := make(map[string]dom.NodeID)
 	buttonNodes := make(map[string]dom.NodeID)
 	videoNodes := make(map[string]*dom.Node)
+	videoIDs := make(map[string]dom.NodeID)
 	anchorName := page.Tree.Anchors()
 	dom.Walk(page.Tree.Root(), func(n *dom.Node) {
 		if n.Tag() == "a" {
 			linkNodes[anchorName(n)] = n.ID()
 		} else if controlKind(n) == "button" && !dom.Disabled(n) {
 			buttonNodes[anchorName(n)] = n.ID()
-		} else if n.Tag() == "iframe" || n.Tag() == "video" && dom.Focusable(n) {
-			if name := anchorName(n); videoNodes[name] == nil {
+		} else if n.Tag() == "iframe" || n.Tag() == "video" {
+			name := anchorName(n)
+			if videoIDs[name] == 0 {
+				videoIDs[name] = n.ID()
+			}
+			if videoNodes[name] == nil && (n.Tag() == "iframe" || dom.Focusable(n)) {
 				videoNodes[name] = n
 			}
 		}
 	})
-	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, videoNodes: videoNodes, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, frameHeight: l.cfg.FrameHeight, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
+	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, videoNodes: videoNodes, videoIDs: videoIDs, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, frameHeight: l.cfg.FrameHeight, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
 	l.renderJobs <- func(worker *paintWorker) {
 		l.renderFrame(f, worker)
 		if f.res != nil && len(f.measurements) > 0 {
@@ -1293,7 +1311,8 @@ func (l *Loop) startRender() {
 type frameJob struct {
 	buttonNodes  map[string]dom.NodeID
 	linkNodes    map[string]dom.NodeID
-	videoNodes   map[string]*dom.Node // and iframes, which may hold videos
+	videoNodes   map[string]*dom.Node // that can play, and iframes, which may hold some
+	videoIDs     map[string]dom.NodeID
 	measurements map[string]dom.NodeID
 	clientRects  map[dom.NodeID]image.Rectangle
 	// The snapshot: immutable copies of what the page looked like.
@@ -1505,7 +1524,7 @@ func (l *Loop) commitFrame(f *frameJob) {
 	if f.embeddedImage != nil && l.cfg.frameDepth > 0 {
 		l.unseen, l.unseenGen = time.Now(), f.gen
 	}
-	l.send(FrameMsg{ButtonNodes: f.buttonNodes, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Videos: l.videoBoxes(f), Width: f.opts.Width, Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
+	l.send(FrameMsg{ButtonNodes: f.buttonNodes, VideoNodes: f.videoIDs, LinkNodes: f.linkNodes, FrameImage: f.embeddedImage, FrameOrigin: f.embeddedOrigin, FrameRegions: l.frameRegions(f.page), Videos: l.videoBoxes(f), Width: f.opts.Width, Painted: f.painted, Navigation: f.navigation, Gen: f.gen, Result: f.res, Err: f.err, Warnings: f.loaderWarnings, Chunk: f.chunkInfo})
 	if f.err == nil && !f.page.killed && l.cfg.Profile.ScriptsOn() {
 		l.report(f.page.Sandbox.DeliverResizes())
 	}

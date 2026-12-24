@@ -216,7 +216,7 @@ func TestFrameRasterClick(t *testing.T) {
 					area.Min.X += 12
 					area.Min.Y += 12
 					area.Max = area.Min.Add(image.Pt(1, 1))
-					done <- l.clickFrame(area)
+					done <- l.clickFrame(0, area)
 					return
 				}
 			}

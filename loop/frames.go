@@ -605,6 +605,8 @@ func (s frameSink) Send(msg tea.Msg) {
 				}
 				s.parent.send(FocusMsg{Source: dom.AnchorID(s.page.Tree, n), Control: inside, Video: m.Video, User: m.User, InFrame: true})
 			}
+		case ClickMissedMsg:
+			s.parent.send(m)
 		case frameLeftMsg:
 			if s.parent.inFrame(s.page) && s.page.frameFocus == s.frame.spec.Node {
 				s.parent.focusNext(s.page, m.backward)
@@ -720,7 +722,7 @@ func (l *Loop) frameImages(p *Page, opts *document.Options) (map[dom.NodeID]dom.
 	}
 	return html, shown
 }
-func (l *Loop) clickFrame(area image.Rectangle) bool {
+func (l *Loop) clickFrame(top uint64, area image.Rectangle) bool {
 	p := l.page
 	for _, b := range p.boxes {
 		if b.Anchor == "" || !b.Bounds.Overlaps(area) {
@@ -731,14 +733,18 @@ func (l *Loop) clickFrame(area image.Rectangle) bool {
 			continue
 		}
 		shown, ok := p.displayedFrames[n.ID()]
-		if !ok || shown.frame.child == nil || shown.frame.revision != shown.revision || shown.frame.generation != shown.generation || !l.enterFrame(p, n) {
+		if ok && shown.frame.revision == shown.revision && shown.frame.generation != shown.generation {
+			l.send(ClickMissedMsg{top})
+			return true
+		}
+		if !ok || shown.frame.child == nil || shown.frame.revision != shown.revision || !l.enterFrame(p, n) {
 			return true
 		}
 		width, height := max(1, b.Bounds.Dx()), max(1, b.Bounds.Dy())
 		bounds := shown.image.Bounds()
 		x := (area.Min.X - b.Bounds.Min.X) * bounds.Dx() / width
 		y := (area.Min.Y - b.Bounds.Min.Y) * bounds.Dy() / height
-		shown.frame.child.ClickAtFrame(shown.generation, image.Rect(x, y, x+1, y+1).Add(shown.offset))
+		shown.frame.child.clickAtFrame(shown.generation, top, image.Rect(x, y, x+1, y+1).Add(shown.offset), 0)
 		return true
 	}
 	return false

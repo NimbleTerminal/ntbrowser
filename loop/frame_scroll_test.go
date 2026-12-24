@@ -54,7 +54,7 @@ func TestFrameScriptScrollAndClickAfterScroll(t *testing.T) {
 				if b.Anchor == "f" && b.Bounds.Dy() > 1 {
 					local := point.Sub(shown.offset)
 					at := b.Bounds.Min.Add(image.Pt(local.X*b.Bounds.Dx()/shown.image.Bounds().Dx(), local.Y*b.Bounds.Dy()/shown.image.Bounds().Dy()))
-					ready <- l.clickFrame(image.Rectangle{Min: at, Max: at.Add(image.Pt(1, 1))})
+					ready <- l.clickFrame(0, image.Rectangle{Min: at, Max: at.Add(image.Pt(1, 1))})
 					return
 				}
 			}

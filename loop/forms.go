@@ -60,6 +60,10 @@ func (l *Loop) FocusNext(backward bool) { l.FocusNextAt(0, backward) }
 func (l *Loop) FocusNextAt(gen uint64, backward bool) {
 	l.tryPost(func() {
 		page := l.page
+		if page != nil && page.killed && l.cfg.frameDepth > 0 {
+			l.send(frameLeftMsg{backward}) // its scripts were stopped: the page goes on
+			return
+		}
 		if page == nil || page.killed || gen != 0 && (!l.FrameCurrent(gen) || page.Tree.Dirty()) {
 			return
 		}

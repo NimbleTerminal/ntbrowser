@@ -16,6 +16,11 @@
   address again without a question, once in 5 seconds.
 - **Iframes by keyboard:** Tab stops at an iframe, Enter goes in, Tab moves
   through its buttons, checkboxes and videos, and Esc returns.
+- **Fix:** a click on an iframe or a video was often lost when the page was
+  repainted between press and release. In an iframe that moved all the time, no
+  click worked.
+- After a question is closed without a yes, scripts have to wait a second before
+  they can ask another, so that Enter never answers one you have not read.
 - Add `ResizeObserver`, `FormData`, `Element.closest`, `Node.contains`,
   `window.innerWidth` and `window.innerHeight`.
 - Video frames have at most 1600×900 pixels, which the terminal enlarges.

@@ -61,7 +61,7 @@ func TestWheelAndKeyboardStayInsideFrame(t *testing.T) {
 	for y := 0; y < m.viewRows() && cell.X < 0; y++ {
 		for x := 0; x < m.cols; x++ {
 			area, ok := m.viewer.CellToDocument(image.Pt(x, y))
-			if ok && area.Min.In(m.frameRegions[0].Inset(5)) {
+			if ok && area.Min.In(m.frameRegions[0].Bounds.Inset(5)) {
 				cell = image.Pt(x, y)
 				break
 			}

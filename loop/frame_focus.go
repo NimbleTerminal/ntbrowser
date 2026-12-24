@@ -11,9 +11,9 @@ import (
 
 // The reader's focus in iframes. An iframe is one stop in its page's order.
 // Once the reader has entered it, by Enter or a click, it stays the page's
-// focused element, page.frameFocus names it, and keys go on to its document,
-// which does the same for its own iframes. A wheel sets page.frameFocus alone:
-// then only the scrolling keys go there.
+// focused element, page.frameFocus names it, page.frameEntered is set, and keys
+// go on to its document, which does the same for its own iframes. A wheel sets
+// page.frameFocus alone: then only the scrolling keys go there.
 
 // frameLeftMsg goes from an iframe's document to its page: the reader went past
 // its last control, or before its first.
@@ -21,7 +21,7 @@ type frameLeftMsg struct{ backward bool }
 
 // inFrame reports that the reader has entered an iframe of the page.
 func (l *Loop) inFrame(page *Page) bool {
-	return page.frameFocus != 0 && page.Sandbox.Active() == page.frameFocus
+	return page.frameEntered && page.frameFocus != 0 && page.Sandbox.Active() == page.frameFocus
 }
 
 // keysTo is the document in the iframe that has the keys, and the generation of
@@ -50,10 +50,11 @@ func (l *Loop) enterFrame(page *Page, n *dom.Node) bool {
 		l.changeOnBlur(page, page.lastFocus)
 		l.report(ignoreDisabled(page.Sandbox.SetFocus(id)))
 		if page.lastFocus = page.Sandbox.Active(); page.lastFocus != id {
-			page.frameFocus = 0 // a script on the way took it elsewhere
+			page.frameFocus, page.frameEntered = 0, false // a script on the way took it elsewhere
 			return false
 		}
 	}
+	page.frameEntered = true
 	l.announceFrameFocus()
 	l.send(FocusMsg{Source: dom.AnchorID(page.Tree, n), Control: controlInfo(page.Tree, n), User: true, InFrame: true})
 	return true
@@ -66,33 +67,37 @@ func (l *Loop) leaveFrame(page *Page) {
 		return
 	}
 	if f := page.frames[page.frameFocus]; f != nil && f.child != nil {
-		child := f.child
-		child.tryPost(func() {
-			if p := child.page; p != nil {
-				child.leaveFrame(p)
-				child.changeOnBlur(p, p.lastFocus)
-				child.report(ignoreDisabled(p.Sandbox.SetFocus(0)))
-				p.lastFocus = p.Sandbox.Active()
-			}
-		})
+		f.child.LeaveFrameFocus()
 	}
-	page.frameFocus = 0
+	page.frameFocus, page.frameEntered = 0, false
 	l.announceFrameFocus()
 }
 
 // LeaveFrameFocus is the reader's way out of all iframes: the iframe itself is
-// the page's focused element again.
+// the page's focused element again. It is never lost, however much an iframe
+// puts into the inbox: whatever task comes next leaves first.
 func (l *Loop) LeaveFrameFocus() {
-	l.tryPost(func() {
-		if l.page == nil {
-			return
-		}
-		entered := l.inFrame(l.page)
-		l.leaveFrame(l.page)
-		if entered {
-			l.sendFocus(l.page, true, false)
-		}
-	})
+	if l.tryPost(l.leaveFrames) {
+		return
+	}
+	l.leaveAsked.Store(true)
+	l.tryPost(func() {}) // in case the inbox has been emptied meanwhile
+}
+
+func (l *Loop) leaveFrames() {
+	page := l.page
+	if page == nil {
+		return
+	}
+	entered := l.inFrame(page)
+	l.leaveFrame(page)
+	if l.cfg.frameDepth > 0 { // its page has the keys now
+		l.changeOnBlur(page, page.lastFocus)
+		l.report(ignoreDisabled(page.Sandbox.SetFocus(0)))
+		page.lastFocus = page.Sandbox.Active()
+	} else if entered {
+		l.sendFocus(page, true, false)
+	}
 }
 
 // tellFocus reports what has the focus in the document, if anything has: a

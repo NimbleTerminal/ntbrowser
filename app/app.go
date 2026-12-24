@@ -98,7 +98,7 @@ type Model struct {
 	rows              int
 	gen               uint64
 	lastFrame         uint64
-	frameRegions      []image.Rectangle
+	frameRegions      []loop.FrameRegion
 	embeddedFocus     bool
 	chunk             loop.ChunkInfo
 	chunkFailed       bool
@@ -132,8 +132,11 @@ type Model struct {
 	pressNav               uint64
 	pressSequence          uint64
 	pointerReleaseDeadline time.Time
+	clickGen               uint64    // the picture that this click was last tried on
+	clickUntil             time.Time // and how long it may be tried on others
 	linkNodes              map[string]dom.NodeID
 	buttonNodes            map[string]dom.NodeID
+	videoNodes             map[string]dom.NodeID // of the page itself
 	pointerHint            time.Time
 	hoverCell              image.Point
 	hoverActive            bool
@@ -167,7 +170,7 @@ type Model struct {
 	videos       []loop.VideoBox // of the page's newest frame
 	frameWidth   int             // that it was laid out for
 	pendingVideo *loop.VideoMsg
-	tookBack     time.Time // when the page last closed such a question itself
+	tookBack     time.Time // when a question last went without a yes
 	loadingVideo *loop.VideoMsg
 	videoSeq     uint64 // counts requests, as navSeq does navigations
 	videoCancel  context.CancelFunc
@@ -405,6 +408,9 @@ func (m *Model) admit(v loop.NavigateMsg) tea.Cmd {
 			return nil
 		}
 	} else {
+		if m.prompting() {
+			m.tookBack = time.Now()
+		}
 		m.scriptNavCount = 0
 		m.pendingNav = ""
 		m.pendingScript = nil
@@ -549,6 +555,11 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, nil
 	case loop.FrameMsg:
 		return m, m.onFrame(v)
+	case loop.ClickMissedMsg:
+		if v.Gen != 0 && v.Gen == m.clickGen {
+			m.pointerReleaseDeadline = m.clickUntil // once more, on the next picture
+		}
+		return m, nil
 
 	case loop.ScriptNavigateMsg:
 		return m, m.scriptNavigate(v)
@@ -628,7 +639,10 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			m.pressed = m.pressed && m.chunkMouseReady()
 		}
 		m.pressGen, m.pressNav, m.pressSequence = m.gen, m.documentNav, m.navSeq
-		m.pressCell = image.Pt(v.X, v.Y)
+		if cell := image.Pt(v.X, v.Y); m.pressCell != cell {
+			m.pressCell = cell
+			m.pointerReleaseDeadline, m.clickGen = time.Time{}, 0 // the click before is over
+		}
 		m.pressNode, m.pressHref = 0, ""
 		if m.cssPainted && v.Button == tea.MouseLeft && !m.resetView {
 			m.loop.PreparePointer(m.documentNav)
@@ -636,7 +650,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 				if link, ok := m.viewer.LinkAtCell(m.pressCell); ok {
 					m.pressNode, m.pressHref = m.linkNodes[link.Anchor], link.Href
 				} else {
-					m.pressNode, _ = m.buttonAtCell(m.pressCell)
+					m.pressNode, _, _ = m.targetAtCell(m.pressCell)
 				}
 				m.pressed = m.pressed || m.pressNode != 0
 			}
@@ -802,7 +816,7 @@ func (m *Model) onFrame(v loop.FrameMsg) tea.Cmd {
 	}
 	if v.Err == nil {
 		m.frameRegions = v.FrameRegions
-		m.linkNodes, m.buttonNodes = v.LinkNodes, v.ButtonNodes
+		m.linkNodes, m.buttonNodes, m.videoNodes = v.LinkNodes, v.ButtonNodes, v.VideoNodes
 		m.videos, m.frameWidth = v.Videos, v.Width
 	}
 	oldChunk := m.chunk
@@ -887,6 +901,7 @@ func (m *Model) onMouseRelease(v tea.MouseReleaseMsg) (cmd tea.Cmd, handled bool
 	if click && m.cssPainted && m.pressNode != 0 {
 		m.pressed = false
 		m.pointerReleaseDeadline = time.Now().Add(350 * time.Millisecond)
+		m.clickGen = 0
 		m.finishPointerRelease()
 		v.Button = tea.MouseRight
 		return m.viewer.Update(v), true
@@ -914,18 +929,26 @@ func (m *Model) onMouseRelease(v tea.MouseReleaseMsg) (cmd tea.Cmd, handled bool
 	return nil, false
 }
 
-func (m *Model) buttonAtCell(cell image.Point) (dom.NodeID, image.Rectangle) {
+// targetAtCell is the iframe, button or video at a cell. A press on one counts
+// also when the page is painted again before the release.
+func (m *Model) targetAtCell(cell image.Point) (node dom.NodeID, area image.Rectangle, button bool) {
 	area, ok := m.viewer.CellToDocument(cell)
-	if !ok || len(m.buttonNodes) == 0 {
-		return 0, area
+	if !ok {
+		return 0, area, false
 	}
 	for _, region := range m.frameRegions {
-		if area.Overlaps(region) {
-			return 0, area
+		if area.Overlaps(region.Bounds) {
+			return region.Node, area, false
 		}
 	}
+	if len(m.buttonNodes)+len(m.videoNodes) == 0 {
+		return 0, area, false
+	}
 	source, _ := m.viewer.Result().SourceAt(area.Min.Add(area.Size().Div(2)))
-	return m.buttonNodes[source], area
+	if node, button = m.buttonNodes[source]; !button {
+		node = m.videoNodes[source]
+	}
+	return node, area, button
 }
 
 func (m *Model) finishPointerRelease() {
@@ -937,9 +960,10 @@ func (m *Model) finishPointerRelease() {
 		m.pointerReleaseDeadline = time.Time{}
 		return
 	}
-	if !m.frameInputReady() {
+	if !m.frameInputReady() || m.gen == m.clickGen {
 		return
 	}
+	m.clickGen, m.clickUntil = m.gen, m.pointerReleaseDeadline
 	m.pointerReleaseDeadline = time.Time{}
 	link, ok := m.viewer.LinkAtCell(m.pressCell)
 	if ok {
@@ -948,8 +972,12 @@ func (m *Model) finishPointerRelease() {
 		}
 		return
 	}
-	if button, area := m.buttonAtCell(m.pressCell); button == m.pressNode && m.pressHref == "" {
-		m.loop.ClickButtonAtFrame(m.gen, area, button)
+	if node, area, button := m.targetAtCell(m.pressCell); node != m.pressNode || m.pressHref != "" {
+		return // another one has taken its place
+	} else if button {
+		m.loop.ClickButtonAtFrame(m.gen, area, node)
+	} else {
+		m.loop.ClickAtFrame(m.gen, area)
 	}
 }
 
@@ -970,7 +998,7 @@ func (m *Model) onMouseWheel(v tea.MouseWheelMsg) (cmd tea.Cmd, handled bool) {
 				delta.X = -40
 			}
 			for _, region := range m.frameRegions {
-				if region.Overlaps(area) && delta != (image.Point{}) && !m.overVideo(image.Pt(v.X, v.Y)) {
+				if region.Bounds.Overlaps(area) && delta != (image.Point{}) && !m.overVideo(image.Pt(v.X, v.Y)) {
 					if m.frameInputReady() {
 						m.loop.ScrollFrameAt(m.gen, area, delta)
 					}
@@ -1023,6 +1051,7 @@ func (m *Model) onKey(v tea.KeyPressMsg) (next tea.KeyPressMsg, cmd tea.Cmd, han
 		case "esc":
 			m.pendingScript = nil
 			m.pendingNav = ""
+			m.tookBack = time.Now()
 			m.setStatus(statusPlain, "stayed on "+m.current.String())
 			return v, nil, true
 		}
