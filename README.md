@@ -128,28 +128,32 @@ not publish anything or change the interactive browser's permissions.
 
 Use Go 1.27 or later (the libraries need only 1.26.12; the media helper needs
 1.27) and run `task ci` for the full local and GitHub Actions gate:
-formatting, module tidy/verification, vet and tests for both modules, `nocjk`,
+formatting, module tidy/verification, vet and tests for all modules, `nocjk`,
 WASM compilation, notices, builds, and a 30-second DOM fuzz run. Tasks set
-`GOWORK=off CGO_ENABLED=0`. Override the fuzz duration with `task ci DURATION=10s`;
+`GOWORK=off CGO_ENABLED=0`, except for the sound helper on macOS, which needs a
+C compiler (`xcode-select --install`). Override the fuzz duration with `task ci DURATION=10s`;
 `task check` remains available for checks without builds or fuzzing.
 
 Dependencies use published module versions, including nthtml v0.10.1,
 nttypeset v0.4.0, ntpicture v0.3.1, and upstream Bubble Tea v2.3.0 (no Bubble
 Tea fork is required for the WASM gate), with `go.mod` pinning the optimized
 `neomantra/ultraviolet` and `neomantra/rasterx` forks. See `go.mod` for exact
-versions. No sibling library checkouts are required. The media helper's
+versions. No sibling library checkouts are required. The helpers'
 replacement of ntbrowser points to this repository's root module.
 Run `task notices` after dependency changes.
 
 Media workers use ntconfine for OS confinement, ntmediabox for the streaming
 protocol, and ntvideo's shared worker decoder inside `ntbrowser-media`.
+`ntbrowser-sound` plays through ntaudio.
 The host rejects queued frames/statuses from before a seek or media replacement
 and passes the profile's file budget to the decoder. The worker also applies
 ntvideo's default source-dimension limits. The opt-in real playback check is
 `NTVIDEO_TEST_FILE=/absolute/path/clip.mp4 task test`; it requires libmpv and OS
 confinement and checks file-limit rejection, recovery, and repeated playback.
 `task test-media` makes its own clip and also plays HLS streams through the
-real helper; it needs FFmpeg as well. Add `NTBROWSER_TEST_LIVE=5m` to watch
+real helper; it needs FFmpeg as well. On macOS it also plays a stream that
+flashes and beeps every second and compares the two. `task test-speaker` plays
+silence through the real sound helper and device. Add `NTBROWSER_TEST_LIVE=5m` to watch
 memory over a long live stream.
 
 ## MathML equations
@@ -247,6 +251,7 @@ brew install mpv  # optional, for video playback
 The cask installs both executables. Only the media helper has the
 `disable-library-validation` entitlement needed to load third-party libmpv;
 the main browser receives no additional hardened-runtime entitlements.
+`ntbrowser-sound` is not in the releases yet: for sound, build from source.
 
 CI runs checks and builds on Linux and macOS, including the nested media module,
 the WASM compile gate, no-CJK builds, formatting, module tidiness, and notices.
@@ -311,6 +316,7 @@ A profile is a named set of positions for every gate out of the sandbox. It is f
 | `files` | off | off | start-page |
 | `native-code` | off | off | off |
 | `media` | off | image | animation |
+| `sound` | off | off | off |
 | `clipboard` | off | copy | copy |
 | enforcement | required | best-effort | best-effort |
 
@@ -354,6 +360,8 @@ supported.
 | `--dynamic-code off\|on` | Native `eval` and Function-family compilation (default off) |
 | `--clipboard off\|copy` | Selected-text copy |
 | `--media off\|image\|animation\|video\|stream` | The most a top-level response may be shown as. Images inside a page are `--subresources`. `video` and `stream` also open `native-code` and `files=temp`. `stream` adds HLS: a playlist may keep making requests for as long as it plays |
+| `--sound off\|on` | Sound of streams (glynx default on). It matters only with `--media=stream` |
+| `--sound-delay ms` | How much later than its picture sound is played, to make up for the time the terminal needs to show it: 0 to 400, default 160 |
 | `--max-media-bytes n` | Download cap for media (64 MiB). For a stream it caps one segment, which is never over 16 MiB |
 | `--width px` | Initial document width; the terminal's pixel geometry takes over once known |
 | `--color-scheme auto\|light\|dark` | Page color scheme for `prefers-color-scheme` and `light-dark()`; `auto` (default) follows the terminal's reported background |
@@ -383,6 +391,8 @@ With `--media video` and `mpv` installed, a click or Enter on a link to a video,
 | Space | pause, resume | the same |
 | ←/→ | seek in a recorded video | the same |
 | `End` | go to the live edge of a live stream | the same |
+| `m` | sound off, or on again whoever turned it off | the same |
+| `-`, `=` or `+` | 10 % quieter, 10 % louder | the same |
 | `Enter` | show it in the whole window | back to the page, if it came from there |
 | `Esc` | stop the video | back |
 | `PgUp`/`PgDn`, the wheel, and ↑/↓ in ntbrowser | scroll the page | |
@@ -392,9 +402,9 @@ While the page has the keys, everything works as on any page, and Esc stops the 
 
 Only the reader can start a video. `autoplay` does nothing, and `play()` works only while a page handles the `click` of a real press: the mouse, Enter, or Space on a button, checkbox or video. One press starts one video, and starting again after a pause or stop needs another. When page script submits a form or changes `location` and the response is a video, it is refused unread with `page tried to start a video · blocked`. Accepting a `Script requests ...` prompt counts as the reader.
 
-Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`. All native code lives there; the main binary links none, and a test proves it. The helper starts before the main process locks itself down and is sandboxed more tightly: no network, no terminal, an empty environment, with read access to its libraries and the media directory. On macOS it also reads the system LibreSSL configuration file at `/private/etc/ssl/openssl.cnf` during libmpv startup. It decodes in software with no audio, and sends frames the main process checks and draws. A frame has at most 1600×900 pixels; the terminal enlarges it.
+Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`. All native code lives there; the main binary links none, and a test proves it. The helper starts before the main process locks itself down and is sandboxed more tightly: no network, no terminal, an empty environment, with read access to its libraries and the media directory. On macOS it also reads the system LibreSSL configuration file at `/private/etc/ssl/openssl.cnf` during libmpv startup. It decodes in software and sends frames the main process checks and draws; sound goes through a second helper ([Sound](#sound)). A frame has at most 1600×900 pixels; the terminal enlarges it.
 
-**What page script gets.** `HTMLMediaElement` and `HTMLVideoElement` report what the player does: `play()` (its promise resolves when the first picture is there), `pause()`, `load()`, `canPlayType()`, `currentTime`, `duration`, `paused`, `ended`, `seeking`, `readyState`, `networkState`, `buffered`, `seekable`, `error`, `videoWidth`/`videoHeight`, and the usual events, with `timeupdate` at most four times a second. `canPlayType` and `play()` follow the `media` gate. `muted` and `volume` are remembered and change nothing, `playbackRate` stays 1, and `loop` does not repeat. There is no MediaSource, `srcObject`, fullscreen or picture-in-picture. Page content does not show over a video, and a page never gets its pixels.
+**What page script gets.** `HTMLMediaElement` and `HTMLVideoElement` report what the player does: `play()` (its promise resolves when the first picture is there), `pause()`, `load()`, `canPlayType()`, `currentTime`, `duration`, `paused`, `ended`, `seeking`, `readyState`, `networkState`, `buffered`, `seekable`, `error`, `videoWidth`/`videoHeight`, and the usual events, with `timeupdate` at most four times a second. `canPlayType` and `play()` follow the `media` gate. `muted` and `volume` change what is heard of a stream ([Sound](#sound)) and are remembered for other videos, `playbackRate` stays 1, and `loop` does not repeat. There is no MediaSource, `srcObject`, fullscreen or picture-in-picture. Page content does not show over a video, and a page never gets its pixels.
 
 ### HLS streams
 
@@ -406,7 +416,7 @@ glynx --media=stream https://example.com/live.m3u8
 
 A paused live stream resumes where it stopped if the server still has that part. ←/→ step about 5 s in a recording, to the start of a segment. Esc ends every request, also while the stream is still loading.
 
-ntbrowser reads the playlist and fetches the segments itself, under the network policy; the sandboxed helper only gets bytes to decode and still has no network. Nothing is written to disk. MPEG-TS and fragmented MP4 work, with byte ranges, discontinuities, and AES-128 encryption. The quality follows the size of the picture and the measured speed, up to 1080 lines; a live stream may pause for a moment (under half a second) when it changes. DRM, separate audio or subtitle tracks, and low-latency parts are not supported, and there is no sound.
+ntbrowser reads the playlist and fetches the segments itself, under the network policy; the sandboxed helper only gets bytes to decode and still has no network. Nothing is written to disk. MPEG-TS and fragmented MP4 work, with byte ranges, discontinuities, and AES-128 encryption. The quality follows the size of the picture and the measured speed, up to 1080 lines; a live stream may pause for a moment (under half a second) when it changes. DRM, separate audio or subtitle tracks, and low-latency parts are not supported.
 
 A playlist decides what else is fetched, so `media=stream` is a gate of its own and off in every built-in profile. How far its requests may go follows `navigate`:
 
@@ -418,6 +428,18 @@ A playlist decides what else is fetched, so `media=stream` is a gate of its own 
 | `off` | its own origin |
 
 A refused host is named in the status line. HTTP from an HTTPS playlist is always refused, and private addresses are unless you pass `--allow-private`. A stream or file in an iframe is judged by the same rules, measured from the page and not from the iframe, and is fetched without cookies; one in an opaque (sandboxed) iframe does not play.
+
+### Sound
+
+On macOS, streams have sound in `glynx`; `ntbrowser` needs `--sound=on`, and `--sound=off` turns it off in both. `m` mutes, `-` and `=` change the volume in steps of 10 %, and both stay as they are for the next video until the program ends. The status line says when something is muted, by you or by the page, and why there is no sound when there is none. A video goes on being heard while it is scrolled out of sight.
+
+These are silent: downloaded video files, everything on Linux, and streams whose sound is a playlist of its own. Which sound formats play depends on FFmpeg, which comes with libmpv; AAC does. Its memory layout is known only for some versions, and with any other a stream is silent and says so.
+
+Sound follows the picture. It is played 160 ms after its picture has been decoded, since the terminal needs about 100 to 150 ms to show one. If beeps come before their flashes, raise that with `--sound-delay=220`, say; if they come after them, lower it. Bluetooth headphones are allowed for as far as the system reports their delay. AirPlay usually needs longer than can be made up for, so its sound comes late.
+
+A page's own `muted` and `volume` count as well: what you hear is its volume times yours. If the page has muted its video, one press of `m` turns the sound on and sets the element's `muted` to false, as a browser's own button does. The page can mute it again, but it never learns your volume, or whether there is any sound.
+
+Sound is played by a third binary, `ntbrowser-sound`, which must be beside the others. It is started only with `--media=stream`, and only if it can be sandboxed. It may use the system's sound output and nothing else: no network, no files, no microphone. Video and sound are decoded in `ntbrowser-media`; this helper only gets samples that the main process has checked. If it is missing or fails, the picture plays on. Building it on macOS needs a C compiler.
 
 ## Keys
 

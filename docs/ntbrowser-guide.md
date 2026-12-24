@@ -56,6 +56,7 @@ ntbrowser --cookies=session URL                          # cookies for this run 
 ntbrowser --nav=allowlist --allow=example.com,.example.org URL
 ntbrowser --media=video URL                              # play videos, linked or in a page, through mpv
 ntbrowser --media=stream URL                             # that, and HLS streams (.m3u8), live or recorded
+ntbrowser --media=stream --sound=on URL                  # the same with sound (macOS)
 ntbrowser --allow-private http://localhost:8080/        # development server
 ```
 

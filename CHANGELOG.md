@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Sound for streams, on macOS:** with `--media=stream`, HLS streams can be
+  heard. `m` mutes, `-` and `=` change the volume, and a page's own `muted` and
+  `volume` count too. The status line says why when there is no sound. New gate
+  `sound` (`--sound off|on`): on in glynx, off in every ntbrowser profile.
+  `--sound-delay` adjusts sound to a slower or faster terminal. A second
+  sandboxed helper, `ntbrowser-sound`, plays it; it reaches the sound output and
+  nothing else. Files, and Linux, are still silent. The helper is not in the
+  release archives yet.
 - **Video in the page:** a `<video>` plays in its own place, also inside an
   iframe, while the page around it can be scrolled, searched and used. Enter
   shows it in the whole window and back, Esc stops it, Tab gives the keys to the
