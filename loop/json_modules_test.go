@@ -4,14 +4,8 @@
 package loop
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-
-	tea "charm.land/bubbletea/v2"
-
-	"nimbleterminal.dev/ntbrowser/profile"
 )
 
 const watchEnd = `<script>window.addEventListener("load", () => setTimeout(() => console.log("END"), 50))</script>`
@@ -51,30 +45,5 @@ func TestJSONModules(t *testing.T) {
 				t.Errorf("errors %q, want one with %q", errs, tc.errors)
 			}
 		})
-	}
-}
-
-// A page that may run any site's scripts still cannot read any site's data.
-func TestJSONModuleFromAnotherOriginNeedsCORS(t *testing.T) {
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/shared.json" {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-		}
-		_, _ = w.Write([]byte(`"data"`))
-	}))
-	defer other.Close()
-	p := externalProfile
-	p.ScriptSources = profile.ScriptSourcesAny
-	for path, want := range map[string]string{"/shared.json": "read data", "/private.json": "END"} {
-		l, sink, f := scriptTestLoop(t, p, "http://page.test")
-		l.LoadPage(`<!doctype html><body>`+watchEnd+`<script type="module">import data from "`+other.URL+path+`" with { type: "json" }; console.log("read", data)</script>`, "http://page.test/", f)
-		got := waitFor(t, sink, func(m tea.Msg) bool {
-			lm, ok := m.(LogMsg)
-			return ok && (lm.Line == "END" || strings.HasPrefix(lm.Line, "read "))
-		}).(LogMsg)
-		if got.Line != want {
-			t.Errorf("%s: %q, want %q", path, got.Line, want)
-		}
 	}
 }

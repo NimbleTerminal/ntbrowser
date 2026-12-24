@@ -94,10 +94,6 @@ func TestErrorsOfOtherSitesScriptsAreMuted(t *testing.T) {
 			fmt.Fprint(w, `secret_abc`)
 		case "syntax.js":
 			fmt.Fprint(w, "ok = 1;\n secret_abc secret_def")
-		case "importer.mjs":
-			fmt.Fprint(w, `import "/value.js"`)
-		case "late.mjs":
-			fmt.Fprint(w, `await new Promise(r => setTimeout(r, 5)); throw { secret: "secret_abc" }`)
 		case "value.js":
 			fmt.Fprint(w, `throw { secret: "secret_abc" }`)
 		case "eval.js":
@@ -125,15 +121,9 @@ func TestErrorsOfOtherSitesScriptsAreMuted(t *testing.T) {
 		{"eval", external(other.URL + "/eval.js"), muted},
 		{"listener", external(other.URL + "/listener.js"), muted},
 		{"timer", external(other.URL + "/timer.js"), muted},
-		{"module", `<script type="module" src="` + other.URL + `/name.mjs"></script>`, muted},
-		{"imported", `<script type="module">import "` + other.URL + `/name.mjs"</script>`, muted},
-		{"thrown value, module", `<script type="module" src="` + other.URL + `/value.js"></script>`, muted},
-		{"thrown value, imported", `<script type="module">import "` + other.URL + `/value.js"</script>`, muted},
-		{"thrown value, imported twice", `<script type="module">import "` + other.URL + `/value.js"</script><script type="module">import "` + other.URL + `/value.js"</script>`, muted},
-		{"thrown value, imported by a shared module", `<script type="module" src="` + other.URL + `/shared/importer.mjs"></script>`, muted},
-		{"thrown value, after a wait", `<script type="module">import "` + other.URL + `/late.mjs"</script>`, muted},
 		{"inserted", `<script>const s = document.createElement("script"); s.src = "` + other.URL + `/name.js"; document.body.append(s)</script>`, muted},
 		{"redirected there", external("/name.js"), muted},
+		{"module shared with all", `<script type="module" src="` + other.URL + `/shared/name.mjs"></script>`, "ReferenceError: secret_abc is not defined | " + other.URL + "/shared/name.mjs|1|1|{}"},
 		{"shared with all", external(other.URL + "/shared/name.js"), "ReferenceError: secret_abc is not defined | " + other.URL + "/shared/name.js|1|1|{}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

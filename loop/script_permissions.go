@@ -32,15 +32,15 @@ func (l *Loop) fetchScript(page *Page, generation uint64, src, integrity, cors s
 }
 
 // fetchModule fetches the module named by a module-map key under the script
-// gates; a JSON module must arrive with a JSON type instead of a script one.
+// gates and with CORS consent from another origin; a JSON module must arrive
+// with a JSON type instead of a script one.
 func (l *Loop) fetchModule(page *Page, generation uint64, key, integrity, cors string, done func(netpolicy.Response, error)) {
 	src, isJSON := jsvm.ModuleURL(key)
-	if !isJSON {
-		l.fetchScript(page, generation, src, integrity, cors, done)
-		return
-	}
 	l.fetchSource(page, generation, src, func(fetcher *netpolicy.Fetcher) (netpolicy.Response, error) {
-		return fetcher.JSONModule(page.ctx, src)
+		if isJSON {
+			return fetcher.JSONModule(page.ctx, src)
+		}
+		return fetcher.Module(page.ctx, src, integrity, cors)
 	}, done)
 }
 

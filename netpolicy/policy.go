@@ -157,14 +157,8 @@ func New(p Policy) *Fetcher {
 				return fmt.Errorf("%w: too many redirects", ErrDenied)
 			}
 			if state, ok := req.Context().Value(scriptIntegrityKey{}).(*scriptIntegrityContext); ok {
-				previous := via[len(via)-1].URL
-				if !origin.Same(previous, req.URL) {
-					return fmt.Errorf("%w: cross-origin redirects of CORS requests unsupported", ErrDenied)
-				}
-				if req.Response != nil {
-					if err := state.checkResponse(previous, req.Response.Header); err != nil {
-						return err
-					}
+				if err := state.checkRedirect(via[len(via)-1].URL, req.Response, req); err != nil {
+					return err
 				}
 			}
 			return f.Allowed(req.URL) // every hop re-enters policy
@@ -387,12 +381,8 @@ func (f *Fetcher) Open(ctx context.Context, r Request) (result *OpenResponse, re
 	if r.Range.Length > 0 {
 		req.Header.Set("Range", "bytes="+r.Range.String())
 	}
-	if state, ok := ctx.Value(scriptIntegrityKey{}).(*scriptIntegrityContext); ok && state.cors {
-		own, ok := origin.OfURL(state.origin)
-		if !ok {
-			own = "null" // an opaque origin, which no Access-Control-Allow-Origin but * admits
-		}
-		req.Header.Set("Origin", own)
+	if state, ok := ctx.Value(scriptIntegrityKey{}).(*scriptIntegrityContext); ok {
+		state.setOrigin(req)
 	}
 	resp, err := f.client.Do(req)
 	if err != nil {

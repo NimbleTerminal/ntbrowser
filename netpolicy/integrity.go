@@ -103,10 +103,25 @@ type scriptSlotKey struct{}
 type scriptIntegrityKey struct{}
 
 // scriptIntegrityContext makes a request need the other site's consent (CORS)
-// across origins: for a script with integrity metadata and for a JSON module.
+// across origins: for a script with integrity metadata and for a module.
 type scriptIntegrityContext struct {
-	origin *url.URL
+	origin *url.URL // who asks; nil for an opaque origin
 	cors   bool
+	follow bool // redirects may lead to another origin
+}
+
+// setOrigin tells another site who asks, as browsers do. An opaque origin is
+// "null", and no Access-Control-Allow-Origin but * admits it.
+func (s *scriptIntegrityContext) setOrigin(req *http.Request) {
+	req.Header.Del("Origin")
+	if !s.cors || origin.Same(s.origin, req.URL) {
+		return
+	}
+	own, ok := origin.OfURL(s.origin)
+	if !ok {
+		own = "null"
+	}
+	req.Header.Set("Origin", own)
 }
 
 func (s *scriptIntegrityContext) checkResponse(u *url.URL, h http.Header) error {
@@ -121,9 +136,29 @@ func (s *scriptIntegrityContext) checkResponse(u *url.URL, h http.Header) error 
 	return nil
 }
 
-// Script verifies the exact decoded response bytes before returning executable
-// source. Neither integrity metadata nor CORS grants any network authority.
-// corsMode is "none" when the attribute is absent, otherwise its reflected value.
+// checkRedirect applies the Fetch standard's rules to one redirect, which needs
+// consent like any other response. Once another site has led to a third, that
+// one can't tell which page asks, and the request goes on as an opaque origin's.
+func (s *scriptIntegrityContext) checkRedirect(from *url.URL, response *http.Response, req *http.Request) error {
+	crossed := !origin.Same(from, req.URL)
+	if crossed && !s.follow {
+		return fmt.Errorf("%w: cross-origin redirects of CORS requests unsupported", ErrDenied)
+	}
+	if response != nil {
+		if err := s.checkResponse(from, response.Header); err != nil {
+			return err
+		}
+	}
+	if crossed && !origin.Same(s.origin, from) {
+		s.origin = nil
+	}
+	s.setOrigin(req)
+	return nil
+}
+
+// Script fetches a classic script and verifies the exact decoded response bytes
+// before returning executable source. Neither integrity metadata nor CORS
+// grants any network authority. corsMode is "none" when the attribute is absent, otherwise its reflected value.
 func (f *Fetcher) Script(ctx context.Context, src, integrity, corsMode string) (Response, error) {
 	metadata, err := parseIntegrity(integrity)
 	if err != nil {
@@ -166,17 +201,42 @@ func (f *Fetcher) Script(ctx context.Context, src, integrity, corsMode string) (
 	return response, nil
 }
 
-// JSONModule fetches a module imported with type "json" under the same policy,
-// timeout and request slots as Script. The page reads what it says, so another
-// origin must allow that with CORS: a script grant only permits running code.
+// Module fetches an ES module under the same policy, timeout and request slots
+// as Script. Metadata is checked as there, but needs no crossorigin attribute:
+// a module request always asks for consent.
+func (f *Fetcher) Module(ctx context.Context, src, integrity, corsMode string) (Response, error) {
+	metadata, err := parseIntegrity(integrity)
+	if err != nil {
+		return Response{}, err
+	}
+	if metadata.strength != 0 && strings.EqualFold(corsMode, "use-credentials") {
+		return Response{}, fmt.Errorf("%w: credentialed integrity scripts unsupported", ErrDenied)
+	}
+	return f.module(ctx, src, KindScript, metadata)
+}
+
+// JSONModule is Module for a module imported with type "json".
 func (f *Fetcher) JSONModule(ctx context.Context, src string) (Response, error) {
+	return f.module(ctx, src, KindJSONModule, integrityMetadata{})
+}
+
+// module needs CORS consent from another origin: the page reads what a module
+// exports and throws, and a script grant only permits running code.
+func (f *Fetcher) module(ctx context.Context, src string, kind Kind, metadata integrityMetadata) (Response, error) {
 	own := f.p.Origin
 	if f.p.OpaqueOrigin {
 		own = nil
 	}
-	ctx = context.WithValue(ctx, scriptIntegrityKey{}, &scriptIntegrityContext{origin: own, cors: true})
+	ctx = context.WithValue(ctx, scriptIntegrityKey{}, &scriptIntegrityContext{origin: own, cors: true, follow: metadata.strength == 0})
 	ctx, cancel := context.WithTimeout(ctx, f.p.Timeout)
 	defer cancel()
 	ctx = context.WithValue(ctx, scriptSlotKey{}, true)
-	return f.Do(ctx, Request{Method: "GET", URL: src, Kind: KindJSONModule})
+	response, err := f.Do(ctx, Request{Method: "GET", URL: src, Kind: kind})
+	if err != nil {
+		return Response{}, err
+	}
+	if err := metadata.verify(response.Body); err != nil {
+		return Response{}, err
+	}
+	return response, nil
 }

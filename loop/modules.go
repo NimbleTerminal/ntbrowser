@@ -21,6 +21,12 @@ type moduleLoad struct {
 	waiters   []func(canonical string, requested []string, err error)
 }
 
+// moduleFetchError is why a module could not be fetched. It may tell of another
+// site, such as where an address leads, so only the console says it.
+type moduleFetchError struct{ error }
+
+func (e moduleFetchError) Unwrap() error { return e.error }
+
 type deferredModule struct {
 	id         dom.NodeID
 	hasSrc     bool
@@ -139,6 +145,7 @@ func (l *Loop) ensureModule(page *Page, generation uint64, moduleKey, integrity,
 			return
 		}
 		if err != nil {
+			err = moduleFetchError{err}
 			page.Sandbox.RecordModuleFailure(moduleKey, err)
 			finish("", nil, err)
 			return
@@ -228,27 +235,30 @@ func (l *Loop) loadModuleGraph(page *Page, generation uint64, rootKey, rootBaseU
 	expand(rootKey, rootBaseURL, rootRequested)
 }
 
+// loadDynamicImport loads the graph of an import() call and settles its promise.
+// The page sees the error, unlike that of a <script> or a static import.
 func (l *Loop) loadDynamicImport(page *Page, generation uint64, req jsvm.DynamicImportRequest) {
 	if l.page != page || page.killed || l.navGen.Load() != generation {
 		return
 	}
+	complete := func(key string, err error) {
+		if errors.As(err, new(moduleFetchError)) {
+			err = fmt.Errorf("failed to fetch %s", req.URL)
+		}
+		go l.post(func() {
+			if l.page == page && !page.killed && l.navGen.Load() == generation {
+				l.report(page.Sandbox.CompleteDynamicImport(req.ID, key, err))
+				l.afterTask()
+			}
+		})
+	}
 	l.ensureModule(page, generation, req.URL, "", "anonymous", func(canonical string, requested []string, err error) {
 		if err != nil {
-			go l.post(func() {
-				if l.page == page && !page.killed && l.navGen.Load() == generation {
-					l.report(page.Sandbox.CompleteDynamicImport(req.ID, req.URL, err))
-					l.afterTask()
-				}
-			})
+			complete(req.URL, err)
 			return
 		}
 		l.loadModuleGraph(page, generation, canonical, canonical, requested, "anonymous", func(graphErr error) {
-			go l.post(func() {
-				if l.page == page && !page.killed && l.navGen.Load() == generation {
-					l.report(page.Sandbox.CompleteDynamicImport(req.ID, canonical, graphErr))
-					l.afterTask()
-				}
-			})
+			complete(canonical, graphErr)
 		})
 	})
 }

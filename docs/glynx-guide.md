@@ -183,8 +183,8 @@ it does hold page content, so treat it as private. See
 - **No CSS module imports.** ES modules (`<script type="module">`,
   `import()`, and `<script type="importmap">`) work under the script policy and
   `nomodule` fallbacks are skipped. A static `import` or `export … from` can
-  load JSON `with { type: "json" }`; another site's JSON needs that site's CORS
-  consent. CSS modules, attributes on `import()` and module workers are not
+  load JSON `with { type: "json" }`. A module or JSON from another site needs that
+  site's CORS consent, as in browsers. CSS modules, attributes on `import()` and module workers are not
   supported.
 - **No XMLHttpRequest, WebSocket, Worker or WebAssembly.** A script that
   touches one stops with a warning; the rest of the page keeps working.

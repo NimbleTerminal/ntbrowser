@@ -77,6 +77,14 @@
   type, and one from another origin needs CORS consent, because the page can
   read it. A sandboxed frame has no origin, so it reads only JSON that is
   shared with every site. Attributes on dynamic `import()` are not supported yet.
+- **Changed:** an ES module from another site runs only if that site consents
+  through CORS, as in browsers, because the page can read what it imports. That
+  holds for `<script type="module" src>`, `import` and `import()`, and at each
+  redirect. A sandboxed frame needs `Access-Control-Allow-Origin: *`, also from
+  its own site. Module requests to another site now send `Origin`.
+- **Fix:** the error of a failed `import()` told the page where another site's
+  address leads and with which status it answered. Now it says only that the
+  module could not be fetched; the console has the details.
 
 ## v0.5.1 (2026-12-16)
 

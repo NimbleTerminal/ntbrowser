@@ -533,9 +533,11 @@ CSS rule-count and matching limits still apply. ES modules (`<script type="modul
 static `import`/`export`, `import.meta.url`, dynamic `import()`, top-level
 `await`, and `<script type="importmap">`) run under the same script, origin,
 MIME, SRI and size policies as classic scripts, and classic `nomodule`
-fallbacks are skipped. Static imports can load JSON `with { type: "json" }`;
-another origin's JSON needs CORS consent. Workers and CSS module imports are
-not supported.
+fallbacks are skipped. Static imports can load JSON `with { type: "json" }`.
+A page can read what it imports, so any module from another origin also needs
+CORS consent, as in browsers, and so does each redirect on the way. A sandboxed
+frame has no origin and needs `Access-Control-Allow-Origin: *`, also from its
+own site. Workers and CSS module imports are not supported.
 
 The heap guard defaults to 512 MiB in glynx and 256 MiB in ntbrowser, measured
 as **process-wide Go heap**, including the renderer. Set `--heap-budget-mib=768`
@@ -895,8 +897,8 @@ never reaches the VM. Dynamic scripts report failure through `error`, and an
 ordered queue continues past the failed entry. Parser-script failures are logged.
 
 Cross-origin integrity loads additionally require a `crossorigin` attribute
-(`anonymous` or its equivalent empty/invalid value) and exactly one matching
-`Access-Control-Allow-Origin` header, or `*`. The host sends the document's
+(`anonymous` or its equivalent empty/invalid value; modules don't need one) and
+exactly one matching `Access-Control-Allow-Origin` header, or `*`. The host sends the document's
 serialized Origin; page-provided request headers cannot replace it. Existing
 script-origin grants, private-network, redirect, MIME, cookie, body and timeout gates
 still apply. Integrity grants no permission to fetch an otherwise denied host.

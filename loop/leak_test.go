@@ -22,6 +22,7 @@ var leakFiles = map[string][2]string{
 	"/word.txt":  {"text/javascript", `WATERMARK`},
 	"/words.txt": {"text/javascript", "ok = 1;\nWATERMARK and more"},
 	"/value.js":  {"text/javascript", `throw { token: "WATERMARK", toString() { return this.token } }`},
+	"/module.js": {"text/javascript", `export const token = "WATERMARK"; export default { token }`},
 	"/data.json": {"application/json", `{ "token": "WATERMARK" }`},
 	"/page.html": {"text/html", `<!doctype html><title>WATERMARK</title><p id="WATERMARK">WATERMARK</p>`},
 	"/style.css": {"text/css", `.WATERMARK { color: red }`},
@@ -34,10 +35,6 @@ var leakFiles = map[string][2]string{
 // private word in everything it is handed: events, values, rejections and the
 // elements themselves. A new way to load something belongs in tags, in calls
 // or in a module of its own; a new event in events.
-//
-// Known gap, not tried here: a page's own module can import another site's
-// module without that site's consent, which browsers refuse, so what that
-// module exports or throws does reach the page.
 const leakPage = `<!doctype html><body><script>
 	const word = "WATER" + "MARK", say = line => (parent === window ? console.log(line) : parent.postMessage(line, "*"));
 	const saw = (where, value) => {
@@ -79,6 +76,7 @@ const leakPage = `<!doctype html><body><script>
 	const calls = {
 		fetch: async () => { const r = await fetch(file); saw("fetch response", r); saw("fetch text", await r.text()) },
 		image: () => { const i = new Image(); listen(i, "new Image", ["load", "error"]); i.src = file; elements.push(["new Image", i]) },
+		"import()": async () => saw("import()", await import(file)),
 	};
 	for (const [name, call] of Object.entries(calls)) waits.push((async () => call())().catch(e => saw(name + " rejection", e)));
 
@@ -98,6 +96,7 @@ const leakPage = `<!doctype html><body><script>
 	</script>
 	<script src="FILE"></script>
 	<script type="module" src="FILE"></script>
+	<script type="module">import * as all from "FILE"; saw("import", all)</script>
 	<script type="module">import d from "FILE" with { type: "json" }; saw("import as JSON", d)</script>
 </body>`
 
@@ -186,10 +185,15 @@ func TestPageCannotReadWhatItMayOnlyUse(t *testing.T) {
 		}
 	}
 	// The same page does find the word where it may read it.
-	t.Run("its own site's file", func(t *testing.T) {
-		site := serve(t, "")
-		if reads := leakReads(t, site, site+"/data.json", false); !slices.Contains(reads, "fetch text") {
-			t.Errorf("read in %q, want fetch among them", reads)
-		}
-	})
+	for path, want := range map[string][]string{"/data.json": {"fetch text", "import as JSON.token"}, "/module.js": {"import.token", "import().token"}} {
+		t.Run("its own site's file"+path, func(t *testing.T) {
+			site := serve(t, "")
+			reads := leakReads(t, site, site+path, false)
+			for _, where := range want {
+				if !slices.Contains(reads, where) {
+					t.Errorf("read in %q, want %q among them", reads, where)
+				}
+			}
+		})
+	}
 }
