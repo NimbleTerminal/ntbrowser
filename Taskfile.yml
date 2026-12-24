@@ -130,11 +130,12 @@ tasks:
       - cd cmd/ntbrowser-sound && CGO_ENABLED=1 NTBROWSER_TEST_SPEAKER=1 go test -count=1 -run TestRealSpeaker -v .
 
   test-media:
-    desc: Play video and HLS streams through the real helper in its sandbox (needs libmpv and ffmpeg)
+    desc: Play video and HLS streams through the real helper in its sandbox, and check picture and sound against each other (needs libmpv and ffmpeg)
     cmds:
       - mkdir -p dist
       - ffmpeg -v error -y -f lavfi -i testsrc2=size=320x180:rate=25 -t 2 -c:v libx264 -pix_fmt yuv420p dist/test-clip.mp4
       - cd cmd/ntbrowser-media && NTVIDEO_TEST_FILE="$PWD/../../dist/test-clip.mp4" go test -count=1 -parallel 2 -timeout 20m -run TestRealHelper -v .
+      - cd cmd/ntbrowser-sound && NTVIDEO_TEST_FILE="$PWD/../../dist/test-clip.mp4" go test -count=1 -parallel 8 -timeout 5m -run 'FlashAndBeep|SilentStreams' -v .
 
   build-nocjk:
     desc: Build the binary without the CJK fallback face (about 4 MB smaller)

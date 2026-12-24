@@ -29,13 +29,7 @@ import (
 
 const probeName = "speaker-probe"
 
-func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == probeName {
-		probe()
-		return
-	}
-	os.Exit(m.Run())
-}
+func init() { runAs[probeName] = probe }
 
 func needsSpeaker(t *testing.T) string {
 	t.Helper()
