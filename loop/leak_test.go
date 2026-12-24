@@ -145,8 +145,7 @@ func TestPageCannotReadWhatItMayOnlyUse(t *testing.T) {
 	// serve returns a site with the files; consent is their
 	// Access-Control-Allow-Origin, where SITE is the site itself.
 	serve := func(t *testing.T, consent string) string {
-		var server *httptest.Server
-		server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if consent != "" {
 				w.Header().Set("Access-Control-Allow-Origin", strings.Replace(consent, "SITE", "http://"+r.Host, 1))
 			}
