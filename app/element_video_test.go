@@ -501,7 +501,13 @@ func TestTwoFramesTakeTurns(t *testing.T) {
 	r.log("?a playing")
 	r.playing()
 	first := r.m.player
-	r.beneath("b")
+	r.until("the end of the first", func() bool {
+		if !slices.Contains(r.logs, "iframe: ?a pause") {
+			r.beneath("b") // the first goes on reporting, which is no answer to this click
+			r.idle(100 * time.Millisecond)
+		}
+		return slices.Contains(r.logs, "iframe: ?a pause")
+	})
 	r.log("?a pause")
 	r.log("?b playing")
 	if r.m.player == nil || r.m.player == first {
