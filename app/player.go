@@ -25,6 +25,7 @@ import (
 	"nimbleterminal.dev/ntbrowser/hls"
 	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/loop"
+	"nimbleterminal.dev/ntbrowser/sound"
 )
 
 const (
@@ -50,43 +51,83 @@ type MediaBridge struct {
 	status        atomic.Pointer[ntmediabox.Status]
 	statusPending atomic.Bool
 	pending       atomic.Bool
+	audio         atomic.Pointer[ntmediabox.AudioState]
+	audioPending  atomic.Bool
 	dead          atomic.Bool
 	feed          streamFeed
+	speaker       *sound.Speaker // nil: streams are silent
 }
 
+// What the UI is told of. Each kind waits at most once, for the newest.
+type bridgeNews int
+
+const (
+	newStatus bridgeNews = iota
+	newFrame
+	newSound
+)
+
 // NewMediaBridge starts talking to the helper on conn. UI delivery is kept
-// off the protocol reader so a blocked UI cannot stall helper I/O.
-func NewMediaBridge(conn io.ReadWriteCloser, send func(tea.Msg), kill func()) (*MediaBridge, error) {
-	b := &MediaBridge{send: send}
-	// At most one pending notification of each kind; payloads are latest-wins.
-	notifications := make(chan bool, 2) // true = status, false = frame
-	b.client = ntmediabox.NewClientWithKill(conn, func(s ntmediabox.Status) {
-		b.feedStatus(s)
-		b.status.Store(&s)
-		if b.statusPending.CompareAndSwap(false, true) {
-			notifications <- true
+// off the protocol reader so a blocked UI cannot stall helper I/O. The sound of
+// streams goes to the speaker, which the bridge closes; without one no sound is
+// even decoded.
+func NewMediaBridge(conn io.ReadWriteCloser, send func(tea.Msg), kill func(), speaker *sound.Speaker) (*MediaBridge, error) {
+	b := &MediaBridge{send: send, speaker: speaker}
+	notifications := make(chan bridgeNews, 3) // one of each kind at most
+	opts := ntmediabox.ClientOptions{
+		OnStatus: func(s ntmediabox.Status) {
+			// The speaker first: a session that hears of a stream's end opens the
+			// next one, and that must not cut off what is left of this one.
+			b.speaker.Status(s)
+			b.feedStatus(s)
+			b.status.Store(&s)
+			if b.statusPending.CompareAndSwap(false, true) {
+				notifications <- newStatus
+			}
+		},
+		OnFrame: func(frame ntmediabox.Frame) {
+			b.latest.Store(&frame)
+			if b.pending.CompareAndSwap(false, true) {
+				notifications <- newFrame
+			}
+		},
+		OnKill: kill,
+	}
+	kind := ntmediabox.KindVideo
+	if speaker != nil {
+		kind = ntmediabox.KindAV
+		opts.OnAudio = speaker.Chunk
+		opts.OnAudioState = func(st ntmediabox.AudioState) {
+			speaker.Announce(st)
+			b.audio.Store(&st)
+			if b.audioPending.CompareAndSwap(false, true) {
+				notifications <- newSound
+			}
 		}
-	}, func(frame ntmediabox.Frame) {
-		b.latest.Store(&frame)
-		if b.pending.CompareAndSwap(false, true) {
-			notifications <- false
-		}
-	}, kill)
-	if err := b.client.Handshake("video"); err != nil {
+	}
+	b.client = ntmediabox.NewClientWithOptions(conn, opts)
+	if err := b.client.Handshake(kind); err != nil {
 		b.client.Close()
+		_ = speaker.Close()
 		return nil, err
 	}
 	go func() {
 		for {
 			select {
-			case status := <-notifications:
-				if status {
+			case news := <-notifications:
+				switch news {
+				case newStatus:
 					b.statusPending.Store(false)
 					if s := b.status.Swap(nil); s != nil {
 						send(videoStatusMsg{*s})
 					}
-				} else {
+				case newFrame:
 					send(videoFrameMsg{})
+				case newSound:
+					b.audioPending.Store(false)
+					if st := b.audio.Swap(nil); st != nil {
+						send(streamSoundMsg{*st})
+					}
 				}
 			case <-b.client.Dead():
 				return
@@ -96,6 +137,7 @@ func NewMediaBridge(conn io.ReadWriteCloser, send func(tea.Msg), kill func()) (*
 	go func() {
 		<-b.client.Dead()
 		b.dead.Store(true)
+		_ = b.speaker.Close() // no sound will come any more
 		send(videoDeadMsg{})
 	}()
 	return b, nil
@@ -117,6 +159,7 @@ func (m *Model) Cleanup() {
 	}
 	if m.bridge != nil {
 		m.bridge.client.Close()
+		_ = m.bridge.speaker.Close()
 	}
 	if m.mediaDir == "" {
 		return
@@ -231,6 +274,7 @@ type player struct {
 	stream  *stream   // in its place
 	state   hls.State // of the stream
 	status  ntmediabox.Status
+	sound   ntmediabox.AudioState // of the stream, once the helper knows
 	playing bool
 	dead    bool
 	frames  int
@@ -351,6 +395,7 @@ func (m *Model) endPlayer(phase jsvm.VideoPhase) tea.Cmd {
 		p.stream.stop()
 	}
 	m.command(m.bridge.client.Stop())
+	m.bridge.speaker.Stop(m.bridge.client.Gen())
 	m.removeDownload(p.name)
 	return p.pic.Close()
 }
@@ -434,6 +479,10 @@ func (m *Model) onVideo(msg tea.Msg) tea.Cmd {
 	case streamStateMsg:
 		if m.player != nil && m.player.stream == v.of {
 			m.player.state = v.state
+		}
+	case streamSoundMsg:
+		if m.player != nil && v.state.Gen == m.bridge.client.Gen() {
+			m.player.sound = v.state
 		}
 	case videoStatusMsg:
 		if m.player != nil && v.status.Gen == m.bridge.client.Gen() {

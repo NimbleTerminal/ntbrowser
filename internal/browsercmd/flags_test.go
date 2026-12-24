@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/spf13/pflag"
@@ -82,5 +83,33 @@ func TestOptionalStartAddress(t *testing.T) {
 	}
 	if _, err := parseArgs([]string{"https://a.test", "https://b.test"}); err == nil {
 		t.Fatal("accepted two addresses")
+	}
+}
+
+func TestSoundFlags(t *testing.T) {
+	c, err := parseCommandArgs(Glynx, []string{"--media=stream", "https://a.test/"})
+	if err != nil || !wantsSound(c.Profile) || c.SoundDelay != 160 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, args := range [][]string{{"--sound=off"}, {"--sound", "off"}, {"-sound", "off"}} {
+		c, err = parseCommandArgs(Glynx, append(args, "--media=stream", "https://a.test/"))
+		if err != nil || wantsSound(c.Profile) || c.Profile.Name != "glynx+flags" || c.Start != "https://a.test/" {
+			t.Errorf("%v: %+v %v", args, c, err)
+		}
+	}
+	if c, err = parseArgs([]string{"--sound=on", "--media=stream", "https://a.test/"}); err != nil || !wantsSound(c.Profile) {
+		t.Errorf("%+v %v", c, err)
+	}
+	if _, err = parseArgs([]string{"--sound"}); err == nil {
+		t.Error("--sound without a value")
+	}
+	if _, err = parseArgs([]string{"--sound=loud", "https://a.test/"}); err == nil {
+		t.Error("an unknown value")
+	}
+	for delay, ok := range map[string]bool{"0": true, "400": true, "-1": false, "401": false} {
+		c, err := parseArgs([]string{"--sound-delay=" + delay, "https://a.test/"})
+		if (err == nil) != ok || ok && (strconv.Itoa(c.SoundDelay) != delay || c.Profile.Name != "browse") {
+			t.Errorf("--sound-delay=%s: %+v %v", delay, c, err)
+		}
 	}
 }

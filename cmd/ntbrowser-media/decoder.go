@@ -10,9 +10,12 @@ import (
 
 // The shared decoder validates staged names, applies request limits, and
 // releases media on Stop. Native decoding stays in this helper module.
-func newVideoDecoder(dir string) ntmediabox.Decoder {
+// With sound, that of streams is decoded beside libmpv, which itself never
+// plays any.
+func newVideoDecoder(dir string, withSound bool) ntmediabox.Decoder {
 	return ntvideo.NewWorkerDecoder(dir, ntvideo.PlayerOptions{
 		DisableHardwareDecoding: true,
 		DisableAudio:            true,
+		StreamAudio:             withSound,
 	})
 }

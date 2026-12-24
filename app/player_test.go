@@ -24,6 +24,7 @@ import (
 
 	"nimbleterminal.dev/ntbrowser/loop"
 	"nimbleterminal.dev/ntbrowser/profile"
+	"nimbleterminal.dev/ntbrowser/sound"
 )
 
 type stubDecoder struct {
@@ -100,6 +101,12 @@ func videoModel(t *testing.T, srvURL string) *videoRig {
 
 func mediaModel(t *testing.T, srvURL string, gate profile.Media, d ntmediabox.Decoder) *videoRig {
 	t.Helper()
+	return mediaModelWith(t, srvURL, gate, d, nil)
+}
+
+// mediaModelWith is mediaModel with a connection for a speaker, or nil.
+func mediaModelWith(t *testing.T, srvURL string, gate profile.Media, d ntmediabox.Decoder, speaker io.ReadWriteCloser) *videoRig {
+	t.Helper()
 	p := openProfile(gate)
 	p.NativeCode, p.Files = true, profile.FilesTemp
 	m := contentModel(t, p, srvURL)
@@ -108,12 +115,13 @@ func mediaModel(t *testing.T, srvURL string, gate profile.Media, d ntmediabox.De
 	go ntmediabox.Serve(b, func(string) (ntmediabox.Decoder, error) { return d, nil })
 	dir := t.TempDir()
 	msgs := make(chan tea.Msg, 256)
-	bridge, err := NewMediaBridge(a, func(msg tea.Msg) {
+	send := func(msg tea.Msg) {
 		select {
 		case msgs <- msg:
 		default:
 		}
-	}, nil)
+	}
+	bridge, err := NewMediaBridge(a, send, nil, NewSpeaker(speaker, sound.DefaultDelay, send))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,7 +488,7 @@ func TestBridgeKillsHelperWhenTheConnectionEnds(t *testing.T) {
 		}
 	}()
 	killed := make(chan struct{})
-	if _, err := NewMediaBridge(a, func(tea.Msg) {}, func() { close(killed) }); err != nil {
+	if _, err := NewMediaBridge(a, func(tea.Msg) {}, func() { close(killed) }, nil); err != nil {
 		t.Fatal(err)
 	}
 	b.Write([]byte{0, 0, 0, 1, 99}) // a protocol violation
@@ -579,7 +587,7 @@ func TestPlayerDiscardsStaleMediaMessages(t *testing.T) {
 	a, b := net.Pipe()
 	t.Cleanup(func() { a.Close(); b.Close() })
 	go io.Copy(io.Discard, b)
-	bridge, err := NewMediaBridge(a, func(tea.Msg) {}, nil)
+	bridge, err := NewMediaBridge(a, func(tea.Msg) {}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +636,7 @@ func TestFramesWaitForThePicture(t *testing.T) {
 	a, b := net.Pipe()
 	t.Cleanup(func() { a.Close(); b.Close() })
 	go io.Copy(io.Discard, b)
-	bridge, err := NewMediaBridge(a, func(tea.Msg) {}, nil)
+	bridge, err := NewMediaBridge(a, func(tea.Msg) {}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,7 +697,7 @@ func TestBridgeClosesHelperExactlyOnce(t *testing.T) {
 	defer b.Close()
 	go io.Copy(io.Discard, b)
 	var kills atomic.Int32
-	bridge, err := NewMediaBridge(a, func(tea.Msg) {}, func() { kills.Add(1) })
+	bridge, err := NewMediaBridge(a, func(tea.Msg) {}, func() { kills.Add(1) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +714,7 @@ func TestBridgeKillsHelperOnHandshakeFailure(t *testing.T) {
 	a, b := net.Pipe()
 	b.Close()
 	var kills atomic.Int32
-	if _, err := NewMediaBridge(a, func(tea.Msg) {}, func() { kills.Add(1) }); err == nil {
+	if _, err := NewMediaBridge(a, func(tea.Msg) {}, func() { kills.Add(1) }, nil); err == nil {
 		t.Fatal("handshake succeeded")
 	}
 	if got := kills.Load(); got != 1 {
@@ -726,7 +734,7 @@ func TestBlockedUIDoesNotBlockHelperTermination(t *testing.T) {
 	bridge, err := NewMediaBridge(a, func(tea.Msg) {
 		once.Do(func() { close(blocked) })
 		<-release
-	}, func() { close(killed) })
+	}, func() { close(killed) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

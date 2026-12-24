@@ -40,6 +40,16 @@ const (
 	Failed               // it cannot play, or not now
 )
 
+func (p Phase) String() string {
+	switch p {
+	case Idle:
+		return "idle"
+	case Playing:
+		return "playing"
+	}
+	return "failed"
+}
+
 // State is what the helper tells about itself.
 type State struct {
 	Phase  Phase

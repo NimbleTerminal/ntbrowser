@@ -11,7 +11,7 @@ import (
 )
 
 func TestDecoderRefusesPathNames(t *testing.T) {
-	d := newVideoDecoder(t.TempDir())
+	d := newVideoDecoder(t.TempDir(), false)
 	defer d.Close()
 	for _, name := range []string{"", ".", "..", "../x", "/etc/passwd", "a/b", `a\b`, "-option", "file:clip", "a\x00b"} {
 		if err := d.Load(ntmediabox.OpenRequest{Name: name}); err == nil || !strings.Contains(err.Error(), "bad media name") {
@@ -21,7 +21,7 @@ func TestDecoderRefusesPathNames(t *testing.T) {
 }
 
 func TestDecoderSupportsUnloadBeforeLoad(t *testing.T) {
-	d := newVideoDecoder(t.TempDir())
+	d := newVideoDecoder(t.TempDir(), false)
 	defer d.Close()
 	u, ok := d.(ntmediabox.Unloader)
 	if !ok {

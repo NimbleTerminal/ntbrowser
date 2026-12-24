@@ -438,3 +438,17 @@ func TestSpeakerStateIsChecked(t *testing.T) {
 		})
 	}
 }
+
+// Without a helper there is a nil Speaker, and nobody has to ask.
+func TestNoSpeaker(t *testing.T) {
+	var s *Speaker
+	s.Open(1)
+	s.Announce(ntmediabox.AudioState{Gen: 1, Channels: 2})
+	s.Chunk(ntmediabox.AudioChunk{Gen: 1})
+	s.Status(ntmediabox.Status{Gen: 1})
+	s.SetGain(1)
+	s.Stop(1)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

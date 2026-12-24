@@ -28,7 +28,7 @@ type Options struct {
 
 // Speaker sends the sound of the current stream to the helper. None of its
 // methods waits: when the helper is slow sound is lost, and when it is gone
-// they do nothing.
+// they do nothing. Nor do they on a nil Speaker, which is one without a helper.
 //
 // A stream is named by its ntmediabox generation. What comes for an older one
 // is ignored. A status may have a newer number than its stream, because seeking
@@ -80,6 +80,9 @@ func New(conn io.ReadWriteCloser, o Options) *Speaker {
 // Open says that gen is the newest stream. One before it that has not ended is
 // cut off.
 func (s *Speaker) Open(gen uint64) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.openLocked(gen)
@@ -107,6 +110,9 @@ func (s *Speaker) cutLocked() {
 
 // Announce says what sound a stream has, or that it has no more.
 func (s *Speaker) Announce(st ntmediabox.AudioState) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.openLocked(st.Gen) // word of the stream itself may come after this
@@ -123,6 +129,9 @@ func (s *Speaker) Announce(st ntmediabox.AudioState) {
 
 // Chunk takes some of a stream's sound. It copies the samples.
 func (s *Speaker) Chunk(c ntmediabox.AudioChunk) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.over || c.Gen != s.gen || !s.open || s.chunks >= maxWaitingChunks {
@@ -133,6 +142,9 @@ func (s *Speaker) Chunk(c ntmediabox.AudioChunk) {
 
 // Status takes the state of the player.
 func (s *Speaker) Status(st ntmediabox.Status) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.over || st.Gen < s.gen || s.stopped || s.ended {
@@ -183,6 +195,9 @@ func (s *Speaker) pushLocked(kind Kind, b []byte) {
 
 // SetGain sets the volume, from 0 to 1.
 func (s *Speaker) SetGain(g float64) {
+	if s == nil {
+		return
+	}
 	if !(g > 0) { // also not a number
 		g = 0
 	}
@@ -197,6 +212,9 @@ func (s *Speaker) SetGain(g float64) {
 // Stop has the helper close its device. What still comes for gen or an older
 // stream is ignored.
 func (s *Speaker) Stop(gen uint64) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.over || gen < s.gen {
@@ -214,7 +232,9 @@ func (s *Speaker) Stop(gen uint64) {
 
 // Close ends the connection, and with it the helper.
 func (s *Speaker) Close() error {
-	s.finish(nil)
+	if s != nil {
+		s.finish(nil)
+	}
 	return nil
 }
 

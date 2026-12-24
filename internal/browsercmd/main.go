@@ -39,6 +39,7 @@ import (
 	"nimbleterminal.dev/ntbrowser/netpolicy"
 	"nimbleterminal.dev/ntbrowser/profile"
 	"nimbleterminal.dev/ntbrowser/sandbox"
+	"nimbleterminal.dev/ntbrowser/sound"
 	"nimbleterminal.dev/ntbrowser/subres"
 	"nimbleterminal.dev/nthtml/document"
 )
@@ -68,6 +69,7 @@ type config struct {
 	Seed                                               uint64
 	ShowProfile                                        bool
 	Chunked                                            bool
+	SoundDelay                                         int // --sound-delay in ms: how long after its picture has left the media helper sound is heard
 }
 
 // Binary is what distinguishes the executables built on this package: a name
@@ -150,6 +152,8 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	dynamic := fs.String("dynamic-code", "", "eval and Function-family compilation: off, on (default from profile)")
 	clipboard := fs.String("clipboard", "", "selected-text copy: off, copy")
 	media := fs.String("media", "", "most a response may be shown as: off, image, animation, video, stream (video and stream also open native-code and files=temp)")
+	soundMode := fs.String("sound", "", "sound of streams (--media=stream): off, on (default from profile)")
+	fs.IntVar(&c.SoundDelay, "sound-delay", int(sound.DefaultDelay/time.Millisecond), "how much later than its picture sound is played, in ms, to make up for the time the terminal needs to show it (0..400)")
 	maxMedia := fs.Int64("max-media-bytes", 0, "download cap for media")
 	fs.BoolVar(&c.Chunked, "chunked", false, "read long pages in bounded semantic chunks (reduced CSS support)")
 	fs.IntVar(&c.Width, "width", 800, "document pixel width")
@@ -194,6 +198,9 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	}
 	if c.Images < 1 || c.Images > maxImages {
 		return c, fmt.Errorf("--images must be between 1 and %d", maxImages)
+	}
+	if most := int(sound.MaxDelay / time.Millisecond); c.SoundDelay < 0 || c.SoundDelay > most {
+		return c, fmt.Errorf("--sound-delay must be between 0 and %d", most)
 	}
 	if c.PageBytes < minPageBytes || c.PageBytes > maxPageBytes {
 		return c, fmt.Errorf("--page-bytes must be between %d and %d", minPageBytes, maxPageBytes)
@@ -330,6 +337,9 @@ func parseCommandArgs(b Binary, args []string) (config, error) {
 	default:
 		p.Media = profile.Media(*media)
 	}
+	if *soundMode != "" {
+		p.Sound = profile.Sound(*soundMode)
+	}
 	if err := p.Validate(); err != nil {
 		return c, err
 	}
@@ -374,6 +384,24 @@ type state struct {
 	TempDir      string
 	HelperFD     int
 	HelperPID    int
+	SoundFD      int
+	SoundPID     int
+	SoundError   string // why streams are silent although the profile allows sound
+
+	carry []func() error // see carryConnections
+}
+
+// carryConnections makes the helpers' connections survive the macOS re-exec.
+// Both helpers have to be running by then: whatever is started afterwards would
+// inherit the connections too, and the media helper must not reach the speaker.
+func (st *state) carryConnections() error {
+	for _, f := range st.carry {
+		if err := f(); err != nil {
+			return err
+		}
+	}
+	st.carry = nil
+	return nil
 }
 
 func encodeState(st state) (string, error) {
@@ -415,7 +443,7 @@ func Run(b Binary) int {
 	}
 	st, sandboxed, err := decodeState(os.Args[1:])
 	if err == nil && !sandboxed {
-		st.HelperFD = -1
+		st.HelperFD, st.SoundFD = -1, -1
 		st.Config, err = parseCommandArgs(b, os.Args[1:])
 	}
 	if err != nil {
@@ -446,6 +474,12 @@ func Run(b Binary) int {
 		return 1
 	}
 	defer closeMedia()
+	soundConn, closeSound := startSound(&st, sandboxed)
+	defer closeSound()
+	if err := st.carryConnections(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	diagnostic, err := diagnosticFile(&st, sandboxed)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -549,6 +583,7 @@ func Run(b Binary) int {
 		PageScale:       c.PageScale,
 		PageBytes:       c.PageBytes,
 		Unenforced:      strengths["files"] != profile.StrengthOS,
+		SoundError:      st.SoundError,
 		Cookies:         cookieStore,
 		Diagnostics:     trace,
 		DevTools:        inspector,
@@ -558,7 +593,8 @@ func Run(b Binary) int {
 	defer m.Cleanup()
 	program = tea.NewProgram(m)
 	if conn != nil {
-		bridge, err := app.NewMediaBridge(conn, program.Send, closeMedia)
+		speaker := app.NewSpeaker(soundConn, time.Duration(c.SoundDelay)*time.Millisecond, program.Send)
+		bridge, err := app.NewMediaBridge(conn, program.Send, closeMedia, speaker)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -593,55 +629,118 @@ func mediaTemp() (string, error) {
 // needsHelper is true only for a profile that opened video.
 func needsHelper(p profile.Profile) bool { return p.Media.Allows(profile.MediaVideo) }
 
+// wantsSound is true only for a profile whose streams may be heard.
+func wantsSound(p profile.Profile) bool { return p.AllowsSound() }
+
+// helpers is how the two helpers are found and started, for the tests.
+var helpers = struct {
+	mediaPath, soundPath func() (string, error)
+	media                func(p profile.Profile, path, tempDir string) (*sandbox.Helper, error)
+	sound                func(path string) (*sandbox.Helper, error)
+}{sandbox.HelperPath, sandbox.SpeakerPath, sandbox.StartHelper, sandbox.StartSpeaker}
+
 // startMedia starts the media helper before lockdown, when the profile
 // allows video; afterwards the main process cannot start anything. The macOS
 // re-exec comes back with the socket's descriptor instead.
 func startMedia(st *state, sandboxed bool) (io.ReadWriteCloser, func(), error) {
-	c := st.Config
-	if !needsHelper(c.Profile) {
+	if !needsHelper(st.Config.Profile) {
 		return nil, func() {}, nil
 	}
 	if sandboxed {
-		// FileConn restores nonblocking, deadline-capable I/O after re-exec.
-		file := os.NewFile(uintptr(st.HelperFD), "media-helper")
-		conn, err := net.FileConn(file)
-		file.Close()
+		return resumeHelper(st.HelperFD, st.HelperPID, "media-helper")
+	}
+	path, err := helpers.mediaPath()
+	if err != nil {
+		return nil, nil, err
+	}
+	h, err := helpers.media(st.Config.Profile, path, st.TempDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, closeHelper := st.adopt(h, &st.HelperFD, &st.HelperPID, true)
+	return conn, closeHelper, nil
+}
+
+// startSound does the same for the helper that plays sound, when the profile
+// lets streams be heard. It cannot fail the start: without it streams are
+// silent, and SoundError says why.
+func startSound(st *state, sandboxed bool) (io.ReadWriteCloser, func()) {
+	nothing := func() {}
+	if !wantsSound(st.Config.Profile) || st.SoundError != "" {
+		return nil, nothing
+	}
+	if sandboxed {
+		conn, closeHelper, err := resumeHelper(st.SoundFD, st.SoundPID, "sound-helper")
 		if err != nil {
-			sandbox.KillHelper(st.HelperPID)
-			return nil, nil, err
+			st.SoundError = "ntbrowser-sound was lost at the start: " + err.Error()
+			return nil, nothing
 		}
-		return conn, sync.OnceFunc(func() {
-			conn.Close()
-			sandbox.KillHelper(st.HelperPID)
-			if p, err := os.FindProcess(st.HelperPID); st.HelperPID > 0 && err == nil {
-				_, _ = p.Wait()
-			}
-		}), nil
+		return conn, closeHelper
 	}
-	path, err := sandbox.HelperPath()
+	path, err := helpers.soundPath()
 	if err != nil {
-		return nil, nil, err
+		st.SoundError = err.Error()
+		return nil, nothing
 	}
-	h, err := sandbox.StartHelper(c.Profile, path, st.TempDir)
-	if err != nil {
-		return nil, nil, err
+	h, err := helpers.sound(path)
+	switch {
+	case errors.Is(err, sandbox.ErrUnavailable):
+		st.SoundError = "ntbrowser-sound can't be confined here"
+		return nil, nothing
+	case err != nil:
+		st.SoundError = "ntbrowser-sound did not start: " + err.Error()
+		return nil, nothing
 	}
-	st.HelperPID = h.PID()
-	if runtime.GOOS == "darwin" {
-		if st.HelperFD, err = h.InheritableFD(); err != nil {
-			h.Close()
-			return nil, nil, err
-		}
-	}
+	return st.adopt(h, &st.SoundFD, &st.SoundPID, false)
+}
+
+// adopt notes a helper that was started, and returns its connection and what
+// ends it. Its descriptor for the re-exec comes with carryConnections, and is
+// -1 when there is none; that is an error only for a helper that is needed.
+func (st *state) adopt(h *sandbox.Helper, fd, pid *int, needed bool) (io.ReadWriteCloser, func()) {
+	*pid = h.PID()
 	var inherited *os.File
 	if runtime.GOOS == "darwin" {
-		inherited = os.NewFile(uintptr(st.HelperFD), "media-helper-inherited")
+		st.carry = append(st.carry, func() error {
+			got, err := h.InheritableFD()
+			if err != nil {
+				if *fd = -1; needed {
+					return err
+				}
+				return nil
+			}
+			*fd, inherited = got, os.NewFile(uintptr(got), "inherited")
+			return nil
+		})
 	}
 	return h.Conn, sync.OnceFunc(func() {
 		if inherited != nil {
 			inherited.Close()
 		}
 		h.Close()
+	})
+}
+
+// resumeHelper takes up a helper's connection after the re-exec.
+func resumeHelper(fd, pid int, name string) (io.ReadWriteCloser, func(), error) {
+	// FileConn restores nonblocking, deadline-capable I/O after re-exec.
+	file := os.NewFile(uintptr(fd), name)
+	if file == nil {
+		sandbox.KillHelper(pid)
+		return nil, nil, errors.New("no connection")
+	}
+	conn, err := net.FileConn(file)
+	file.Close()
+	if err != nil {
+		sandbox.KillHelper(pid)
+		return nil, nil, err
+	}
+	return conn, sync.OnceFunc(func() {
+		conn.Close()
+		sandbox.KillHelper(pid)
+		if p, err := os.FindProcess(pid); pid > 0 && err == nil {
+			_, _ = p.Wait()
+		}
 	}), nil
 }
 

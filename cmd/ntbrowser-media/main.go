@@ -23,10 +23,11 @@ func main() {
 	conn := ntmediabox.WorkerConn()
 	dir := os.Args[1]
 	err := ntmediabox.Serve(conn, func(kind string) (ntmediabox.Decoder, error) {
-		if kind != "video" {
-			return nil, errors.New("unknown media kind")
+		switch kind {
+		case ntmediabox.KindVideo, ntmediabox.KindAV:
+			return newVideoDecoder(dir, kind == ntmediabox.KindAV), nil
 		}
-		return newVideoDecoder(dir), nil
+		return nil, errors.New("unknown media kind")
 	})
 	if err != nil {
 		os.Exit(1)

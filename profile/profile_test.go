@@ -23,9 +23,9 @@ func TestZeroProfileAllClosed(t *testing.T) {
 
 func TestBuiltinsMatchDesign(t *testing.T) {
 	want := map[string]Profile{
-		"locked": {Name: "locked", Navigate: NavOff, Subresources: SubOff, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaOff, Clipboard: ClipboardOff, ClockMillis: 10, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceRequired},
-		"reader": {Name: "reader", Navigate: NavConfirm, Subresources: SubOrigin, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaImage, Clipboard: ClipboardCopy, ClockMillis: 10, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort},
-		"browse": {Name: "browse", Navigate: NavFree, Subresources: SubAny, Fetch: FetchAllowlist, Scripts: ScriptsInline, Files: FilesStartPage, Media: MediaAnimation, Clipboard: ClipboardCopy, ClockMillis: 10, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort},
+		"locked": {Name: "locked", Navigate: NavOff, Subresources: SubOff, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaOff, Sound: SoundOff, Clipboard: ClipboardOff, ClockMillis: 10, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceRequired},
+		"reader": {Name: "reader", Navigate: NavConfirm, Subresources: SubOrigin, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaImage, Sound: SoundOff, Clipboard: ClipboardCopy, ClockMillis: 10, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort},
+		"browse": {Name: "browse", Navigate: NavFree, Subresources: SubAny, Fetch: FetchAllowlist, Scripts: ScriptsInline, Files: FilesStartPage, Media: MediaAnimation, Sound: SoundOff, Clipboard: ClipboardCopy, ClockMillis: 10, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort},
 	}
 	for name, w := range want {
 		got, ok := Builtin(name)
@@ -313,5 +313,56 @@ func TestLocalStorageAndPersistGates(t *testing.T) {
 	table := g.Table(Strengths{})
 	if !strings.Contains(table, "local-storage") || !strings.Contains(table, "persist") {
 		t.Fatal("table omits a gate")
+	}
+}
+
+func TestSoundGate(t *testing.T) {
+	if (Profile{}).AllowsSound() || (Profile{Media: MediaStream}).AllowsSound() {
+		t.Error("the zero gate is open")
+	}
+	for name, want := range map[string]Sound{"locked": SoundOff, "reader": SoundOff, "browse": SoundOff, "glynx": SoundOn} {
+		p, _ := Builtin(name)
+		if p.Sound != want {
+			t.Errorf("%s: %q", name, p.Sound)
+		}
+		if p.AllowsSound() {
+			t.Errorf("%s has sound without streams", name)
+		}
+		if got := p.WithStream().AllowsSound(); got != (want == SoundOn) {
+			t.Errorf("%s with streams: %v", name, got)
+		}
+		if p.WithVideo().AllowsSound() {
+			t.Errorf("%s: files have no sound yet", name)
+		}
+		if err := p.Validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := Parse([]byte(`{"base":"browse","sound":"loud"}`)); err == nil || !strings.Contains(err.Error(), "sound") {
+		t.Errorf("an unknown value: %v", err)
+	}
+	p, err := Parse([]byte(`{"base":"browse","sound":"on"}`))
+	if err != nil || p.Sound != SoundOn || p.Validate() != nil {
+		t.Fatalf("on without streams: %+v, %v", p, err)
+	}
+	row := func(p Profile, name string) string {
+		for _, line := range strings.Split(p.Table(nil), "\n") {
+			if f := strings.Fields(line); len(f) > 1 && f[0] == name {
+				return line
+			}
+		}
+		return ""
+	}
+	if line := row(p, "sound"); strings.Fields(line)[1] != "on" {
+		t.Errorf("%q", line)
+	}
+	if line := row(Profile{}, "sound"); strings.Fields(line)[1] != "off" {
+		t.Errorf("%q", line)
+	}
+	if line := row(p, "native-code"); !strings.Contains(line, "ntbrowser-media") || !strings.Contains(line, "ntbrowser-sound") {
+		t.Errorf("%q", line)
+	}
+	if row(p, "sound-helper") != "" || row(p.WithStream(), "sound-helper") == "" {
+		t.Error("the sound helper is listed exactly when it is started")
 	}
 }

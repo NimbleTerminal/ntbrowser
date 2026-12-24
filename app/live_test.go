@@ -83,7 +83,7 @@ func live(t *testing.T, p profile.Profile, start string, config ...func(*loop.Co
 	r.end = b
 	t.Cleanup(func() { a.Close(); b.Close() })
 	go ntmediabox.Serve(b, func(string) (ntmediabox.Decoder, error) { return r.d, nil })
-	bridge, err := NewMediaBridge(a, send, nil)
+	bridge, err := NewMediaBridge(a, send, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

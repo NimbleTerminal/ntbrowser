@@ -35,6 +35,7 @@ import (
 	"nimbleterminal.dev/ntbrowser/netpolicy"
 	"nimbleterminal.dev/ntbrowser/origin"
 	"nimbleterminal.dev/ntbrowser/profile"
+	"nimbleterminal.dev/ntbrowser/sound"
 )
 
 // NavMode is how link navigation is admitted: the profile's navigate gate.
@@ -157,6 +158,8 @@ type Model struct {
 	// Video (player.go): the helper, the media directory, the player, and
 	// the navigation that may be downloading.
 	bridge      *MediaBridge
+	speaker     sound.State // of the helper that plays sound
+	soundError  string      // why there is none
 	mediaDir    string
 	player      *player
 	navCancel   context.CancelFunc
@@ -205,6 +208,7 @@ type Options struct {
 	PageScale       float64 // device pixels per CSS pixel, 1 to 4; anything else derives it from the cell height
 	PageBytes       int     // top-level document body cap; zero is 1 MiB. The loop's DOM budget is configured to match
 	Unenforced      bool    // the OS sandbox is not confining files: the help line says so
+	SoundError      string  // why there is no speaker although the profile allows sound
 
 	// Collaborators. The frozen profile decides whether each is used: cookies
 	// need cookies=session, diagnostics and devtools their own gates.
@@ -224,6 +228,7 @@ func New(l *loop.Loop, p profile.Profile, o Options) *Model {
 	m := &Model{loop: l, profile: p, policy: PolicyFor(p), nav: p.Navigate, cols: 80, rows: 24, start: o.Start, hIndex: -1, session: ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})}
 	m.programStatus = o.ProgramStatus
 	m.glynx, m.autoScheme, m.pageBytes, m.notEnforced, m.openLocal = o.Glynx, o.ColorSchemeAuto, o.PageBytes, o.Unenforced, o.OpenLocal
+	m.soundError = o.SoundError
 	if o.PageScale >= 1 && o.PageScale <= 4 {
 		m.pageScale = o.PageScale
 	}
@@ -583,8 +588,11 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		}
 		v.of.where = wholeWindow
 		return m, m.fillWindow()
-	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg, streamStateMsg:
+	case videoFrameMsg, videoStatusMsg, videoDeadMsg, videoProgressMsg, streamStateMsg, streamSoundMsg:
 		return m, m.onVideo(msg)
+	case speakerMsg:
+		m.onSpeaker(v.state)
+		return m, nil
 	case loop.FocusMsg:
 		return m, m.onFocus(v)
 	case tea.PasteMsg:

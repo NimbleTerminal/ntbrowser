@@ -236,6 +236,7 @@ func (b *MediaBridge) openStream(s streamOwner) (hls.Stream, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.speaker.Open(st.Gen())
 	b.feed.mu.Lock()
 	defer b.feed.mu.Unlock()
 	b.feed.stream, b.feed.gen = st, st.Gen()

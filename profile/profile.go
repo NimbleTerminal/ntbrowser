@@ -32,6 +32,7 @@ type (
 	Persist          string
 	Files            string
 	Media            string
+	Sound            string
 	Clipboard        string
 	Enforcement      string
 )
@@ -87,6 +88,9 @@ const (
 	MediaVideo     Media = "video"
 	MediaStream    Media = "stream"
 
+	SoundOff Sound = "off"
+	SoundOn  Sound = "on" // of streams, so it needs media=stream to do anything
+
 	ClipboardOff  Clipboard = "off"
 	ClipboardCopy Clipboard = "copy"
 
@@ -136,6 +140,7 @@ type Profile struct {
 	NativeCode               bool             `json:"native-code,omitempty"`
 	Media                    Media            `json:"media,omitempty"`
 	MaxMediaBytes            int64            `json:"max-media-bytes,omitempty"`
+	Sound                    Sound            `json:"sound,omitempty"`
 	Clipboard                Clipboard        `json:"clipboard,omitempty"`
 	Enforcement              Enforcement      `json:"enforcement,omitempty"`
 }
@@ -157,13 +162,14 @@ func Builtin(name string) (Profile, bool) {
 		p.FrameDOM = "same-origin"
 		p.Fetch = FetchOrigin
 		p.ScriptNavigation = ScriptNavConfirm
+		p.Sound = SoundOn
 		return p, true
 	case "locked":
-		return Profile{Name: name, Navigate: NavOff, Subresources: SubOff, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaOff, Clipboard: ClipboardOff, ClockMillis: defaultClockMillis, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceRequired}, true
+		return Profile{Name: name, Navigate: NavOff, Subresources: SubOff, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaOff, Sound: SoundOff, Clipboard: ClipboardOff, ClockMillis: defaultClockMillis, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceRequired}, true
 	case "reader":
-		return Profile{Name: name, Navigate: NavConfirm, Subresources: SubOrigin, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaImage, Clipboard: ClipboardCopy, ClockMillis: defaultClockMillis, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort}, true
+		return Profile{Name: name, Navigate: NavConfirm, Subresources: SubOrigin, Fetch: FetchOff, Scripts: ScriptsOff, Files: FilesOff, Media: MediaImage, Sound: SoundOff, Clipboard: ClipboardCopy, ClockMillis: defaultClockMillis, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort}, true
 	case "browse":
-		return Profile{Name: name, Navigate: NavFree, Subresources: SubAny, Fetch: FetchAllowlist, Scripts: ScriptsInline, Files: FilesStartPage, Media: MediaAnimation, Clipboard: ClipboardCopy, ClockMillis: defaultClockMillis, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort}, true
+		return Profile{Name: name, Navigate: NavFree, Subresources: SubAny, Fetch: FetchAllowlist, Scripts: ScriptsInline, Files: FilesStartPage, Media: MediaAnimation, Sound: SoundOff, Clipboard: ClipboardCopy, ClockMillis: defaultClockMillis, MaxMediaBytes: DefaultMaxMediaBytes, Enforcement: EnforceBestEffort}, true
 	}
 	return Profile{}, false
 }
@@ -254,6 +260,7 @@ func (p Profile) check() error {
 		oneOf("dynamic-code", p.DynamicCode, DynamicOff, DynamicOn),
 		oneOf("files", p.Files, FilesOff, FilesStartPage, FilesTemp),
 		oneOf("media", p.Media, MediaOff, MediaImage, MediaAnimation, MediaVideo, MediaStream),
+		oneOf("sound", p.Sound, SoundOff, SoundOn),
 		oneOf("clipboard", p.Clipboard, ClipboardOff, ClipboardCopy),
 		oneOf("enforcement", p.Enforcement, EnforceRequired, EnforceBestEffort),
 	} {
@@ -354,6 +361,10 @@ func mediaRank(m Media) int {
 // Allows reports whether the gate position m permits presenting as want.
 func (m Media) Allows(want Media) bool { return mediaRank(want) > 0 && mediaRank(m) >= mediaRank(want) }
 
+// AllowsSound reports whether videos may be heard: so far only streams have
+// sound, and those are a gate of their own.
+func (p Profile) AllowsSound() bool { return p.Sound == SoundOn && p.Media.Allows(MediaStream) }
+
 // Strength is how a gate is held.
 type Strength string
 
@@ -420,9 +431,10 @@ func (p Profile) Table(s Strengths) string {
 		{"frame-budget-ms", strconv.Itoa(p.FrameBudget()), "shared animation callback execution budget"},
 		{"clock", strconv.Itoa(p.ClockMillis) + "ms", "script clock resolution"},
 		{"files", orOff(p.Files), "start-page: the file: URL given at launch; temp adds the media directory"},
-		{"native-code", onOff(p.NativeCode), "only ever in the ntbrowser-media helper"},
+		{"native-code", onOff(p.NativeCode), "only ever in the ntbrowser-media and ntbrowser-sound helpers"},
 		{"media", orOff(p.Media), "top-level responses; embedded images: subresources"},
 		{"max-media-bytes", strconv.FormatInt(p.MaxMediaBytes, 10), mediaCap},
+		{"sound", orOff(p.Sound), "of streams (media=stream); files are silent"},
 		{"clipboard", orOff(p.Clipboard), "selected-text copy"},
 		{"environment", "off", "nothing in the sandbox reads the environment"},
 		{"process", "off", "no process is started after launch"},
@@ -430,6 +442,9 @@ func (p Profile) Table(s Strengths) string {
 	}
 	if p.Media.Allows(MediaVideo) {
 		rows = append(rows, [3]string{"media-helper", "on", "started before lockdown; no network, terminal or environment; reads only its libraries and the media directory"})
+	}
+	if p.AllowsSound() {
+		rows = append(rows, [3]string{"sound-helper", "on", "started before lockdown, never unconfined; no network, files, terminal or environment; reaches only the system's sound"})
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "profile: %s\n", name)
