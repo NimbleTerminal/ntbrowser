@@ -3,6 +3,7 @@ bin/
 .DS_Store
 dist/
 /cmd/ntbrowser-media/ntbrowser-media
+/cmd/ntbrowser-sound/ntbrowser-sound
 __pycache__/
 
 # Optional local dependency experiments; Taskfile keeps GOWORK=off.

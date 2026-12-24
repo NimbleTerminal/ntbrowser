@@ -119,7 +119,7 @@ func TestMainDoesNotLinkNativeCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	for _, bad := range []string{"ntvideo", "goffi"} {
+	for _, bad := range []string{"ntvideo", "goffi", "nimbleterminal.dev/ntaudio", "miniaudio"} {
 		if strings.Contains(string(out), bad) {
 			t.Fatalf("ntbrowser links %s", bad)
 		}

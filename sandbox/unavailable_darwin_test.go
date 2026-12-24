@@ -6,10 +6,12 @@ package sandbox
 import (
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"nimbleterminal.dev/ntbrowser/profile"
+	"nimbleterminal.dev/ntconfine"
 )
 
 // When sandbox-exec cannot apply a policy, a required profile refuses to run
@@ -28,6 +30,45 @@ func TestReexecWithoutSandboxExec(t *testing.T) {
 	}
 	if got := Probe(); got["files"] != "" || got["process"] != "" {
 		t.Fatalf("Probe claims OS strength without sandbox-exec: %v", got)
+	}
+}
+
+// The speaker helper is never started unconfined: StartSpeaker is not told of
+// the profile, so best-effort changes nothing.
+func TestSpeakerNeedsItsSandbox(t *testing.T) {
+	available := Available
+	Available = func() bool { return false }
+	t.Cleanup(func() { Available = available })
+	if h, err := StartSpeaker("/usr/bin/true"); !errors.Is(err, ErrUnavailable) {
+		if h != nil {
+			_ = h.Close()
+		}
+		t.Fatalf("%v, want ErrUnavailable", err)
+	}
+}
+
+// The speaker helper may use the sound system and nothing else: no network, no
+// folder of its own, no libraries but the system's.
+func TestSpeakerPolicyIsNarrow(t *testing.T) {
+	const path = "/Applications/x/ntbrowser-sound"
+	pol := speakerPolicy(path)
+	if want := (ntconfine.Policy{ExecPaths: []string{path}, Speaker: true}); !reflect.DeepEqual(pol, want) {
+		t.Fatalf("%+v", pol)
+	}
+	text := ntconfine.HelperPolicy(pol)
+	if !strings.Contains(text, "(deny default)") || !strings.Contains(text, "com.apple.audio.audiohald") {
+		t.Fatal(text)
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "(allow") {
+			continue
+		}
+		if strings.Contains(line, "network") || strings.Contains(line, "/opt/homebrew") || strings.Contains(line, "/usr/local") {
+			t.Errorf("grants too much: %s", line)
+		}
+		if strings.Contains(line, "file-write") && !strings.Contains(line, "/dev/null") {
+			t.Errorf("grants a write: %s", line)
+		}
 	}
 }
 

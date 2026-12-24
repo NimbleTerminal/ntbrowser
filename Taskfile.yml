@@ -9,6 +9,7 @@ env:
 vars:
   EXE: '{{if eq OS "windows"}}.exe{{end}}'
   RACE: '{{if eq OS "darwin"}}-race{{end}}' # needs cgo on Linux
+  SOUND_CGO: '{{if eq OS "darwin"}}1{{else}}0{{end}}' # ntbrowser-sound plays through C code, on macOS only
   WASM_PKGS: ./devtools ./dom ./jsvm ./loop ./netpolicy ./subres ./profile ./content ./hls
   GOLANGCI_LINT: github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
@@ -38,7 +39,7 @@ tasks:
       - task: fuzz
 
   fmt-check:
-    desc: Check Go formatting in both modules without changing files
+    desc: Check Go formatting in all modules without changing files
     cmds:
       - |
         set -eu
@@ -49,28 +50,32 @@ tasks:
         fi
 
   go-tidy-check:
-    desc: Check dependency files in both modules without changing them
+    desc: Check dependency files in all modules without changing them
     cmds:
       - go mod tidy -diff
       - go -C cmd/ntbrowser-media mod tidy -diff
+      - go -C cmd/ntbrowser-sound mod tidy -diff
 
   go-verify:
-    desc: Verify downloaded dependencies in both modules
+    desc: Verify downloaded dependencies in all modules
     cmds:
       - go mod verify
       - go -C cmd/ntbrowser-media mod verify
+      - go -C cmd/ntbrowser-sound mod verify
 
   lint:
-    desc: Run golangci-lint (.golangci.yml) in both modules
+    desc: Run golangci-lint (.golangci.yml) in all modules
     cmds:
       - go run {{.GOLANGCI_LINT}} run ./...
       - cd cmd/ntbrowser-media && go run {{.GOLANGCI_LINT}} run -c ../../.golangci.yml ./...
+      - cd cmd/ntbrowser-sound && CGO_ENABLED={{.SOUND_CGO}} go run {{.GOLANGCI_LINT}} run -c ../../.golangci.yml ./...
 
   vuln:
-    desc: Check both modules against the Go vulnerability database (needs network)
+    desc: Check all modules against the Go vulnerability database (needs network)
     cmds:
       - go run {{.GOVULNCHECK}} ./...
       - go -C cmd/ntbrowser-media run {{.GOVULNCHECK}} ./...
+      - CGO_ENABLED={{.SOUND_CGO}} go -C cmd/ntbrowser-sound run {{.GOVULNCHECK}} ./...
 
   fuzz:
     desc: 'Fuzz every parser of untrusted input, DURATION each (default 15s)'
@@ -110,12 +115,19 @@ tasks:
       - go build -mod=readonly -o bin/ntbrowser{{.EXE}} ./cmd/ntbrowser
       - go build -mod=readonly -o bin/glynx{{.EXE}} ./cmd/glynx
       - cd cmd/ntbrowser-media && go build -mod=readonly -o ../../bin/ntbrowser-media{{.EXE}} .
+      - cd cmd/ntbrowser-sound && CGO_ENABLED={{.SOUND_CGO}} go build -mod=readonly -o ../../bin/ntbrowser-sound{{.EXE}} .
 
   test:
     desc: Run the test suite under the race detector
     cmds:
       - go test {{.RACE}} -count=1 ./...
       - cd cmd/ntbrowser-media && go test {{.RACE}} -count=1 .
+      - cd cmd/ntbrowser-sound && CGO_ENABLED={{.SOUND_CGO}} go test {{.RACE}} -count=1 -parallel 8 .
+
+  test-speaker:
+    desc: Play silence through the real sound helper in its sandbox (macOS, needs a sound device)
+    cmds:
+      - cd cmd/ntbrowser-sound && CGO_ENABLED=1 NTBROWSER_TEST_SPEAKER=1 go test -count=1 -run TestRealSpeaker -v .
 
   test-media:
     desc: Play video and HLS streams through the real helper in its sandbox (needs libmpv and ffmpeg)
@@ -136,10 +148,11 @@ tasks:
       - go test -count=1 -tags nocjk ./loop
 
   notices:
-    desc: Regenerate THIRD_PARTY_NOTICES.md from the modules the binary links
+    desc: Regenerate each THIRD_PARTY_NOTICES.md from the modules its program links
     cmds:
       - go run ./internal/tools/notices > THIRD_PARTY_NOTICES.md
       - go run ./internal/tools/notices -media > cmd/ntbrowser-media/THIRD_PARTY_NOTICES.md
+      - go run ./internal/tools/notices -sound > cmd/ntbrowser-sound/THIRD_PARTY_NOTICES.md
 
   notices-check:
     desc: Check generated notices without modifying tracked files
@@ -149,12 +162,15 @@ tasks:
       - cmp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
       - go run ./internal/tools/notices -media > dist/MEDIA_NOTICES.md
       - cmp cmd/ntbrowser-media/THIRD_PARTY_NOTICES.md dist/MEDIA_NOTICES.md
+      - go run ./internal/tools/notices -sound > dist/SOUND_NOTICES.md
+      - cmp cmd/ntbrowser-sound/THIRD_PARTY_NOTICES.md dist/SOUND_NOTICES.md
 
   vet:
-    desc: Run go vet in both modules
+    desc: Run go vet in all modules
     cmds:
       - go vet ./...
       - go -C cmd/ntbrowser-media vet ./...
+      - CGO_ENABLED={{.SOUND_CGO}} go -C cmd/ntbrowser-sound vet ./...
 
   test-sandbox-linux:
     desc: Run the sandbox tests on a Linux kernel in Docker

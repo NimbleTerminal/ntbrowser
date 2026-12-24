@@ -105,3 +105,10 @@ func TestHelperIsConfined(t *testing.T) {
 		}
 	}
 }
+
+// The status line says why streams are silent.
+func TestMissingSpeaker(t *testing.T) {
+	if path, err := SpeakerPath(); err == nil || err.Error() != "ntbrowser-sound is missing" {
+		t.Fatalf("%q, %v", path, err)
+	}
+}

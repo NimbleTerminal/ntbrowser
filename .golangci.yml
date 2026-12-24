@@ -1,5 +1,5 @@
 # ntbrowser - Copyright (c) 2026 Neomantra Corp.
-# golangci-lint v2; `task lint` runs it in both modules.
+# golangci-lint v2; `task lint` runs it in all modules.
 version: "2"
 linters:
   settings:

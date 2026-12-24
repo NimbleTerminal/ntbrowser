@@ -25,7 +25,7 @@ const SandboxedArg = "--sandboxed"
 // StageArg is the hidden first argument of the Linux helper stage.
 const StageArg = ntconfine.StageArg
 
-// Helper is the running media helper. Conn is the main process's end of the
+// Helper is a running helper: the media helper or the speaker. Conn is the main process's end of the
 // socket; its descriptor is carried across the macOS re-exec.
 type Helper = ntconfine.Helper
 
@@ -73,6 +73,38 @@ func mediaHelperPolicy(helper, tempDir string) ntconfine.Policy {
 		}
 	}
 	return pol
+}
+
+// SpeakerPath is ntbrowser-sound beside this executable.
+func SpeakerPath() (string, error) {
+	path, err := ntconfine.ResolveSibling("ntbrowser-sound")
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("ntbrowser-sound is missing")
+	}
+	return path, err
+}
+
+// StartSpeaker starts the program that plays sound, as StartHelper starts the
+// decoder. It is never started unconfined, whatever the profile's enforcement
+// says: without it streams are silent, which is a small loss.
+func StartSpeaker(path string) (*Helper, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, errors.New("sound works only on macOS so far")
+	}
+	if !Available() {
+		return nil, ErrUnavailable
+	}
+	h, err := ntconfine.StartHelper(ntconfine.HelperConfig{Policy: speakerPolicy(path), WorkerPath: path})
+	if errors.Is(err, ntconfine.ErrUnavailable) {
+		return nil, ErrUnavailable
+	}
+	return h, err
+}
+
+// speakerPolicy lets the program run and play sound. It is not made from
+// ntconfine.DefaultPolicy, which adds folders with libraries.
+func speakerPolicy(path string) ntconfine.Policy {
+	return ntconfine.Policy{ExecPaths: []string{path}, Speaker: true}
 }
 
 // KillHelper ends a helper by process id, for a process that holds no Helper.

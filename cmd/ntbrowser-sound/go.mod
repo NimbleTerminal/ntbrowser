@@ -9,6 +9,8 @@ require (
 )
 
 require (
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	nimbleterminal.dev/ntconfine v0.5.0 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.5.0 // indirect
 	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0 // indirect
