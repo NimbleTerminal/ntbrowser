@@ -76,7 +76,8 @@ func newRunner() *runner { return &runner{q: make(chan func(), 1024)} }
 
 func (r *runner) post(f func()) { r.q <- f }
 
-// settle runs posted funcs until cond holds or two seconds pass.
+// settle runs posted funcs until cond holds, for as long as patience. cond must
+// not run any itself, as quiet does: settle would wait for one more.
 func (r *runner) settle(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.After(patience)
@@ -85,7 +86,7 @@ func (r *runner) settle(t *testing.T, cond func() bool) {
 		case f := <-r.q:
 			f()
 		case <-deadline:
-			t.Fatal("condition not met within 2s")
+			t.Fatalf("condition not met within %v", patience)
 		}
 	}
 }
@@ -448,7 +449,7 @@ func TestImageCapsAndPixelBudget(t *testing.T) {
 	s.Discover(nil, []string{"a.png"}, nil)
 	r.settle(t, func() bool { return len(s.Images()) == 1 })
 	s.Discover(nil, []string{"big.png", "third.png"}, nil)
-	r.settle(t, func() bool { return ft.hit("https://page.test/big.png") == 1 && r.quiet(50*time.Millisecond) })
+	r.settle(t, func() bool { return !s.Pending() })
 	if ft.hit("https://page.test/third.png") != 0 {
 		t.Fatalf("third image must be ignored past MaxImages: %v", ft.hits)
 	}
@@ -664,7 +665,7 @@ func TestImageByteCapFollowsConfig(t *testing.T) {
 	cfg.MaxImageBytes = len(big)
 	s, r := newTestSession(t, cfg, ft)
 	s.Discover(nil, []string{"a.png"}, nil)
-	r.settle(t, func() bool { return ft.hit("https://page.test/a.png") == 1 && r.quiet(50*time.Millisecond) })
+	r.settle(t, func() bool { return !s.Pending() })
 	if s.Images()["a.png"] != nil || !strings.Contains(strings.Join(s.Warnings(), "\n"), "over") {
 		t.Fatalf("image over the byte cap was kept: %v", s.Warnings())
 	}
