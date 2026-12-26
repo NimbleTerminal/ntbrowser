@@ -1808,7 +1808,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## nimbleterminal.dev/ntconfine v0.4.0
+## nimbleterminal.dev/ntconfine v0.5.0
 
 ```
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
@@ -2512,7 +2512,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-## nimbleterminal.dev/ntconfine/pkg/confine v0.4.1-0.20261215032301-16898ad98e11
+## nimbleterminal.dev/ntconfine/pkg/confine v0.5.0
 
 ```
 MIT License
@@ -3730,7 +3730,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntmediabox v0.5.0
+## nimbleterminal.dev/ntmediabox v0.6.0
 
 ```
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
@@ -4434,7 +4434,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.5.0
+## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0
 
 ```
 MIT License
