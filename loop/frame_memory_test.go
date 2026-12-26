@@ -21,8 +21,13 @@ import (
 // time, the page's own band and a player's frames fit ntbrowser's heap budget,
 // measured and judged as the heap guard does: what is allocated during a
 // collection counts, the more the slower the machine, so the heap may be over
-// the budget for less than the grace.
+// the budget for less than the grace. Under the race detector a slow machine can
+// stay over it for longer, which says nothing about the program: task
+// test-nocjk runs this one without it.
 func TestFourLargeFramesFitTheBudget(t *testing.T) {
+	if raceDetector {
+		t.Skip("measures memory, which the race detector changes")
+	}
 	const budget, grace, repaints = 256 << 20, time.Second, 8
 	size := jsvm.MaxFrameSize
 	ctx, cancel := context.WithCancel(context.Background())
