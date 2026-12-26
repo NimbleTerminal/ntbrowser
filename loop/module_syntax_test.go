@@ -32,7 +32,7 @@ func TestDynamicImportBlockedWhenExternalScriptsOff(t *testing.T) {
 	}
 	</script><script>console.log("later script ran")</script>`, "https://example.test/", nil)
 	var logs []LogMsg
-	sawRejected, sawLater := false, false
+	sawRejected, sawLater, sawFrame := false, false, false // the first frame may come before the lines
 	waitFor(t, sink, func(m tea.Msg) bool {
 		lm, ok := m.(LogMsg)
 		if ok {
@@ -44,9 +44,11 @@ func TestDynamicImportBlockedWhenExternalScriptsOff(t *testing.T) {
 				sawLater = true
 			}
 		}
-		return sawRejected && sawLater
+		if f, ok := m.(FrameMsg); ok && f.Result != nil {
+			sawFrame = true
+		}
+		return sawRejected && sawLater && sawFrame
 	})
-	waitFor(t, sink, func(m tea.Msg) bool { f, ok := m.(FrameMsg); return ok && f.Result != nil })
 	for _, lm := range logs {
 		if strings.Contains(lm.Line, "SyntaxError") {
 			t.Fatalf("dynamic import reported as SyntaxError: %+v", lm)

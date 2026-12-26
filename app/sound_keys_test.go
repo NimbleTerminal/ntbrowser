@@ -111,11 +111,14 @@ func TestSoundKeys(t *testing.T) {
 func TestSoundKeysInEveryPlace(t *testing.T) {
 	t.Parallel()
 	const script = logVolume + `v.muted = true;`
+	// Waited for before the click, which would take it for its own effect.
+	const mutedItself = "volume true 1"
 	places := map[string]func(t *testing.T) *liveRig{
 		"in a page": func(t *testing.T) *liveRig {
 			site := newVideoSite(t)
 			site.page("/", element("/live.m3u8", script))
 			r := liveSound(t, liveProfile(), site.URL+"/")
+			r.log(mutedItself)
 			r.click("v")
 			return r
 		},
@@ -124,6 +127,7 @@ func TestSoundKeysInEveryPlace(t *testing.T) {
 			other.page("/embed", element("/live.m3u8", script))
 			site.page("/", framed("f", other.URL+"/embed"))
 			r := liveSound(t, liveProfile(), site.URL+"/")
+			r.log(mutedItself)
 			r.click("f")
 			return r
 		},
@@ -131,6 +135,7 @@ func TestSoundKeysInEveryPlace(t *testing.T) {
 			site := newVideoSite(t)
 			site.page("/", element("/live.m3u8", script))
 			r := liveSound(t, liveProfile(), site.URL+"/")
+			r.log(mutedItself)
 			r.click("v")
 			r.playing()
 			r.key(keyEnter)
@@ -154,7 +159,6 @@ func TestSoundKeysInEveryPlace(t *testing.T) {
 			r.playing()
 			r.until("the stream", func() bool { return strings.HasPrefix(r.line(), "● LIVE") })
 			if r.m.player.element != nil { // the page has muted it
-				r.log("volume true 1")
 				r.heard(0)
 				r.key(keyMute)
 				r.log("volume false 1")
@@ -335,9 +339,9 @@ func TestUnmuteReachesTheElement(t *testing.T) {
 		site.page("/", element("/live.m3u8", logVolume+`v.muted = true; v.volume = 0; let n = 0;
 v.addEventListener('volumechange', () => { if (!v.muted && ++n === 1) setTimeout(() => { v.muted = true }, 50) })`))
 		r := liveSound(t, liveProfile(), site.URL+"/")
+		r.log("volume true 0") // before the click, which would take it for its own effect
 		r.click("v")
 		r.playing()
-		r.log("volume true 0")
 		for range 2 {
 			r.until("the page's mute", func() bool { return strings.HasSuffix(r.line(), "muted by the page · m for sound") })
 			r.heard(0)

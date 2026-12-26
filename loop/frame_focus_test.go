@@ -457,11 +457,19 @@ func TestLeaveFrameWithAFullInbox(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	settle(t, l, "f")
+	left := false
 	onLoop(l, func() {
-		if l.page.frameFocus != 0 || child.page.Sandbox.Active() != 0 {
-			t.Error("the iframe still has the keys, or a control in it the focus")
+		if l.page.frameFocus != 0 {
+			t.Error("the iframe still has the keys")
 		}
 	})
+	// The iframe's own loop lets go of the focus when its turn comes.
+	for deadline := time.Now().Add(patience); !left && time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		onLoop(l, func() { left = child.page.Sandbox.Active() == 0 })
+	}
+	if !left {
+		t.Error("a control in the iframe still has the focus")
+	}
 }
 
 // Tab leaves an iframe whose scripts were stopped. Its page goes on.
