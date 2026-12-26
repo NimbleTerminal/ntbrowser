@@ -333,7 +333,7 @@ func framesWith(t *testing.T, frames profile.Frames, page string) (*Loop, chanSi
 	p := testProfile.WithVideo()
 	p.Frames = frames
 	sink := make(chanSink, 256)
-	l := New(ctx, Config{Profile: p, Width: 400, MinFrame: time.Millisecond}, sink)
+	l := New(ctx, Config{Profile: p, Script: jsvm.Config{Slice: patience}, Width: 400, MinFrame: time.Millisecond}, sink)
 	go l.Run()
 	l.LoadPage(page, "https://example.test/", nil)
 	return l, sink

@@ -16,6 +16,9 @@ func eventSandbox(t *testing.T, cfg Config) (*Sandbox, *nopHost) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if cfg.Slice == 0 {
+		cfg.Slice = patientSlice
+	}
 	h := &nopHost{}
 	s := New(cfg, tree, h)
 	t.Cleanup(s.Close)

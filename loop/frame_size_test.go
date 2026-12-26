@@ -27,7 +27,7 @@ func framesLoop(t *testing.T, width int) (*Loop, chanSink) {
 	p.Frames = profile.FramesOrigin
 	p.FrameDOM = "same-origin"
 	sink := make(chanSink, 256)
-	l := New(ctx, Config{Profile: p, Width: width, MinFrame: time.Millisecond}, sink)
+	l := New(ctx, Config{Profile: p, Script: jsvm.Config{Slice: patience}, Width: width, MinFrame: time.Millisecond, PaintDeadline: patience}, sink)
 	go l.Run()
 	return l, sink
 }

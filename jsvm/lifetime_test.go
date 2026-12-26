@@ -129,7 +129,7 @@ func TestFocusRoutesKeydown(t *testing.T) {
 // wrappers are collected, so a create-and-drop loop cannot pin the budget.
 func TestCreatedButNeverInsertedNodesAreReleased(t *testing.T) {
 	tree, _ := dom.Parse(strings.NewReader("<body></body>"), dom.Limits{Nodes: 60})
-	s := New(Config{}, tree, &nopHost{})
+	s := New(Config{Slice: patientSlice}, tree, &nopHost{})
 	// 500 creations against a 60-node budget only pass if the bridge's forced
 	// collection reclaims dropped wrappers along the way.
 	if err := s.Eval("churn.js", `for (let i = 0; i < 500; i++) { document.createElement("div"); }`); err != nil {

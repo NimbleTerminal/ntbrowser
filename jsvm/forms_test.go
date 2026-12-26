@@ -6,12 +6,15 @@ package jsvm
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
-// formSandbox is for tests of what a script does, not of how long it may take:
-// a slow machine can need more than the default slice.
+// patientSlice is the time limit of scripts in tests that are about something
+// else: under the race detector on a slow machine, the default stops them.
+const patientSlice = 5 * time.Second
+
 func formSandbox(t *testing.T, src string) (*Sandbox, *dom.Tree, *nopHost) {
 	t.Helper()
 	tree, err := dom.Parse(strings.NewReader(src), dom.Limits{})
@@ -19,7 +22,7 @@ func formSandbox(t *testing.T, src string) (*Sandbox, *dom.Tree, *nopHost) {
 		t.Fatal(err)
 	}
 	h := &nopHost{}
-	return New(Config{Slice: patience}, tree, h), tree, h
+	return New(Config{Slice: patientSlice}, tree, h), tree, h
 }
 
 func evalString(t *testing.T, s *Sandbox, src string) string {

@@ -158,8 +158,7 @@ func TestInlineKeys(t *testing.T) {
 					r.key(next)
 					return false
 				})
-				r.key(keyEnter)
-				r.log("b clicked")
+				r.pressLog(keyEnter, "b clicked") // again, if the page was being repainted
 				if !p.playing || !p.inline() || r.m.player != p {
 					t.Error("the video does not play on")
 				}

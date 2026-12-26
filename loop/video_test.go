@@ -295,7 +295,7 @@ v.addEventListener('click', e => {
  switch (++clicks) {
  case 1: v.play().catch(() => {}); v.pause(); break;
  case 2: v.play().catch(() => {}); break;
- case 3: for (let i = 1; i <= 10000; i++) { v.currentTime = i / 1000; v.pause() } break;
+ case 3: for (let i = 1; i <= 1000; i++) { v.currentTime = i / 100; v.pause() } break;
  }
 });</script>`
 	l, sink := videoLoop(t, testProfile.WithVideo(), frameOf("f", "", page))

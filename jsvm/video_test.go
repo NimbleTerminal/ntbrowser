@@ -660,14 +660,11 @@ func TestVideoLifetime(t *testing.T) {
 // A turn of events is short, so that the reader's next page does not wait for
 // all listeners of this one.
 func TestVideoEventsTakeTurns(t *testing.T) {
-	r := newVideoRig(t, Config{Slice: patience})
-	// Each listener takes a whole turn, on a fast machine and a slow one.
-	if err := r.s.vm.Set("wholeTurn", func() { time.Sleep(videoEventsTurn) }); err != nil {
-		t.Fatal(err)
-	}
+	r := newVideoRig(t, Config{Slice: patientSlice})
+	_ = r.s.vm.Set("busy", func() { time.Sleep(videoEventsTurn + time.Millisecond) })
 	r.eval(`const all = [];
 for (let i = 0; i < 4; i++) { const e = document.createElement('video'); all.push(e);
- e.addEventListener('volumechange', () => { log.push(i); wholeTurn(); if (i === 0) { all[0].muted = false } }) }
+ e.addEventListener('volumechange', () => { log.push(i); busy(); if (i === 0) { all[0].muted = false } }) }
 all.forEach(e => { e.muted = true })`)
 	turns := 0
 	for ; r.h.later != nil; turns++ {

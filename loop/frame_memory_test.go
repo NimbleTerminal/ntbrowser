@@ -21,9 +21,9 @@ import (
 // time, the page's own band and a player's frames fit ntbrowser's heap budget,
 // measured and judged as the heap guard does: what is allocated during a
 // collection counts, the more the slower the machine, so the heap may be over
-// the budget for less than the grace. Under the race detector a slow machine can
-// stay over it for longer, which says nothing about the program: task
-// test-nocjk runs this one without it.
+// the budget for less than the grace. Under the race detector a slow machine
+// paints so slowly that pictures miss their deadline and garbage piles up, which
+// says nothing about the program: task test runs this one without it.
 func TestFourLargeFramesFitTheBudget(t *testing.T) {
 	if raceDetector {
 		t.Skip("measures memory, which the race detector changes")
@@ -51,7 +51,7 @@ func TestFourLargeFramesFitTheBudget(t *testing.T) {
 			}
 		}
 	}()
-	l := New(ctx, Config{Profile: p, Width: size.X, Script: jsvm.Config{Slice: 5 * time.Second, HeapBudget: budget, HeapGrace: grace}}, sink)
+	l := New(ctx, Config{Profile: p, PaintDeadline: patience, Width: size.X, Script: jsvm.Config{Slice: 5 * time.Second, HeapBudget: budget, HeapGrace: grace}}, sink)
 	go l.Run()
 	child := `<style>body{margin:0}</style>` + strings.Repeat("<p>Some text of a page, which takes room for its glyphs and its layout</p>", 300) + `<script>let n = 0;
 setInterval(() => { document.body.style.background = n++ % 2 ? '#123' : '#321' }, 16)</script>`

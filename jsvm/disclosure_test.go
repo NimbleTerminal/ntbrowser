@@ -16,7 +16,7 @@ func disclosureSandbox(t *testing.T) (*Sandbox, *messageHost) {
 		t.Fatal(err)
 	}
 	h := &messageHost{tasks: map[int]sobek.Callable{}}
-	s := New(Config{}, tree, h)
+	s := New(Config{Slice: patientSlice}, tree, h)
 	t.Cleanup(s.Close)
 	return s, h
 }
