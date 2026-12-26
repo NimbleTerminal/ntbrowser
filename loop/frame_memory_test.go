@@ -19,9 +19,11 @@ import (
 
 // Four iframes of the largest size (jsvm.MaxFrameSize) that repaint all the
 // time, the page's own band and a player's frames fit ntbrowser's heap budget,
-// measured as the heap guard measures it.
+// measured and judged as the heap guard does: what is allocated during a
+// collection counts, the more the slower the machine, so the heap may be over
+// the budget for less than the grace.
 func TestFourLargeFramesFitTheBudget(t *testing.T) {
-	const budget, repaints = 256 << 20, 8
+	const budget, grace, repaints = 256 << 20, time.Second, 8
 	size := jsvm.MaxFrameSize
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -33,7 +35,7 @@ func TestFourLargeFramesFitTheBudget(t *testing.T) {
 		for {
 			select {
 			case m := <-sink:
-				if log, ok := m.(LogMsg); ok && strings.Contains(log.Line, "heap budget") {
+				if log, ok := m.(LogMsg); ok && strings.Contains(log.Line, "scripting disabled") {
 					select {
 					case guard <- log.Line:
 					default:
@@ -44,7 +46,7 @@ func TestFourLargeFramesFitTheBudget(t *testing.T) {
 			}
 		}
 	}()
-	l := New(ctx, Config{Profile: p, Width: size.X, Script: jsvm.Config{Slice: 5 * time.Second, HeapBudget: budget}}, sink)
+	l := New(ctx, Config{Profile: p, Width: size.X, Script: jsvm.Config{Slice: 5 * time.Second, HeapBudget: budget, HeapGrace: grace}}, sink)
 	go l.Run()
 	child := `<style>body{margin:0}</style>` + strings.Repeat("<p>Some text of a page, which takes room for its glyphs and its layout</p>", 300) + `<script>let n = 0;
 setInterval(() => { document.body.style.background = n++ % 2 ? '#123' : '#321' }, 16)</script>`
@@ -70,12 +72,26 @@ setInterval(() => { document.body.style.background = n++ % 2 ? '#123' : '#321' }
 		shown[i] = map[uint64]bool{}
 	}
 	var most uint64
+	var over time.Time // since when the heap has been over the budget
 	// This is a lot of work for a slow machine, so patience is for each picture.
 	pictures := 0
 	for deadline := time.Now().Add(patience); ; time.Sleep(5 * time.Millisecond) {
 		runtime.GC()
 		metrics.Read(sample)
-		most = max(most, sample[0].Value.Uint64())
+		heap := sample[0].Value.Uint64()
+		most = max(most, heap)
+		if heap <= budget {
+			over = time.Time{}
+		} else if over.IsZero() {
+			over = time.Now()
+		} else if time.Since(over) >= grace {
+			t.Errorf("%d MiB of heap, over the budget of %d MiB for %v", heap>>20, budget>>20, grace)
+		}
+		select {
+		case line := <-guard: // no more pictures come
+			t.Error(line)
+		default:
+		}
 		done := true
 		onLoop(l, func() {
 			for i := range 4 {
@@ -87,7 +103,7 @@ setInterval(() => { document.body.style.background = n++ % 2 ? '#123' : '#321' }
 				done = done && len(shown[i]) >= repaints
 			}
 		})
-		if done || t.Failed() {
+		if done && over.IsZero() || t.Failed() {
 			break
 		}
 		if n := len(shown[0]) + len(shown[1]) + len(shown[2]) + len(shown[3]); n > pictures {
@@ -98,15 +114,7 @@ setInterval(() => { document.body.style.background = n++ % 2 ? '#123' : '#321' }
 			t.Fatalf("no new picture for %v; shown: %d %d %d %d", patience, len(shown[0]), len(shown[1]), len(shown[2]), len(shown[3]))
 		}
 	}
-	select {
-	case line := <-guard:
-		t.Error(line)
-	default:
-	}
 	t.Logf("at most %d MiB", most>>20)
-	if most > budget {
-		t.Errorf("%d MiB of heap, the budget is %d MiB", most>>20, budget>>20)
-	}
 }
 
 // An iframe's document paints no pictures that its page, being slower, would
