@@ -70,6 +70,8 @@ setInterval(() => { document.body.style.background = n++ % 2 ? '#123' : '#321' }
 		shown[i] = map[uint64]bool{}
 	}
 	var most uint64
+	// This is a lot of work for a slow machine, so patience is for each picture.
+	pictures := 0
 	for deadline := time.Now().Add(patience); ; time.Sleep(5 * time.Millisecond) {
 		runtime.GC()
 		metrics.Read(sample)
@@ -88,8 +90,12 @@ setInterval(() => { document.body.style.background = n++ % 2 ? '#123' : '#321' }
 		if done || t.Failed() {
 			break
 		}
+		if n := len(shown[0]) + len(shown[1]) + len(shown[2]) + len(shown[3]); n > pictures {
+			pictures = n
+			deadline = time.Now().Add(patience)
+		}
 		if time.Now().After(deadline) {
-			t.Fatalf("pictures shown: %d %d %d %d", len(shown[0]), len(shown[1]), len(shown[2]), len(shown[3]))
+			t.Fatalf("no new picture for %v; shown: %d %d %d %d", patience, len(shown[0]), len(shown[1]), len(shown[2]), len(shown[3]))
 		}
 	}
 	select {
