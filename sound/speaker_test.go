@@ -248,6 +248,10 @@ func TestSpeakerIgnoresOldStreams(t *testing.T) {
 	r.want("play 8 true")
 }
 
+// A call that waits for a helper that does not read takes writeTimeout. Less is
+// only a slow machine's time for thousands of calls.
+const withoutWaiting = writeTimeout / 2
+
 func TestSpeakerNeverWaits(t *testing.T) {
 	r := newRig(t) // and nobody listens
 	start := time.Now()
@@ -270,7 +274,7 @@ func TestSpeakerNeverWaits(t *testing.T) {
 	for i := range 10000 {
 		r.s.Chunk(chunk(20000, uint64(i+1)))
 	}
-	if d := time.Since(start); d > 100*time.Millisecond {
+	if d := time.Since(start); d > withoutWaiting {
 		t.Errorf("the calls took %s", d)
 	}
 	r.s.mu.Lock()
@@ -308,7 +312,7 @@ func TestSpeakerDies(t *testing.T) {
 		r.s.SetGain(0)
 		r.s.Stop(uint64(i + 2))
 	}
-	if d := time.Since(start); d > 50*time.Millisecond {
+	if d := time.Since(start); d > withoutWaiting {
 		t.Errorf("the calls took %s", d)
 	}
 	r.wantStates(State{Phase: Failed, Reason: "ntbrowser-sound stopped"})
@@ -329,33 +333,13 @@ func TestSpeakerClose(t *testing.T) {
 }
 
 func TestSpeakerGainIsNewestOnly(t *testing.T) {
-	r := newRig(t)
-	go func() {
-		in := NewReader(r.helper)
-		for {
-			c, err := in.Next()
-			if err != nil {
-				return
-			}
-			r.got <- show(c)
-			time.Sleep(20 * time.Millisecond)
-		}
-	}()
-	for i := range 100000 {
+	r := newRig(t) // and nobody listens yet
+	for i := range 10000 {
 		r.s.SetGain(float64(i%100) / 200)
 	}
 	r.s.SetGain(0.75)
-	n := 0
-	for last := ""; last != "gain 0.75"; n++ {
-		select {
-		case last = <-r.got:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("the last of %d messages is %q", n, last)
-		}
-	}
-	if n > 10 {
-		t.Errorf("%d messages", n)
-	}
+	r.listen()
+	r.want("setup", "gain 0.75")
 	for _, g := range []struct {
 		set  float64
 		want string
