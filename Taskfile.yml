@@ -123,7 +123,7 @@ tasks:
       - go test {{.RACE}} -count=1 ./...
       - go test -count=1 -run '^TestFourLargeFramesFitTheBudget$' ./loop # skipped under the race detector
       - cd cmd/ntbrowser-media && go test {{.RACE}} -count=1 .
-      - cd cmd/ntbrowser-sound && CGO_ENABLED={{.SOUND_CGO}} go test {{.RACE}} -count=1 -parallel 8 .
+      - cd cmd/ntbrowser-sound && CGO_ENABLED={{.SOUND_CGO}} go test {{.RACE}} -count=1 .
 
   test-speaker:
     desc: Play silence through the real sound helper in its sandbox (macOS, needs a sound device)

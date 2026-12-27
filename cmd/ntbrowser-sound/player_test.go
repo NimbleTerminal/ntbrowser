@@ -11,6 +11,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"nimbleterminal.dev/ntbrowser/sound"
@@ -18,6 +19,16 @@ import (
 )
 
 const ms = time.Millisecond
+
+// inTime runs a subtest in simulated time. In real time it would measure how
+// well the machine keeps time, not the player: one that stands still for 60 ms
+// looks like sound that is late.
+func inTime(t *testing.T, name string, test func(t *testing.T)) {
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, test)
+	})
+}
 
 // hold is a moment at which the picture stops for a while. A negative length
 // skips pictures instead.
@@ -142,7 +153,7 @@ func (r *rig) play(s *video) {
 	s.started = time.Now()
 	for tick := 0; ; tick++ {
 		now := s.started.Add(time.Duration(tick) * time.Second / 30)
-		time.Sleep(time.Until(now))
+		time.Sleep(time.Until(now) + time.Duration(tick*7%5)*ms) // no timer is exact
 		at, state := s.position(now)
 		picture := at / (40 * ms) * (40 * ms) // 25 pictures a second
 		for next < soundTo && next <= picture+sound.Lead {
@@ -279,8 +290,7 @@ func TestPlayerInStep(t *testing.T) {
 		{250 * ms, 0}, {250 * ms, 160 * ms}, {250 * ms, 400 * ms},
 		{700 * ms, 160 * ms},
 	} {
-		t.Run(c.device.String()+" with "+c.delay.String(), func(t *testing.T) {
-			t.Parallel()
+		inTime(t, c.device.String()+" with "+c.delay.String(), func(t *testing.T) {
 			r := newRig(t, c.delay, newCollector(c.device))
 			s := &video{gen: 1, length: 4 * time.Second}
 			r.play(s)
@@ -309,8 +319,7 @@ func TestPlayerInStep(t *testing.T) {
 func TestPlayerStaysInStep(t *testing.T) {
 	t.Parallel()
 	for name, chunk := range chunks {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		inTime(t, name, func(t *testing.T) {
 			r := newRig(t, 160*ms, newCollector(58*ms))
 			s := &video{gen: 1, length: 12 * time.Second, chunk: chunk}
 			r.play(s)
@@ -336,8 +345,7 @@ func TestPlayerStartsInStep(t *testing.T) {
 	t.Parallel()
 	for name, chunk := range chunks {
 		for _, from := range []time.Duration{0, 7 * ms, 14 * ms, 31 * ms} {
-			t.Run(name+" from "+from.String(), func(t *testing.T) {
-				t.Parallel()
+			inTime(t, name+" from "+from.String(), func(t *testing.T) {
 				r := newRig(t, 160*ms, newCollector(58*ms))
 				s := &video{gen: 1, length: 1500 * ms, soundFrom: from, chunk: chunk}
 				r.play(s)
@@ -360,8 +368,7 @@ func TestPlayerStartsInStep(t *testing.T) {
 func TestPlayerLateTrack(t *testing.T) {
 	t.Parallel()
 	for _, delay := range []time.Duration{58 * ms, 250 * ms} {
-		t.Run(delay.String(), func(t *testing.T) {
-			t.Parallel()
+		inTime(t, delay.String(), func(t *testing.T) {
 			r := newRig(t, 160*ms, newCollector(delay))
 			s := &video{gen: 1, length: 2 * time.Second, soundFrom: 500 * ms}
 			r.play(s)
@@ -379,8 +386,7 @@ func TestPlayerLateTrack(t *testing.T) {
 func TestPlayerCorrects(t *testing.T) {
 	t.Parallel()
 	for name, length := range map[string]time.Duration{"too early": 150 * ms, "too late": -150 * ms} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		inTime(t, name, func(t *testing.T) {
 			r := newRig(t, 160*ms, newCollector(58*ms))
 			// The picture stops, or jumps, and nobody says so.
 			s := &video{gen: 1, length: 7 * time.Second, holds: []hold{{at: 2 * time.Second, length: length, say: ntmediabox.Playing}}}
@@ -415,40 +421,41 @@ func TestPlayerCorrects(t *testing.T) {
 
 func TestPlayerHolds(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, 160*ms, newCollector(58*ms))
-	s := &video{gen: 1, length: 9 * time.Second, holds: []hold{
-		{at: 1 * time.Second, length: 2 * time.Second, say: ntmediabox.Paused},
-		{at: 4600 * ms, length: 400 * ms, say: ntmediabox.Buffering},
-	}}
-	r.play(s)
-	time.Sleep(200 * ms)
-	got := r.pieces(s, 160*ms)
-	if len(got) < 3 {
-		t.Fatal(got)
-	}
-	for i, h := range s.holds {
-		if quiet := got[i+1].from.Sub(got[i].to); (quiet - h.length).Abs() > 50*ms {
-			t.Errorf("silence for %s during a stop of %s", quiet, h.length)
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, 160*ms, newCollector(58*ms))
+		s := &video{gen: 1, length: 9 * time.Second, holds: []hold{
+			{at: 1 * time.Second, length: 2 * time.Second, say: ntmediabox.Paused},
+			{at: 4600 * ms, length: 400 * ms, say: ntmediabox.Buffering},
+		}}
+		r.play(s)
+		time.Sleep(200 * ms)
+		got := r.pieces(s, 160*ms)
+		if len(got) < 3 {
+			t.Fatal(got)
 		}
-	}
-	t.Log(got)
-	for _, p := range got {
-		// The device plays what it already has after the picture has stopped.
-		p.wantInStep(t, 80*ms)
-		p.wantInStepIn(t, 50*ms, 0, 800*ms)
-		p.wantInStepIn(t, 50*ms, 4*time.Second, 4400*ms)
-		p.wantInStepIn(t, 50*ms, 7600*ms, time.Hour)
-	}
-	if last := got[len(got)-1]; last.end < 8990*ms {
-		t.Errorf("the last sound is of %s", last.end)
-	}
-	r.noGaps()
+		for i, h := range s.holds {
+			if quiet := got[i+1].from.Sub(got[i].to); (quiet - h.length).Abs() > 50*ms {
+				t.Errorf("silence for %s during a stop of %s", quiet, h.length)
+			}
+		}
+		t.Log(got)
+		for _, p := range got {
+			// The device plays what it already has after the picture has stopped.
+			p.wantInStep(t, 80*ms)
+			p.wantInStepIn(t, 50*ms, 0, 800*ms)
+			p.wantInStepIn(t, 50*ms, 4*time.Second, 4400*ms)
+			p.wantInStepIn(t, 50*ms, 7600*ms, time.Hour)
+		}
+		if last := got[len(got)-1]; last.end < 8990*ms {
+			t.Errorf("the last sound is of %s", last.end)
+		}
+		r.noGaps()
+	})
 }
 
 func TestPlayerPlaysOut(t *testing.T) {
 	t.Parallel()
-	t.Run("two streams", func(t *testing.T) {
-		t.Parallel()
+	inTime(t, "two streams", func(t *testing.T) {
 		r := newRig(t, 160*ms, newCollector(58*ms))
 		one, two := &video{gen: 1, length: 2 * time.Second}, &video{gen: 2, length: 3 * time.Second}
 		r.play(one)
@@ -464,8 +471,7 @@ func TestPlayerPlaysOut(t *testing.T) {
 		}
 		r.noGaps()
 	})
-	t.Run("sound that outlasts the picture", func(t *testing.T) {
-		t.Parallel()
+	inTime(t, "sound that outlasts the picture", func(t *testing.T) {
 		r := newRig(t, 160*ms, newCollector(58*ms))
 		one, two := &video{gen: 1, length: 2 * time.Second, soundTo: 2300 * ms}, &video{gen: 2, length: 2 * time.Second}
 		r.play(one)
@@ -483,8 +489,7 @@ func TestPlayerPlaysOut(t *testing.T) {
 		got[0].wantInStep(t, 50*ms)
 		r.noGaps()
 	})
-	t.Run("a short one", func(t *testing.T) {
-		t.Parallel()
+	inTime(t, "a short one", func(t *testing.T) {
 		r := newRig(t, 160*ms, newCollector(58*ms))
 		s := &video{gen: 1, length: 300 * ms}
 		r.play(s)
@@ -501,44 +506,48 @@ func TestPlayerPlaysOut(t *testing.T) {
 // end all the same, whatever follows.
 func TestPlayerPlaysOutAShortOne(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, 160*ms, newCollector(58*ms))
-	one, two := &video{gen: 1, length: 250 * ms}, &video{gen: 2, length: 2 * time.Second}
-	r.play(one)
-	ended := time.Now()
-	r.play(two)
-	time.Sleep(200 * ms)
-	got := r.pieces(one, 160*ms)
-	if len(got) != 1 || got[0].at > 2*ms || got[0].end < 245*ms || got[0].from.Sub(ended) > 120*ms {
-		t.Errorf("%s, from %s after its end", got, got[0].from.Sub(ended))
-	}
-	got = r.pieces(two, 160*ms)
-	if len(got) != 1 || got[0].at > 300*ms || got[0].end < 1990*ms {
-		t.Fatal(got)
-	}
-	got[0].wantInStep(t, 50*ms)
-	r.noGaps()
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, 160*ms, newCollector(58*ms))
+		one, two := &video{gen: 1, length: 250 * ms}, &video{gen: 2, length: 2 * time.Second}
+		r.play(one)
+		ended := time.Now()
+		r.play(two)
+		time.Sleep(200 * ms)
+		got := r.pieces(one, 160*ms)
+		if len(got) != 1 || got[0].at > 2*ms || got[0].end < 245*ms || got[0].from.Sub(ended) > 120*ms {
+			t.Errorf("%s, from %s after its end", got, got[0].from.Sub(ended))
+		}
+		got = r.pieces(two, 160*ms)
+		if len(got) != 1 || got[0].at > 300*ms || got[0].end < 1990*ms {
+			t.Fatal(got)
+		}
+		got[0].wantInStep(t, 50*ms)
+		r.noGaps()
+	})
 }
 
 func TestPlayerCuts(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, 160*ms, newCollector(58*ms))
-	one, two := &video{gen: 1, length: 2 * time.Second, unended: true}, &video{gen: 2, length: 2 * time.Second}
-	r.play(one)
-	cut := time.Now()
-	r.play(two)
-	time.Sleep(200 * ms)
-	got := r.pieces(one, 160*ms)
-	if len(got) != 1 {
-		t.Fatal(got)
-	}
-	if d := got[0].to.Sub(cut); d > (58+30)*ms {
-		t.Errorf("the old stream is heard for another %s", d)
-	}
-	got = r.pieces(two, 160*ms)
-	if len(got) != 1 || got[0].at > 2*ms {
-		t.Fatal(got)
-	}
-	got[0].wantInStep(t, 50*ms)
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, 160*ms, newCollector(58*ms))
+		one, two := &video{gen: 1, length: 2 * time.Second, unended: true}, &video{gen: 2, length: 2 * time.Second}
+		r.play(one)
+		cut := time.Now()
+		r.play(two)
+		time.Sleep(200 * ms)
+		got := r.pieces(one, 160*ms)
+		if len(got) != 1 {
+			t.Fatal(got)
+		}
+		if d := got[0].to.Sub(cut); d > (58+30)*ms {
+			t.Errorf("the old stream is heard for another %s", d)
+		}
+		got = r.pieces(two, 160*ms)
+		if len(got) != 1 || got[0].at > 2*ms {
+			t.Fatal(got)
+		}
+		got[0].wantInStep(t, 50*ms)
+	})
 }
 
 func (r *rig) waitFor(what string, limit time.Duration, ok func(st sound.State) bool) {
@@ -561,77 +570,81 @@ func failedWith(reason string) func(sound.State) bool {
 
 func TestPlayerDevice(t *testing.T) {
 	t.Parallel()
-	dev := newCollector(58 * ms)
-	r := newRig(t, 160*ms, dev)
-	r.s.Open(1)
-	time.Sleep(50 * ms)
-	if dev.open() {
-		t.Fatal("the device is open before a stream has sound")
-	}
-	r.s.Announce(ntmediabox.AudioState{Gen: 1, Rate: 48000, Channels: 1, MaxFrames: 4096})
-	r.waitFor("playing", time.Second, func(st sound.State) bool { return isPlaying(st) && st.Delay == 58*ms })
-	if !dev.open() {
-		t.Fatal("the device is not open")
-	}
-	r.s.Stop(1)
-	r.waitFor("idle", 1500*ms, func(st sound.State) bool { return st == sound.State{} })
-	if dev.open() {
-		t.Fatal("the device is still open")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		dev := newCollector(58 * ms)
+		r := newRig(t, 160*ms, dev)
+		r.s.Open(1)
+		time.Sleep(50 * ms)
+		if dev.open() {
+			t.Fatal("the device is open before a stream has sound")
+		}
+		r.s.Announce(ntmediabox.AudioState{Gen: 1, Rate: 48000, Channels: 1, MaxFrames: 4096})
+		r.waitFor("playing", time.Second, func(st sound.State) bool { return isPlaying(st) && st.Delay == 58*ms })
+		if !dev.open() {
+			t.Fatal("the device is not open")
+		}
+		r.s.Stop(1)
+		r.waitFor("idle", 1500*ms, func(st sound.State) bool { return st == sound.State{} })
+		if dev.open() {
+			t.Fatal("the device is still open")
+		}
 
-	dev.set(func() { dev.backend = "Null" })
-	s := &video{gen: 2, length: 5 * time.Second}
-	go func() {
-		time.Sleep(1200 * ms)
-		dev.set(func() { dev.backend = "Test" })
-	}()
-	go func() {
-		r.waitFor("failed", 200*ms, failedWith("no sound device"))
-		r.waitFor("playing", 3500*ms, isPlaying)
-	}()
-	r.play(s)
-	time.Sleep(200 * ms)
-	got := r.pieces(s, 160*ms)
-	if len(got) != 1 || got[0].at > 4*time.Second || got[0].end < 4990*ms {
-		t.Fatal(got)
-	}
-	got[0].wantInStep(t, 50*ms)
+		dev.set(func() { dev.backend = "Null" })
+		s := &video{gen: 2, length: 5 * time.Second}
+		go func() {
+			time.Sleep(1200 * ms)
+			dev.set(func() { dev.backend = "Test" })
+		}()
+		go func() {
+			r.waitFor("failed", 200*ms, failedWith("no sound device"))
+			r.waitFor("playing", 3500*ms, isPlaying)
+		}()
+		r.play(s)
+		time.Sleep(200 * ms)
+		got := r.pieces(s, 160*ms)
+		if len(got) != 1 || got[0].at > 4*time.Second || got[0].end < 4990*ms {
+			t.Fatal(got)
+		}
+		got[0].wantInStep(t, 50*ms)
 
-	r.s.Stop(2)
-	dev.set(func() { dev.refuse = errors.New("no") })
-	r.s.Announce(ntmediabox.AudioState{Gen: 3, Rate: 48000, Channels: 2, MaxFrames: 4096})
-	r.waitFor("failed", time.Second, failedWith("no sound device"))
+		r.s.Stop(2)
+		dev.set(func() { dev.refuse = errors.New("no") })
+		r.s.Announce(ntmediabox.AudioState{Gen: 3, Rate: 48000, Channels: 2, MaxFrames: 4096})
+		r.waitFor("failed", time.Second, failedWith("no sound device"))
+	})
 }
 
 func TestPlayerDeviceComesBack(t *testing.T) {
 	t.Parallel()
-	dev := newCollector(58 * ms)
-	r := newRig(t, 160*ms, dev)
-	s := &video{gen: 1, length: 10 * time.Second}
-	var back time.Time
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		time.Sleep(2 * time.Second)
-		dev.set(func() { dev.still = true })
-		gone := time.Now()
-		r.waitFor("failed", 1500*ms, failedWith("the sound device stopped"))
-		time.Sleep(time.Until(gone.Add(5 * time.Second)))
-		dev.set(func() { dev.still = false })
-		back = time.Now()
-		r.waitFor("playing", 1500*ms, isPlaying)
-	}()
-	r.play(s)
-	<-done
-	time.Sleep(200 * ms)
-	got := r.pieces(s, 160*ms)
-	if len(got) != 2 {
-		t.Fatal(got)
-	}
-	got[1].wantInStep(t, 50*ms)
-	if d := got[1].from.Sub(back); d > time.Second || d < 0 {
-		t.Errorf("sound comes back after %s", d)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		dev := newCollector(58 * ms)
+		r := newRig(t, 160*ms, dev)
+		s := &video{gen: 1, length: 10 * time.Second}
+		var back time.Time
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			time.Sleep(2 * time.Second)
+			dev.set(func() { dev.still = true })
+			gone := time.Now()
+			r.waitFor("failed", 1500*ms, failedWith("the sound device stopped"))
+			time.Sleep(time.Until(gone.Add(5 * time.Second)))
+			dev.set(func() { dev.still = false })
+			back = time.Now()
+			r.waitFor("playing", 1500*ms, isPlaying)
+		}()
+		r.play(s)
+		<-done
+		time.Sleep(200 * ms)
+		got := r.pieces(s, 160*ms)
+		if len(got) != 2 {
+			t.Fatal(got)
+		}
+		got[1].wantInStep(t, 50*ms)
+		if d := got[1].from.Sub(back); d > time.Second || d < 0 {
+			t.Errorf("sound comes back after %s", d)
+		}
+	})
 }
 
 // A device may take long to come back, as with Bluetooth, and the player cannot
@@ -640,8 +653,7 @@ func TestPlayerDeviceComesBack(t *testing.T) {
 func TestPlayerDeviceReopens(t *testing.T) {
 	t.Parallel()
 	for _, takes := range []time.Duration{40 * ms, 300 * ms, 700 * ms, time.Second, 3 * time.Second, 6 * time.Second, 9 * time.Second} {
-		t.Run(takes.String(), func(t *testing.T) {
-			t.Parallel()
+		inTime(t, takes.String(), func(t *testing.T) {
 			dev := newCollector(58 * ms)
 			r := newRig(t, 160*ms, dev)
 			s := &video{gen: 1, length: takes + 4*time.Second}
@@ -694,81 +706,87 @@ func TestPlayerDeviceReopens(t *testing.T) {
 // what nobody could hear.
 func TestPlayerDeviceReopensAtAnEnd(t *testing.T) {
 	t.Parallel()
-	dev := newCollector(58 * ms)
-	r := newRig(t, 160*ms, dev)
-	one, two := &video{gen: 1, length: 2200 * ms}, &video{gen: 2, length: 3 * time.Second}
-	back := make(chan time.Time, 1)
-	go func() {
-		time.Sleep(1500 * ms)
-		dev.reopen(850*ms, 0)
-		back <- time.Now()
-	}()
-	r.play(one)
-	r.play(two)
-	time.Sleep(200 * ms)
-	there := <-back
-	got := r.pieces(one, 160*ms)
-	t.Log(got)
-	if last := got[len(got)-1]; last.to.After(one.leaves(one.length + 240*ms)) {
-		t.Errorf("the ended stream is heard until %s after the device is back", last.to.Sub(there))
-	}
-	got = r.pieces(two, 160*ms)
-	t.Log(got)
-	if len(got) != 1 || got[0].from.Sub(there) > 200*ms || got[0].end < 2990*ms {
-		t.Fatalf("the device is back at %s: %s", there.Sub(two.started), got)
-	}
-	got[0].wantInStep(t, 50*ms)
+	synctest.Test(t, func(t *testing.T) {
+		dev := newCollector(58 * ms)
+		r := newRig(t, 160*ms, dev)
+		one, two := &video{gen: 1, length: 2200 * ms}, &video{gen: 2, length: 3 * time.Second}
+		back := make(chan time.Time, 1)
+		go func() {
+			time.Sleep(1500 * ms)
+			dev.reopen(850*ms, 0)
+			back <- time.Now()
+		}()
+		r.play(one)
+		r.play(two)
+		time.Sleep(200 * ms)
+		there := <-back
+		got := r.pieces(one, 160*ms)
+		t.Log(got)
+		if last := got[len(got)-1]; last.to.After(one.leaves(one.length + 240*ms)) {
+			t.Errorf("the ended stream is heard until %s after the device is back", last.to.Sub(there))
+		}
+		got = r.pieces(two, 160*ms)
+		t.Log(got)
+		if len(got) != 1 || got[0].from.Sub(there) > 200*ms || got[0].end < 2990*ms {
+			t.Fatalf("the device is back at %s: %s", there.Sub(two.started), got)
+		}
+		got[0].wantInStep(t, 50*ms)
+	})
 }
 
 // The player may not get to run for a moment, while the device plays on.
 func TestPlayerSlowMoment(t *testing.T) {
 	t.Parallel()
-	dev := newCollector(58 * ms)
-	r := newRig(t, 160*ms, dev)
-	s := &video{gen: 1, length: 4 * time.Second}
-	go func() {
-		time.Sleep(1500 * ms)
-		dev.hold(350*ms, func() {})
-	}()
-	r.play(s)
-	time.Sleep(200 * ms)
-	got := r.pieces(s, 160*ms)
-	if len(got) != 1 {
-		t.Fatal(got)
-	}
-	got[0].wantInStep(t, 50*ms)
-	r.noGaps()
+	synctest.Test(t, func(t *testing.T) {
+		dev := newCollector(58 * ms)
+		r := newRig(t, 160*ms, dev)
+		s := &video{gen: 1, length: 4 * time.Second}
+		go func() {
+			time.Sleep(1500 * ms)
+			dev.hold(350*ms, func() {})
+		}()
+		r.play(s)
+		time.Sleep(200 * ms)
+		got := r.pieces(s, 160*ms)
+		if len(got) != 1 {
+			t.Fatal(got)
+		}
+		got[0].wantInStep(t, 50*ms)
+		r.noGaps()
+	})
 }
 
 func TestPlayerStates(t *testing.T) {
 	t.Parallel()
-	dev := newCollector(58 * ms)
-	r := newRig(t, 160*ms, dev)
-	s := &video{gen: 1, length: 5 * time.Second, holds: []hold{{at: 1500 * ms, length: time.Second, say: ntmediabox.Playing}}}
-	stop := make(chan struct{})
-	go func() {
-		for i := 0; ; i++ {
-			select {
-			case <-stop:
-				return
-			case <-time.After(70 * ms):
-				dev.set(func() { dev.setDelayLocked(time.Duration(58+i%2*20) * ms) })
+	synctest.Test(t, func(t *testing.T) {
+		dev := newCollector(58 * ms)
+		r := newRig(t, 160*ms, dev)
+		s := &video{gen: 1, length: 5 * time.Second, holds: []hold{{at: 1500 * ms, length: time.Second, say: ntmediabox.Playing}}}
+		stop := make(chan struct{})
+		go func() {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				case <-time.After(70 * ms):
+					dev.set(func() { dev.setDelayLocked(time.Duration(58+i%2*20) * ms) })
+				}
+			}
+		}()
+		r.play(s)
+		close(stop)
+		states := r.told()
+		for i, st := range states {
+			if i > 0 && st.at.Sub(states[i-1].at) < 990*ms {
+				t.Errorf("two states within %s", st.at.Sub(states[i-1].at))
 			}
 		}
-	}()
-	r.play(s)
-	close(stop)
-	states := r.told()
-	for i, st := range states {
-		if i > 0 && st.at.Sub(states[i-1].at) < 990*ms {
-			t.Errorf("two states within %s", st.at.Sub(states[i-1].at))
+		if last := states[len(states)-1]; last.Gaps != 1 {
+			t.Errorf("%d gaps in %+v", last.Gaps, states)
 		}
-	}
-	if last := states[len(states)-1]; last.Gaps != 1 {
-		t.Errorf("%d gaps in %+v", last.Gaps, states)
-	}
-	time.Sleep(200 * ms)
-	// Once sound has run out, it comes back at its right place.
-	got := r.pieces(s, 160*ms)
-	got[len(got)-1].wantInStep(t, 80*ms)
+		time.Sleep(200 * ms)
+		// Once sound has run out, it comes back at its right place.
+		got := r.pieces(s, 160*ms)
+		got[len(got)-1].wantInStep(t, 80*ms)
+	})
 }
