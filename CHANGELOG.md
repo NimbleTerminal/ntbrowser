@@ -1,7 +1,19 @@
 # CHANGELOG
 
-## Unreleased
+## v0.6.0 (2026-12-27)
 
+This release plays live and recorded HLS streams, draws video in its place on
+the page, and runs ES modules. On macOS, streams have sound when you build the
+sound helper from source.
+
+- **HLS streams:** `--media=stream` plays a live or recorded HLS playlist from
+  a link or a `<video>`: MPEG-TS and fragmented MP4, byte ranges,
+  discontinuities, AES-128, and a quality that follows the picture and the
+  network. Space pauses, `End` jumps to the live edge, and ←/→ step through a
+  recording. The browser fetches everything under its network policy and hands
+  the sandboxed helper bytes; nothing reaches the disk. The gate is off in
+  every built-in profile, and `navigate` decides which hosts a playlist may
+  use.
 - **Sound for streams, on macOS:** with `--media=stream`, HLS streams can be
   heard. `m` mutes, `-` and `=` change the volume, and a page's own `muted` and
   `volume` count too. The status line says why when there is no sound. New gate
@@ -18,6 +30,15 @@
   does, and `play()` works while a page handles a real click, Enter or Space.
   Nothing else in a page starts a video: not `autoplay`, a timer or a key
   listener.
+- **ES modules:** `<script type="module">`, `import` and `export`, `import()`,
+  `import.meta.url`, top-level `await` and import maps work, under the same
+  script gates, integrity checks and size limits as other scripts. `nomodule`
+  fallbacks are skipped. A static `import` or `export … from` also loads JSON
+  `with { type: "json" }`. A page can read what it imports, so a module or JSON
+  from another site needs that site's consent (CORS), as in browsers, and so
+  does each redirect. A sandboxed frame needs `Access-Control-Allow-Origin: *`,
+  also from its own site. CSS modules and attributes on `import()` are not
+  supported yet.
 - **Iframes** are as large as their box on the page, up to 1920×1200 pixels
   instead of 1024×768, and follow it when it changes. They get more script time,
   listeners and CSS rules, never more than their page, and may load their own
@@ -36,14 +57,6 @@
 - While you search, the status line shows the text and the keys.
 - An iframe paints no faster than its page shows it, so several large ones that
   move all the time stay within the heap budget.
-- **HLS streams:** `--media=stream` plays a live or recorded HLS playlist from
-  a link or a `<video>`: MPEG-TS and fragmented MP4, byte ranges,
-  discontinuities, AES-128, and a quality that follows the picture and the
-  network. Space pauses, `End` jumps to the live edge, and ←/→ step through a
-  recording. The browser fetches everything under its network policy and hands
-  the sandboxed helper bytes; nothing reaches the disk. The gate is off in
-  every built-in profile, and `navigate` decides which hosts a playlist may
-  use.
 - **Fix:** page script could start a video by submitting a form or changing
   `location`. Such a response is now refused unread.
 - **Fix:** clicks on a page's links did nothing after a video, a cancelled
@@ -68,23 +81,10 @@
   `return true` from `window.onerror`, keeps it out of the console. For
   another site's script that isn't shared with every site, the page sees only
   "Script error."
-- **Fix:** a module that waited at top level (`await fetch(…)`) kept later
-  modules from running and the page's `load` event from firing.
-- **Fix:** a module inserted by script that cannot load is logged. Before, only
-  its `error` event fired.
-- **JSON modules:** `import data from "./data.json" with { type: "json" }`
-  works in ES modules, and so does `export … from`. The response needs a JSON
-  type, and one from another origin needs CORS consent, because the page can
-  read it. A sandboxed frame has no origin, so it reads only JSON that is
-  shared with every site. Attributes on dynamic `import()` are not supported yet.
-- **Changed:** an ES module from another site runs only if that site consents
-  through CORS, as in browsers, because the page can read what it imports. That
-  holds for `<script type="module" src>`, `import` and `import()`, and at each
-  redirect. A sandboxed frame needs `Access-Control-Allow-Origin: *`, also from
-  its own site. Module requests to another site now send `Origin`.
-- **Fix:** the error of a failed `import()` told the page where another site's
-  address leads and with which status it answered. Now it says only that the
-  module could not be fetched; the console has the details.
+- Page script can change `document.title`, and the status line follows.
+- `--diagnostics` says what to do when its file already exists.
+- The JavaScript engine is now Sobek, Grafana's fork of goja, which adds ES
+  modules.
 
 ## v0.5.1 (2026-12-16)
 
