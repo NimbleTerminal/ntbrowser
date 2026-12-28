@@ -409,6 +409,18 @@ Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`.
 
 **What page script gets.** `HTMLMediaElement` and `HTMLVideoElement` report what the player does: `play()` (its promise resolves when the first picture is there), `pause()`, `load()`, `canPlayType()`, `currentTime`, `duration`, `paused`, `ended`, `seeking`, `readyState`, `networkState`, `buffered`, `seekable`, `error`, `videoWidth`/`videoHeight`, and the usual events, with `timeupdate` at most four times a second. `canPlayType` and `play()` follow the `media` gate. `muted` and `volume` change what is heard of a stream ([Sound](#sound)) and are remembered for other videos, `playbackRate` stays 1, and `loop` does not repeat. There is no MediaSource, `srcObject`, fullscreen or picture-in-picture. Page content does not show over a video, and a page never gets its pixels.
 
+### The size of a video before it plays
+
+A `<video>` gets the shape of its picture only once the reader has started it. Until then it is 16:9 and as wide as the page's CSS makes it, 300 pixels if the page says nothing, unless the page gives a shape itself with `width` and `height` or a height in CSS. A video of another shape changes its height when it starts.
+
+Other browsers know the size sooner because they download the start of every video while the page loads, unless it says `preload="none"`. ntbrowser asks the server for nothing before the reader presses play, and `preload` does nothing. Reading the size early would need:
+
+- **a request the reader did not make**, for every video on a page;
+- **a wider rule for page script**, which could then measure the video of another site by its box. Script may learn that only of a video the reader has started;
+- **a look into an untrusted file without a click**: the media helper for each video, or a small reader of MP4 headers in ntbrowser. Some MP4 files have their header at the end and need a second request. An HLS playlist often states the size, and ntbrowser already reads that field.
+
+If this is ever added, it should be a gate of its own, off by default.
+
 ### HLS streams
 
 With `--media stream`, a link to an HLS playlist (`.m3u8`) or a `<video>` with one as its source plays as other videos do, live or recorded:
