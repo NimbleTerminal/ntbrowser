@@ -199,3 +199,33 @@ func TestFrameAnchorsAreUnique(t *testing.T) {
 		t.Fatal("tree attribute changed")
 	}
 }
+
+// What is not written takes no id away from what is.
+func TestAnchorsAreTheIDsWritten(t *testing.T) {
+	for _, page := range []string{
+		`<script id=v></script><a id=v href="/">x</a>`,
+		`<a id=v href="/">x</a><script id=v></script><button id=v>x</button>`,
+		`<script id=v></script><p id=v>x</p><button id=v>x</button>`,
+		`<noscript id=n></noscript><button id=v>x</button>`,
+	} {
+		tree, err := Parse(strings.NewReader(page), DefaultLimits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := tree.ByID("n"); n != nil { // whose content a script can fill
+			p, _ := tree.NewElement("p")
+			if err := errors.Join(tree.SetAttr(p, "id", "v"), tree.Append(n, p)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, anchor := tree.Serialize(), tree.Anchors()
+		Walk(tree.Root(), func(n *Node) {
+			if !Focusable(n) {
+				return
+			}
+			if i := strings.Index(out, "<"+n.Tag()); !strings.HasPrefix(out[strings.Index(out[i:], `id="`)+i:], `id="`+anchor(n)+`"`) {
+				t.Errorf("<%s> is not %q in %s", n.Tag(), anchor(n), out)
+			}
+		})
+	}
+}

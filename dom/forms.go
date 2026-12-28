@@ -477,11 +477,19 @@ func AnchorID(t *Tree, n *Node) string { return t.Anchors()(n) }
 // the first-use table built once (focus order asks for every element).
 func (t *Tree) Anchors() func(*Node) string {
 	first := map[string]*Node{}
-	Walk(t.root, func(m *Node) {
+	var visit func(*Node)
+	visit = func(m *Node) {
+		if m.unwritten() {
+			return
+		}
 		if id, ok := m.Attr("id"); ok && id != "" && first[id] == nil {
 			first[id] = m
 		}
-	})
+		for _, c := range m.children {
+			visit(c)
+		}
+	}
+	visit(t.root)
 	return func(n *Node) string {
 		id, _ := n.Attr("id")
 		if _, measured := t.measurements[n.id]; measured && (id == "" || first[id] != n || strings.HasPrefix(id, syntheticPrefix)) {

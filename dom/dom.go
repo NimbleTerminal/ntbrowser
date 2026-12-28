@@ -1292,8 +1292,8 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 			t.writeFrame(b, n, f, openPopovers)
 			return
 		}
-		if n.tag == "noscript" || n.tag == "script" {
-			return // scripting is on: <noscript> content is never shown (decision 18)
+		if n.unwritten() {
+			return
 		}
 		inSVG = inSVG || n.tag == "svg"
 		tag := svgName(svgTagNames, n.tag, inSVG)
@@ -1378,6 +1378,10 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 		}
 	}
 }
+
+// unwritten reports an element that no frame has, with all that is in it.
+// Scripting is on: <noscript> content is never shown (decision 18).
+func (n *Node) unwritten() bool { return n.tag == "script" || n.tag == "noscript" }
 
 // sanitizeCSS only prevents a </style> break-out, for inline <style> text and
 // for injected external sheets alike; nthtml's own CSS parser enforces rule
