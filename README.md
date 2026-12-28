@@ -235,11 +235,12 @@ It requires a future nthtml viewer API; the `-chunked` flag does not enable it.
 ## Release binaries
 
 GitHub releases provide `tar.gz` archives for Linux and macOS on amd64 and
-arm64, plus `checksums.txt` (SHA-256). Install **both** `ntbrowser` and
-`ntbrowser-media` from the same archive into the same directory. The main
-executable also serves as the Linux confinement stage. Video playback needs
-libmpv installed separately; the libraries are not bundled. Release macOS
-binaries are signed and notarized; local/CI snapshots are unsigned.
+arm64, plus `checksums.txt` (SHA-256). Install **all** programs of an archive
+into the same directory: `ntbrowser`, `glynx`, `ntbrowser-media` and, on macOS,
+`ntbrowser-sound`. The main executable also serves as the Linux confinement
+stage. Video playback needs libmpv installed separately; the libraries are not
+bundled. Release macOS binaries are signed and notarized, and run on macOS 13 or
+later; local/CI snapshots are unsigned.
 
 Stable releases also publish a macOS cask to `NimbleTerminal/homebrew-tap`:
 
@@ -248,10 +249,10 @@ brew install --cask nimbleterminal/tap/ntbrowser
 brew install mpv  # optional, for video playback
 ```
 
-The cask installs both executables. Only the media helper has the
+The cask installs all four programs. Only the media helper has the
 `disable-library-validation` entitlement needed to load third-party libmpv;
-the main browser receives no additional hardened-runtime entitlements.
-`ntbrowser-sound` is not in the releases yet: for sound, build from source.
+the browsers and `ntbrowser-sound` receive no additional hardened-runtime
+entitlements.
 
 CI runs checks and builds on Linux and macOS, including the nested media module,
 the WASM compile gate, no-CJK builds, formatting, module tidiness, and notices.
@@ -260,7 +261,7 @@ requests and pushes to `main`, without publishing. `v*` tags trigger checks of
 the exact source commit before publishing binaries and the tagged changelog's
 release notes. Only the publishing job has repository write permission.
 
-For an existing tag such as `v0.1.0`, run **Actions → Release → Run workflow**
+For an existing tag, `v0.6.0` or later, run **Actions → Release → Run workflow**
 from `main` and supply the tag. Automation comes from the selected workflow
 commit; application source and release notes come from the existing tag. This
 does not move tags or overwrite existing releases. An existing partial release
@@ -268,7 +269,9 @@ must be inspected and resolved before retrying publication.
 
 Locally, install GoReleaser v2.16.0, actionlint, and Python 3.11+; run
 `task release-check release` to validate the workflow and create verified
-snapshot archives in `dist/`. Nothing is published by those tasks.
+snapshot archives in `dist/`. Nothing is published by those tasks. A snapshot
+made on Linux, as CI's is, holds an `ntbrowser-sound` that cannot play, since
+that takes Apple's compiler; the check refuses such a helper in a release.
 
 Release maintainers must configure these GitHub Actions secrets (repository
 secrets or organization secrets granting this repository access):
@@ -280,7 +283,7 @@ secrets or organization secrets granting this repository access):
 - `HOMEBREW_TAP_GITHUB_TOKEN`: token with contents write access to
   `NimbleTerminal/homebrew-tap`.
 
-Signing and notarization are mandatory for releases. Both macOS binaries must
+Signing and notarization are mandatory for releases. All macOS binaries must
 finish notarization before archives and checksums are generated. The workflow
 validates archives before GitHub publication, then updates the stable cask using
 those archive hashes. Prereleases do not change the tap. If only tap publication

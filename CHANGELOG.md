@@ -3,8 +3,7 @@
 ## v0.6.0 (2026-12-27)
 
 This release plays live and recorded HLS streams, draws video in its place on
-the page, and runs ES modules. On macOS, streams have sound when you build the
-sound helper from source.
+the page, and runs ES modules. On macOS, streams have sound.
 
 - **HLS streams:** `--media=stream` plays a live or recorded HLS playlist from
   a link or a `<video>`: MPEG-TS and fragmented MP4, byte ranges,
@@ -20,8 +19,8 @@ sound helper from source.
   `sound` (`--sound off|on`): on in glynx, off in every ntbrowser profile.
   `--sound-delay` adjusts sound to a slower or faster terminal. A second
   sandboxed helper, `ntbrowser-sound`, plays it; it reaches the sound output and
-  nothing else. Files, and Linux, are still silent. The helper is not in the
-  release archives yet.
+  nothing else. It is in the macOS archives and the Homebrew cask, and must stay
+  beside the other programs. Files, and Linux, are still silent.
 - **Video in the page:** a `<video>` plays in its own place, also inside an
   iframe, while the page around it can be scrolled, searched and used. Enter
   shows it in the whole window and back, Esc stops it, Tab gives the keys to the

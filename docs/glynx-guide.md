@@ -8,9 +8,10 @@ interpreter and draws the page with nthtml. This guide covers daily use. The
 ## Install
 
 Build from source with `task build`; the binaries land in `bin/`. Release
-archives on GitHub contain `glynx`, `ntbrowser` and the `ntbrowser-media`
-helper; install all three into the same directory. The Homebrew cask
-`nimbleterminal/tap/ntbrowser` does the same on macOS.
+archives on GitHub contain `glynx`, `ntbrowser`, the `ntbrowser-media` helper
+and, on macOS, the `ntbrowser-sound` helper; install all of them into the same
+directory. The Homebrew cask `nimbleterminal/tap/ntbrowser` does the same on
+macOS.
 
 ## Run
 

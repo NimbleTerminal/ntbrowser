@@ -3,11 +3,24 @@
 import hashlib
 import io
 from pathlib import Path
+import struct
 import tarfile
 import tempfile
 import unittest
 
 from release import checked_tag, homebrew_cask, release_notes, verify_archives
+
+
+def mach_o(oldest=(13, 0), libraries=("/usr/lib/libSystem.B.dylib",)):
+    """A macOS program's header: what it runs on, and what it is linked with."""
+    commands = [struct.pack("<6I", 0x32, 24, 1, oldest[0] << 16 | oldest[1] << 8, 0, 0)]
+    for library in libraries:
+        name = library.encode() + b"\0" * (8 - len(library) % 8)
+        commands.append(struct.pack("<6I", 0xC, 24 + len(name), 24, 0, 0, 0) + name)
+    return struct.pack("<8I", 0xFEEDFACF, 0, 0, 2, len(commands), sum(map(len, commands)), 0, 0) + b"".join(commands)
+
+
+PLAYS = mach_o(libraries=("/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio",))
 
 
 class ReleaseTests(unittest.TestCase):
@@ -25,21 +38,24 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release_notes(bad, "v0.1.0")
 
-    def packages(self, dist, missing=None, executable=True):
+    def packages(self, dist, missing=None, executable=True, version="0.1.0", sound=PLAYS, everywhere=False, plain=None):
         paths = []
         files = ["ntbrowser", "glynx", "ntbrowser-media", "README.md", "CHANGELOG.md", "LICENSE", "LICENSE-COMMERCIAL.md", "THIRD_PARTY_NOTICES.md", "licenses/ntbrowser-media-THIRD_PARTY_NOTICES.md"]
+        mac_only = ["ntbrowser-sound", "licenses/ntbrowser-sound-THIRD_PARTY_NOTICES.md"]
         for os in ("linux", "darwin"):
             for arch in ("amd64", "arm64"):
-                path = dist / f"ntbrowser_0.1.0_{os}_{arch}.tar.gz"
+                path = dist / f"ntbrowser_{version}_{os}_{arch}.tar.gz"
                 paths.append(path)
                 with tarfile.open(path, "w:gz") as archive:
-                    for name in files:
+                    for name in files + (mac_only if everywhere or os == "darwin" else []):
                         if name == missing:
                             continue
+                        content = {"ntbrowser": mach_o(), "ntbrowser-sound": sound}.get(name, b"fixture")
                         member = tarfile.TarInfo(name)
-                        member.size = 7
-                        member.mode = 0o755 if executable and name in ("ntbrowser", "glynx", "ntbrowser-media") else 0o644
-                        archive.addfile(member, io.BytesIO(b"fixture"))
+                        member.size = len(content)
+                        program = name in ("ntbrowser", "glynx", "ntbrowser-media", "ntbrowser-sound")
+                        member.mode = 0o755 if executable and program and name != plain else 0o644
+                        archive.addfile(member, io.BytesIO(content))
         (dist / "checksums.txt").write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in paths))
         return paths
 
@@ -57,6 +73,28 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_archives(dist)
 
+    def test_sound_helper(self):
+        mute = mach_o()
+        newer = mach_o((27, 2), ("/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio",))
+        for wrong, message in (
+            ({"missing": "ntbrowser-sound"}, "wrong package contents"),
+            ({"missing": "licenses/ntbrowser-sound-THIRD_PARTY_NOTICES.md"}, "wrong package contents"),
+            ({"everywhere": True}, "wrong package contents: .*_linux_"),
+            ({"plain": "ntbrowser-sound"}, "non-executable ntbrowser-sound"),
+            ({"sound": mute}, "cannot play"),
+            ({"sound": newer}, "newer macOS"),
+            ({"sound": newer, "version": "0.1.0-SNAPSHOT-abcdef0"}, "newer macOS"),
+            ({"sound": b"fixture"}, "not a macOS program"),
+        ):
+            with self.subTest(wrong), tempfile.TemporaryDirectory() as directory:
+                self.packages(Path(directory), **wrong)
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_archives(Path(directory))
+        # Snapshots are also made on Linux, which cannot build one that plays.
+        with tempfile.TemporaryDirectory() as directory:
+            self.packages(Path(directory), sound=mute, version="0.1.0-SNAPSHOT-abcdef0")
+            verify_archives(Path(directory))
+
     def test_checksum_and_target_coverage(self):
         for missing in (False, True):
             with tempfile.TemporaryDirectory() as directory:
@@ -70,7 +108,7 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_archives(dist)
 
-    def test_cask_uses_exact_release_hashes_and_both_binaries(self):
+    def test_cask_uses_exact_release_hashes_and_all_binaries(self):
         with tempfile.TemporaryDirectory() as directory:
             dist = Path(directory)
             archives = self.packages(dist)
@@ -81,6 +119,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn('binary "ntbrowser"', cask)
             self.assertIn('binary "glynx"', cask)
             self.assertIn('binary "ntbrowser-media"', cask)
+            self.assertIn('binary "ntbrowser-sound"', cask)
             self.assertIn('version "0.1.0"', cask)
             with self.assertRaises(FileNotFoundError):
                 homebrew_cask(dist, "v0.2.0")

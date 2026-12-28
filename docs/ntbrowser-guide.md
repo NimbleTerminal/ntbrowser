@@ -10,10 +10,11 @@ policy, or to reproduce a problem under exact settings. The
 ## Install
 
 Build from source with `task build`; the binaries land in `bin/`. Release
-archives on GitHub contain `ntbrowser`, `glynx` and the `ntbrowser-media`
-helper; install all three into the same directory, since the main executable
-doubles as the Linux confinement stage and the helper decodes video. The
-Homebrew cask `nimbleterminal/tap/ntbrowser` does the same on macOS.
+archives on GitHub contain `ntbrowser`, `glynx`, the `ntbrowser-media` helper
+and, on macOS, the `ntbrowser-sound` helper; install all of them into the same
+directory, since the main executable doubles as the Linux confinement stage and
+the helpers decode video and play its sound. The Homebrew cask
+`nimbleterminal/tap/ntbrowser` does the same on macOS.
 
 ## Run
 

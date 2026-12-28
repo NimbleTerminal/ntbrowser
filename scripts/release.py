@@ -6,6 +6,7 @@
 import hashlib
 from pathlib import Path
 import re
+import struct
 import sys
 import tarfile
 
@@ -28,6 +29,38 @@ def release_notes(changelog, tag):
     return body + "\n"
 
 
+def macho(program):
+    """The oldest macOS a program runs on, and the libraries it is linked with."""
+    if len(program) < 32 or struct.unpack_from("<I", program)[0] != 0xFEEDFACF:
+        raise ValueError("not a macOS program")
+    oldest, libraries, at = None, [], 32
+    for _ in range(struct.unpack_from("<I", program, 16)[0]):
+        command, size = struct.unpack_from("<2I", program, at)
+        if size < 8 or at + size > len(program):
+            raise ValueError("not a macOS program")
+        if command == 0x32:  # LC_BUILD_VERSION
+            version = struct.unpack_from("<I", program, at + 12)[0]
+            oldest = (version >> 16, version >> 8 & 0xFF)
+        elif command in (0xC, 0x80000018):  # LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB
+            name = program[at + struct.unpack_from("<I", program, at + 8)[0]:at + size]
+            libraries.append(name.split(b"\0", 1)[0].decode())
+        at += size
+    if oldest is None:
+        raise ValueError("not a macOS program")
+    return oldest, libraries
+
+
+def verify_sound(sound, browser, snapshot):
+    """Built without cgo, the helper compiles, and only says that it cannot play.
+    Built with it, it needs the macOS it was built on unless told otherwise."""
+    oldest, libraries = macho(sound)
+    if macho(browser)[0] < oldest:
+        raise ValueError("ntbrowser-sound needs a newer macOS than ntbrowser")
+    # Snapshots are also made on Linux, which has no compiler for macOS.
+    if not snapshot and not any("/CoreAudio.framework/" in name for name in libraries):
+        raise ValueError("ntbrowser-sound cannot play: built without cgo")
+
+
 def verify_archives(dist):
     expected_targets = {(os, arch) for os in ("linux", "darwin") for arch in ("amd64", "arm64")}
     required = {
@@ -35,6 +68,8 @@ def verify_archives(dist):
         "LICENSE-COMMERCIAL.md", "THIRD_PARTY_NOTICES.md",
         "licenses/ntbrowser-media-THIRD_PARTY_NOTICES.md",
     }
+    # Only macOS has sound so far.
+    mac_only = {"ntbrowser-sound", "licenses/ntbrowser-sound-THIRD_PARTY_NOTICES.md"}
     hashes = {}
     for line in (dist / "checksums.txt").read_text().splitlines():
         digest, name = line.split(maxsplit=1)
@@ -57,13 +92,20 @@ def verify_archives(dist):
         with tarfile.open(archive) as package:
             members = package.getmembers()
             files = {m.name: m for m in members if m.isfile()}
-            if len(files) != len(members) or set(files) != required:
+            mac = match.group(1) == "darwin"
+            if len(files) != len(members) or set(files) != (required | mac_only if mac else required):
                 raise ValueError(f"wrong package contents: {archive.name}: {sorted(files)}")
             if any(m.size == 0 for m in members):
                 raise ValueError(f"empty package member: {archive.name}")
-            for binary in ("ntbrowser", "glynx", "ntbrowser-media"):
+            for binary in ("ntbrowser", "glynx", "ntbrowser-media") + (("ntbrowser-sound",) if mac else ()):
                 if not files[binary].mode & 0o111:
                     raise ValueError(f"non-executable {binary}: {archive.name}")
+            if mac:
+                sound, browser = (package.extractfile(name).read() for name in ("ntbrowser-sound", "ntbrowser"))
+                try:
+                    verify_sound(sound, browser, "-SNAPSHOT-" in archive.name)
+                except (ValueError, struct.error) as error:
+                    raise ValueError(f"{error}: {archive.name}") from error
     if seen != expected_targets:
         raise ValueError(f"missing archive targets: {expected_targets - seen}")
 
@@ -92,10 +134,11 @@ def homebrew_cask(dist, tag):
   binary "ntbrowser"
   binary "glynx"
   binary "ntbrowser-media"
+  binary "ntbrowser-sound"
 
   caveats <<~EOS
     For video playback, install libmpv with: brew install mpv
-    Keep ntbrowser and ntbrowser-media installed together.
+    Keep ntbrowser, ntbrowser-media and ntbrowser-sound installed together.
   EOS
 end
 '''

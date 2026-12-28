@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# Browsers share the media helper. Each browser can act as the Linux stage.
+# Browsers share the helpers. Each browser can act as the Linux stage.
 version: 2
 project_name: ntbrowser
 
@@ -33,9 +33,27 @@ builds:
     flags: [-trimpath, -mod=readonly]
     ldflags: [-s -w]
     mod_timestamp: '{{ .CommitTimestamp }}'
+  # Only macOS has sound so far, and reaching it takes cgo and Apple's compiler.
+  # Snapshots made elsewhere hold a helper that only says it cannot play, which
+  # scripts/release.py refuses in a release. Unless told otherwise, the helper
+  # needs the macOS it was built on; 13.0 is Go's own minimum. That stands in CC
+  # because Go's build cache does not look at MACOSX_DEPLOYMENT_TARGET.
+  - id: ntbrowser-sound
+    dir: cmd/ntbrowser-sound
+    main: .
+    binary: ntbrowser-sound
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    env:
+      - CGO_ENABLED={{ if eq .Runtime.Goos "darwin" }}1{{ else }}0{{ end }}
+      - CC=clang -mmacosx-version-min=13.0 -arch {{ if eq .Arch "amd64" }}x86_64{{ else }}arm64{{ end }}
+    flags: [-trimpath, -mod=readonly]
+    ldflags: [-s -w]
+    mod_timestamp: '{{ .CommitTimestamp }}'
 
 archives:
-  - ids: [ntbrowser, glynx, ntbrowser-media]
+  - ids: [ntbrowser, glynx, ntbrowser-media, ntbrowser-sound]
+    allow_different_binary_count: true
     formats: [tar.gz]
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
@@ -46,6 +64,9 @@ archives:
       - THIRD_PARTY_NOTICES.md
       - src: cmd/ntbrowser-media/THIRD_PARTY_NOTICES.md
         dst: licenses/ntbrowser-media-THIRD_PARTY_NOTICES.md
+      # Elsewhere a pattern that matches nothing: a missing file is an error.
+      - src: 'cmd/ntbrowser-sound/{{ if eq .Os "darwin" }}THIRD_PARTY_NOTICES.md{{ else }}none-*{{ end }}'
+        dst: licenses/ntbrowser-sound-THIRD_PARTY_NOTICES.md
 
 checksum:
   name_template: checksums.txt
@@ -64,7 +85,7 @@ release:
 notarize:
   macos:
     - enabled: '{{ not .IsSnapshot }}'
-      ids: [ntbrowser, glynx]
+      ids: [ntbrowser, glynx, ntbrowser-sound]
       sign:
         certificate: '{{ .Env.MACOS_SIGN_P12 }}'
         password: '{{ .Env.MACOS_SIGN_PASSWORD }}'
