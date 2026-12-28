@@ -76,6 +76,16 @@ func videoContents(page *Page, images map[string]image.Image) map[string]documen
 	return out
 }
 
+// videoSizes is what a diagnostic snapshot needs beside the HTML, which does not
+// say how large a video is.
+func videoSizes(contents map[string]document.ReplacedContent) map[string]image.Point {
+	out := make(map[string]image.Point, len(contents))
+	for id, c := range contents {
+		out[id] = c.Size
+	}
+	return out
+}
+
 // reshaped is a size as wide as the given one, but of another shape, if that is
 // known.
 func reshaped(size, shape image.Point) image.Point {
