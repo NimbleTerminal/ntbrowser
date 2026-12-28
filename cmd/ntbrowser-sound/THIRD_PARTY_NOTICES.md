@@ -916,7 +916,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntmediabox v0.6.0
+## nimbleterminal.dev/ntmediabox v0.7.0
 
 ```
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
@@ -1620,7 +1620,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0
+## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0
 
 ```
 MIT License

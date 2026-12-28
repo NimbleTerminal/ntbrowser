@@ -52,11 +52,11 @@ nimbleterminal.dev/ntconfine v0.5.0 h1:qNJctk1d1n6ufnpICt7CW6vzTWxGqHtN2GCo6UeGd
 nimbleterminal.dev/ntconfine v0.5.0/go.mod h1:OY2/5v3Enqkxj8HsRMxH7FIg9IBRNKxohzY2nDJzXas=
 nimbleterminal.dev/ntconfine/pkg/confine v0.5.0 h1:tSVhWXt2PIXxi3Jx6beyT+9Ivr/k5yjVyFlbsQVLjGo=
 nimbleterminal.dev/ntconfine/pkg/confine v0.5.0/go.mod h1:SZhYAR6sFLohqY8Uu57x3M6rzuzsMd2E9D5agF3XR20=
-nimbleterminal.dev/ntmediabox v0.6.0 h1:T7ocy6s/l4z0nhoO7zMJMz8ee5MFJRbOp0S4EcAsXgs=
-nimbleterminal.dev/ntmediabox v0.6.0/go.mod h1:lHHNP8xEQnfSh1A2CKP9BhYaUsMvdX3PnMUWgKCZYME=
-nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0 h1:pgzRsKgK4sB8At0ohR5aAE5Na5LgSSz+eNTtBSaoVYI=
-nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0/go.mod h1:xhqy84YnNQvoSKQjSvJSSku2mKCP4tzI44fgOu4NlgU=
+nimbleterminal.dev/ntmediabox v0.7.0 h1:MokGSaxt7i+3vgr9CVpetmVPfiMgkIgyarA/xseQtP8=
+nimbleterminal.dev/ntmediabox v0.7.0/go.mod h1:5AgccWo08DMrkH6riwkRzV7FdbKY+WjCNGFTyuqFeZE=
+nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0 h1:3mvvlkkW7/64U3Jsj8PzQTC9SnPi0mX3+9oCDcXkjao=
+nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0/go.mod h1:xhqy84YnNQvoSKQjSvJSSku2mKCP4tzI44fgOu4NlgU=
 nimbleterminal.dev/ntpicture v0.3.2 h1:lYFrZa77sbC/VIt4njMjuNOntzuBOrJhCx0OD4s7TLw=
 nimbleterminal.dev/ntpicture v0.3.2/go.mod h1:lWpeTH4M8VT25q9YJq7VcfMfU6W7k70xaxWImylnY4c=
-nimbleterminal.dev/ntvideo v0.11.0 h1:B+bCKwgCEdxlLxowdzoWUQ/4zd0TRDMIen9HRt1Z4go=
-nimbleterminal.dev/ntvideo v0.11.0/go.mod h1:leK+xCqH5UOvdL1M8wXIrcqfd9I/xpWbRHVjsentxd0=
+nimbleterminal.dev/ntvideo v0.12.0 h1:x+axLqfvjUvn+xDGtHoXHZHhrJE9xepe3UZ5CWr0nuk=
+nimbleterminal.dev/ntvideo v0.12.0/go.mod h1:WF0yGBWsv+Sf43IUzcUrFKpJlOk/qACbm98bIqTXhO4=

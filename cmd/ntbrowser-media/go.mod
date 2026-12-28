@@ -4,8 +4,8 @@ go 1.27.0
 
 require (
 	nimbleterminal.dev/ntbrowser v0.0.0
-	nimbleterminal.dev/ntmediabox v0.6.0
-	nimbleterminal.dev/ntvideo v0.11.0
+	nimbleterminal.dev/ntmediabox v0.7.0
+	nimbleterminal.dev/ntvideo v0.12.0
 )
 
 require (
@@ -32,7 +32,7 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	nimbleterminal.dev/ntconfine v0.5.0 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.5.0 // indirect
-	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.6.0 // indirect
+	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0 // indirect
 	nimbleterminal.dev/ntpicture v0.3.2 // indirect
 )
 
