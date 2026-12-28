@@ -13,14 +13,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/ansi/kitty"
-	"nimbleterminal.dev/nthtml"
 
 	"nimbleterminal.dev/ntbrowser/loop"
 )
 
 func TestVideoCells(t *testing.T) {
 	const most = 100000
-	maxCells := nthtml.MaxKittyPlaceholderCells()
 	for _, c := range []struct {
 		name           string
 		picture, clip  image.Rectangle // clip is picture when empty
@@ -28,7 +26,9 @@ func TestVideoCells(t *testing.T) {
 		place, visible image.Rectangle
 	}{
 		{"exact", image.Rect(100, 200, 420, 400), image.Rectangle{}, image.Pt(0, 0), image.Rect(10, 10, 42, 20), image.Rect(10, 10, 42, 20)},
-		{"the size is rounded down", image.Rect(100, 200, 429, 419), image.Rectangle{}, image.Pt(0, 0), image.Rect(10, 10, 42, 20), image.Rect(10, 10, 42, 20)},
+		{"the size is rounded down", image.Rect(100, 200, 429, 405), image.Rectangle{}, image.Pt(0, 0), image.Rect(10, 10, 42, 20), image.Rect(10, 10, 42, 20)},
+		{"no wider than its shape", image.Rect(100, 200, 429, 419), image.Rectangle{}, image.Pt(0, 0), image.Rect(11, 10, 41, 20), image.Rect(11, 10, 41, 20)},
+		{"no higher than its shape", image.Rect(100, 200, 219, 440), image.Rectangle{}, image.Pt(0, 0), image.Rect(10, 10, 21, 21), image.Rect(10, 10, 21, 21)},
 		{"the position to the nearest", image.Rect(96, 209, 416, 409), image.Rectangle{}, image.Pt(0, 0), image.Rect(10, 10, 42, 20), image.Rect(10, 10, 42, 20)},
 		{"scrolled", image.Rect(100, 1200, 420, 1400), image.Rectangle{}, image.Pt(0, 1000), image.Rect(10, 10, 42, 20), image.Rect(10, 10, 42, 20)},
 		{"over the top", image.Rect(100, 1200, 420, 1400), image.Rectangle{}, image.Pt(0, 1300), image.Rect(10, -5, 42, 5), image.Rect(10, 0, 42, 5)},
@@ -42,8 +42,8 @@ func TestVideoCells(t *testing.T) {
 		{"letterboxed", image.Rect(50, 0, 150, 100), image.Rectangle{}, image.Pt(0, 0), image.Rect(5, 0, 15, 5), image.Rect(5, 0, 15, 5)},
 		{"cover", image.Rect(-100, 200, 500, 400), image.Rect(0, 200, 400, 400), image.Pt(0, 0), image.Rect(-10, 10, 50, 20), image.Rect(0, 10, 40, 20)},
 		{"cover, half scrolled out", image.Rect(0, -300, 400, 700), image.Rect(0, 100, 400, 300), image.Pt(0, 200), image.Rect(0, -25, 40, 25), image.Rect(0, 0, 40, 5)},
-		{"cover, too wide", image.Rect(-1600, 0, 2000, 2000), image.Rect(0, 0, 400, 2000), image.Pt(0, 0), image.Rect(-129, 9, maxCells-129, 91), image.Rect(0, 9, 40, 40)},
-		{"too wide and high", image.Rect(0, 0, most, most), image.Rectangle{}, image.Pt(most/2-400, most/2-400), image.Rect(-109, -54, maxCells-109, 94), image.Rect(0, 0, 80, 40)},
+		{"cover, too wide", image.Rect(-1600, 0, 2000, 2000), image.Rect(0, 0, 400, 2000), image.Pt(0, 0), image.Rect(-128, 9, 167, 91), image.Rect(0, 9, 40, 40)},
+		{"too wide and high", image.Rect(0, 0, most, most), image.Rectangle{}, image.Pt(most/2-400, most/2-400), image.Rect(-108, -54, 188, 94), image.Rect(0, 0, 80, 40)},
 		{"less than a cell", image.Rect(100, 200, 105, 210), image.Rectangle{}, image.Pt(0, 0), image.Rectangle{}, image.Rectangle{}},
 	} {
 		if c.clip == (image.Rectangle{}) {
@@ -52,6 +52,27 @@ func TestVideoCells(t *testing.T) {
 		place, visible := videoCells(loop.VideoBox{Picture: c.picture, Clip: c.clip}, [2]float64{10, 20}, c.origin, 80, 40)
 		if place != c.place || visible != c.visible {
 			t.Errorf("%s: %v %v, want %v %v", c.name, place, visible, c.place, c.visible)
+		}
+	}
+}
+
+// A picture that has not the shape of its cells leaves some of them to the
+// terminal, whose background is not the page's.
+func TestVideoCellsHaveThePicturesShape(t *testing.T) {
+	const cellW, cellH = 9, 18
+	for w := 72; w < 700; w += 7 {
+		for h := 72; h < 700; h += 11 {
+			box := image.Rect(0, 0, w, h)
+			place, _ := videoCells(loop.VideoBox{Picture: box, Clip: box}, [2]float64{cellW, cellH}, image.Point{}, 100, 100)
+			cols, rows := float64(place.Dx()*cellW), float64(place.Dy()*cellH)
+			if cols > float64(w) || rows > float64(h) {
+				t.Fatalf("%d×%d: %v is larger", w, h, place.Size())
+			}
+			shape := float64(w) / float64(h)
+			beside, below := cols-rows*shape, rows-cols/shape
+			if beside > max(cellW, cellH*shape)/2+0.01 || below > max(cellH, cellW/shape)/2+0.01 {
+				t.Fatalf("%d×%d: %v leaves %.1f pixels beside and %.1f below", w, h, place.Size(), beside, below)
+			}
 		}
 	}
 }
@@ -255,7 +276,7 @@ func TestWindowResizeMovesVideo(t *testing.T) {
 	r.playing()
 	p := r.m.player
 	before := p.sized
-	if before != image.Pt(400, 220) { // 40×11 cells of a box of 400×225
+	if before != image.Pt(390, 220) { // 11 rows fit in a box of 400×225, and 39 columns have their shape
 		t.Fatalf("%v", before)
 	}
 	r.update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -269,12 +290,12 @@ func TestWindowResizeMovesVideo(t *testing.T) {
 		}
 		return r.m.frameInputReady() && r.m.frameWidth == 1200
 	})
-	if len(sizes) != 2 || sizes[1] != image.Pt(600, 320) || p.place != image.Rect(0, 0, 60, 16) {
+	if len(sizes) != 2 || sizes[1] != image.Pt(570, 320) || p.place != image.Rect(1, 0, 58, 16) {
 		t.Errorf("sizes %v, place %v", sizes, p.place)
 	}
 	r.update(tea.WindowSizeMsg{Width: 120, Height: 12}) // only fewer rows
 	r.idle(20 * time.Millisecond)
-	if p.sized != sizes[1] || p.visible != image.Rect(0, 0, 60, 10) {
+	if p.sized != sizes[1] || p.visible != image.Rect(1, 0, 58, 10) {
 		t.Errorf("in a low window: %v %v", p.sized, p.visible)
 	}
 }
@@ -347,7 +368,7 @@ func TestTinyOrMissingBoxUsesWholeWindow(t *testing.T) {
 		t.Parallel()
 		r := inBoxRig(t, "", "", `setTimeout(() => { v.style.width = '40px'; console.log('small') }, 300)`)
 		r.log("small")
-		r.until("a small video", func() bool { return r.m.player.cells.X == 4 })
+		r.until("a small video", func() bool { return r.m.player.cells.X < minVideoCols })
 		if r.m.player.where != inBox {
 			t.Errorf("%+v", r.m.player)
 		}

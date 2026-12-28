@@ -58,8 +58,9 @@ func (m *Model) perCell() ([2]float64, bool) {
 // videoCells is the place of a video's picture on screen, and the part of it to
 // be seen, for a page that shows cols × rows cells from origin. The size depends
 // on the box alone, never on the scroll position: another size costs a new
-// picture. One of more cells than a terminal can address is made smaller, about
-// its middle.
+// picture. The cells have the picture's shape, as far as cells can, and no more
+// of them than a terminal can address; what that leaves of its place is even on
+// both sides, and shows the page.
 func videoCells(b loop.VideoBox, perCell [2]float64, origin image.Point, cols, rows int) (place, visible image.Rectangle) {
 	most := float64(nthtml.MaxKittyPlaceholderCells())
 	wide, high := float64(b.Picture.Dx())/perCell[0], float64(b.Picture.Dy())/perCell[1]
@@ -72,10 +73,9 @@ func videoCells(b loop.VideoBox, perCell [2]float64, origin image.Point, cols, r
 	if cells.X < 1 || cells.Y < 1 {
 		return image.Rectangle{}, image.Rectangle{}
 	}
-	at := nearest(b.Picture.Min)
-	if shrink < 1 {
-		at = at.Add(image.Pt(int(wide), int(high)).Sub(cells).Div(2))
-	}
+	cells.X = min(cells.X, max(1, int(math.Round(float64(cells.Y)*wide/high))))
+	cells.Y = min(cells.Y, max(1, int(math.Round(float64(cells.X)*high/wide))))
+	at := nearest(b.Picture.Min).Add(image.Pt(int(wide+1e-6), int(high+1e-6)).Sub(cells).Div(2))
 	place = image.Rectangle{Min: at, Max: at.Add(cells)}
 	if b.Clip.Empty() {
 		return place, image.Rectangle{}

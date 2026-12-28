@@ -70,7 +70,7 @@ func TestPortraitVideo(t *testing.T) {
 		style      string
 		box, place image.Rectangle
 	}{
-		"without a size": {"", image.Rect(0, 0, 300, 533), image.Rect(0, 0, 30, 26)},
+		"without a size": {"", image.Rect(0, 0, 300, 533), image.Rect(0, 0, 29, 26)},
 		"in a wide box":  {"width:640px;height:320px;background:#000", image.Rect(0, 0, 640, 320), image.Rect(23, 0, 41, 16)},
 	} {
 		t.Run(name, func(t *testing.T) {
