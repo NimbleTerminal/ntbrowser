@@ -6,7 +6,6 @@ package dom
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -303,7 +302,7 @@ func Focusable(n *Node) bool {
 	case "button", "input", "select", "textarea", "summary":
 		return true
 	case "video":
-		return n.hasSource() && n.composedRoot().videos
+		return Playable(n)
 	}
 	return false
 }
@@ -314,17 +313,6 @@ func (t *Tree) SetFrameFocusable(n *Node, on bool) {
 	if n != nil && n.tag == "iframe" {
 		n.hasFrame = on
 	}
-}
-
-// AllowVideos makes the document's <video> elements focusable while they have a
-// source. The loop calls it only when the profile opened video.
-func (t *Tree) AllowVideos() { t.root.videos = true }
-
-func (n *Node) hasSource() bool {
-	if _, ok := n.Attr("src"); ok {
-		return true
-	}
-	return slices.ContainsFunc(n.children, func(c *Node) bool { return c.tag == "source" })
 }
 
 // InputType is an input's type attribute, lower-cased, "text" when missing.

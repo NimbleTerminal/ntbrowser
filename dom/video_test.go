@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,16 +29,18 @@ func TestVideoShapeIsNotInTheDocument(t *testing.T) {
 	tree.ClearDirty()
 	for _, c := range []struct {
 		size  image.Point
+		exact bool
 		dirty bool
 		want  image.Point
 	}{
-		{image.Pt(640, 480), true, image.Pt(640, 480)}, {image.Pt(640, 480), false, image.Pt(640, 480)},
-		{image.Pt(0, 480), false, image.Pt(640, 480)}, {image.Pt(640, -1), false, image.Pt(640, 480)},
-		{image.Pt(100000, 1), true, image.Pt(document.MaxReplacedSize, 1)}, {image.Pt(200000, 1), false, image.Pt(document.MaxReplacedSize, 1)},
+		{image.Pt(320, 240), false, true, image.Pt(320, 240)}, {image.Pt(320, 240), true, true, image.Pt(320, 240)},
+		{image.Pt(640, 480), true, true, image.Pt(640, 480)}, {image.Pt(640, 480), true, false, image.Pt(640, 480)},
+		{image.Pt(0, 480), true, false, image.Pt(640, 480)}, {image.Pt(640, -1), true, false, image.Pt(640, 480)},
+		{image.Pt(100000, 1), true, true, image.Pt(document.MaxReplacedSize, 1)}, {image.Pt(200000, 1), true, false, image.Pt(document.MaxReplacedSize, 1)},
 	} {
-		tree.SetVideoShape(v, c.size)
-		if tree.Dirty() != c.dirty || v.VideoShape() != c.want {
-			t.Errorf("%v: dirty %v, %v", c.size, tree.Dirty(), v.VideoShape())
+		tree.SetVideoShape(v, c.size, c.exact)
+		if size, exact := v.VideoShape(); tree.Dirty() != c.dirty || size != c.want || exact != c.exact {
+			t.Errorf("%v: dirty %v, %v, exact %v", c.size, tree.Dirty(), size, exact)
 		}
 		tree.ClearDirty()
 	}
@@ -51,12 +55,20 @@ func TestVideoShapeIsNotInTheDocument(t *testing.T) {
 		t.Errorf("%d bytes, not %d: %s", tree.Bytes(), bytes, out)
 	}
 	p, _ := tree.NewElement("p")
-	tree.SetVideoShape(p, image.Pt(4, 3))
+	tree.SetVideoShape(p, image.Pt(4, 3), true)
 	tree.SetVideoShown(p, true)
-	tree.SetVideoShape(nil, image.Pt(4, 3))
+	tree.SetVideoShape(nil, image.Pt(4, 3), true)
 	tree.SetVideoShown(nil, true)
-	if p.VideoShape() != (image.Point{}) || p.VideoShown() {
+	if size, _ := p.VideoShape(); size != (image.Point{}) || p.VideoShown() {
 		t.Error("a paragraph has a shape")
+	}
+	tree.ClearDirty()
+	for _, dirty := range []bool{true, false} {
+		tree.ForgetVideoShape(v)
+		if size, exact := v.VideoShape(); tree.Dirty() != dirty || exact || size != (image.Point{}) {
+			t.Errorf("forgotten: dirty %v, %v", tree.Dirty(), size)
+		}
+		tree.ClearDirty()
 	}
 }
 
@@ -125,6 +137,27 @@ func TestVideosAreKnownByTheIDsWritten(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPosters(t *testing.T) {
+	tree, err := Parse(strings.NewReader(`<video id=a poster="a.png">no</video><img src="b.png" poster="no.png"><video id=c poster=" "></video><video id=d poster="b.png" tabindex=0><source src=d.mp4></video><p id=e poster="no.png">`), DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(tree.ImageSources(), ","); got != "a.png,b.png" {
+		t.Errorf("sources %q", got)
+	}
+	videos := func() string {
+		tree.Serialize()
+		return strings.Join(slices.Sorted(maps.Keys(tree.Videos())), ",")
+	}
+	if got := videos(); got != "a,d" || tree.VideosAllowed() || Playable(tree.ByID("d")) {
+		t.Errorf("without the gate: %s", got)
+	}
+	tree.AllowVideos()
+	if got := videos(); got != "a,c,d" || !tree.VideosAllowed() || !Playable(tree.ByID("d")) || Playable(tree.ByID("a")) || Playable(tree.ByID("e")) {
+		t.Errorf("with the gate: %s", got)
 	}
 }
 

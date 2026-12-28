@@ -71,9 +71,9 @@ type VideoState struct {
 	Reason                       string // of VideoFailed; for the console, already cleaned
 	Unmute                       uint64 // rises each time the reader undoes the page's own mute; 0 for never
 
-	// For the page's layout, not for its scripts: the size to lay the element
-	// out for, zero while unknown, and whether the player has a picture to show
-	// in its place.
+	// For the page's layout, not for its scripts. Natural is zero when Width and
+	// Height give the shape alone, as those of a frame made to fit. Shown says
+	// that the player has a picture to show in the element's place.
 	Natural image.Point
 	Shown   bool
 }
@@ -272,6 +272,17 @@ func (s *Sandbox) resetVideo(node dom.NodeID, v *videoElement) {
 		s.videoEvent(node, v, "emptied")
 	}
 	*v = videoElement{muted: v.muted, volume: v.volume, unmuted: v.unmuted}
+	if n := s.tree.Node(node); n != nil {
+		s.tree.ForgetVideoShape(n)
+	}
+}
+
+// VideoStart is the element's start that is under way, 0 for none.
+func (s *Sandbox) VideoStart(node dom.NodeID) uint64 {
+	if v := s.videos[node]; v != nil {
+		return v.start
+	}
+	return 0
 }
 
 func (s *Sandbox) seekVideo(node dom.NodeID, v *videoElement, to time.Duration) {

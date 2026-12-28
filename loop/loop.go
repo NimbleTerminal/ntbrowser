@@ -1257,7 +1257,7 @@ func (l *Loop) startRender() {
 	useChunks := l.cfg.Chunked
 	html, openPopovers := page.Tree.SerializePresentation(frameHTML)
 	opts.State.OpenPopovers = openPopovers
-	opts.Replaced = videoContents(page)
+	opts.Replaced = videoContents(page, opts.Images)
 	page.Tree.ClearDirty()
 	l.pendingFrame = len(page.animation) > 0
 	l.renderInFlight = true
@@ -1290,7 +1290,7 @@ func (l *Loop) startRender() {
 			}
 		}
 	})
-	f := &frameJob{buttonNodes: buttonNodes, linkNodes: linkNodes, videoNodes: videoNodes, videoIDs: videoIDs, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, frameHeight: l.cfg.FrameHeight, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
+	f := &frameJob{withoutPosters: videoContents(page, nil), buttonNodes: buttonNodes, linkNodes: linkNodes, videoNodes: videoNodes, videoIDs: videoIDs, measurements: page.Tree.MeasurementIDs(), page: page, opts: opts, loaderWarnings: loaderWarnings, injected: injected, frameImages: frameImages, frameHeight: l.cfg.FrameHeight, requestedScroll: requestedScroll, rebuildChunks: rebuildChunks, chunkState: chunkState, chunkReq: chunkReq, useChunks: useChunks, html: html, gen: gen, navigation: navigation, viewport: viewport}
 	l.renderJobs <- func(worker *paintWorker) {
 		l.renderFrame(f, worker)
 		if f.res != nil && len(f.measurements) > 0 {
@@ -1319,6 +1319,7 @@ type frameJob struct {
 	// The snapshot: immutable copies of what the page looked like.
 	page            *Page
 	opts            document.Options
+	withoutPosters  map[string]document.ReplacedContent // for opts.Replaced, should the images be too much
 	loaderWarnings  []string
 	injected        []string // hrefs whose sheet is in this snapshot
 	frameImages     map[dom.NodeID]framePresentation
@@ -1394,10 +1395,10 @@ func (l *Loop) renderFrame(f *frameJob, worker *paintWorker) {
 			f.loaderWarnings = append(f.loaderWarnings, diagramFallbackWarning)
 		}
 		if !f.useChunks && errors.Is(f.err, document.ErrLimit) && (f.opts.Images != nil || f.opts.BackgroundImages != nil) {
-			// Images are the only thing the host added: drop them and
+			// Images are the only thing the host added beside videos: drop them and
 			// retry once so an image-heavy page degrades to placeholders
 			// instead of a blank viewer (decision 16).
-			f.opts.Images, f.opts.BackgroundImages = nil, nil
+			f.opts.Images, f.opts.BackgroundImages, f.opts.Replaced = nil, nil, f.withoutPosters
 			f.frameImages = nil
 			f.res, f.err = doc.Render(ctx, f.opts)
 			f.loaderWarnings = append(f.loaderWarnings, "page too large with images; rendered without them")

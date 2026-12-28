@@ -292,33 +292,58 @@ func TestVideoFillsABoxOfItsShape(t *testing.T) {
 	}
 }
 
+// middle is the colour in the middle of the frame's video.
+func middle(t *testing.T, f FrameMsg) color.Color {
+	t.Helper()
+	box := f.Result.Replaced[0].Bounds
+	img, err := f.Result.Paint(context.Background(), box, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img.At(box.Dx()/2, box.Dy()/2)
+}
+
+var (
+	white   = color.Color(color.RGBA{255, 255, 255, 255})
+	marked  = color.Color(color.RGBA{128, 128, 128, 255}) // playMark
+	posterA = color.Color(color.RGBA{200, 0, 0, 255})
+	posterB = color.Color(color.RGBA{0, 0, 200, 255})
+)
+
 // Until the player shows its picture, and again once it has gone, a mark shows
 // where the video is.
 func TestVideoIsMarkedUntilItPlays(t *testing.T) {
 	l, sink := videoLoop(t, testProfile.WithVideo(), `<style>body{margin:0}</style><video id=v src="clip.mp4"></video>`)
-	middle := func(f FrameMsg) color.Color {
-		box := f.Result.Replaced[0].Bounds
-		img, err := f.Result.Paint(context.Background(), box, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return img.At(box.Dx()/2, box.Dy()/2)
+	until := func(want color.Color) {
+		t.Helper()
+		waitFrame(t, sink, func(f FrameMsg) bool { return middle(t, f) == want })
 	}
-	white, grey := color.Color(color.RGBA{255, 255, 255, 255}), color.Color(color.RGBA{128, 128, 128, 255})
-	if got := middle(waitFrame(t, sink, func(FrameMsg) bool { return true })); got != grey {
-		t.Fatalf("%v before it plays", got)
-	}
-	press(t, l, "v")
-	m := waitVideo(t, sink)
-	for _, c := range []struct {
-		phase jsvm.VideoPhase
-		shown bool
-		want  color.Color
-	}{{jsvm.VideoPlaying, true, white}, {jsvm.VideoStopped, true, grey}, {jsvm.VideoPaused, true, white}, {jsvm.VideoEnded, true, grey}} {
+	until(marked)
+	var old VideoMsg
+	for _, c := range []struct{ during, after jsvm.VideoPhase }{{jsvm.VideoPlaying, jsvm.VideoStopped}, {jsvm.VideoPaused, jsvm.VideoEnded}, {jsvm.VideoWaiting, jsvm.VideoFailed}} {
+		press(t, l, "v")
+		m := waitVideo(t, sink)
 		st := playing(m)
-		st.Phase, st.Shown = c.phase, c.shown
+		st.Phase = c.during
 		l.SetVideo(m.Target, st)
-		waitFrame(t, sink, func(f FrameMsg) bool { return middle(f) == c.want })
+		until(white)
+		st.Phase = c.after
+		l.SetVideo(m.Target, st)
+		until(marked)
+		old = m
+	}
+	// A start that is over says nothing more.
+	st := playing(old)
+	st.Natural = image.Pt(100, 100)
+	l.SetVideo(old.Target, st)
+	noMessage(t, sink, 50*time.Millisecond, func(m tea.Msg) bool { _, ok := m.(FrameMsg); return ok })
+}
+
+// Only a video that can be played has the mark.
+func TestVideoWithoutASourceIsNotMarked(t *testing.T) {
+	_, sink := videoLoop(t, testProfile.WithVideo(), `<style>body{margin:0}</style><video id=v tabindex=0></video>`)
+	if got := middle(t, waitFrame(t, sink, func(FrameMsg) bool { return true })); got != white {
+		t.Errorf("%v", got)
 	}
 }
 

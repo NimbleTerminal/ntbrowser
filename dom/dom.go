@@ -114,8 +114,9 @@ type Node struct {
 	listeners map[string]struct{}
 	form      *formState  // nil until a control's state changes (forms.go)
 	hasFrame  bool        // of an <iframe>: a document is in it, so it can take the focus
-	videos    bool        // of the document node: the profile lets the reader focus a <video>
+	videos    bool        // of the document node: the profile lets the reader play a <video>
 	shape     image.Point // of a <video>'s picture, once known (SetVideoShape)
+	exact     bool        // shape is its natural size
 	shown     bool        // of a <video>: the player shows it (SetVideoShown)
 }
 

@@ -43,21 +43,47 @@ const maxVideoBoxes = 64
 // 300×150; with the most common shape, few change their size when they start.
 var likelyVideo = image.Pt(300, 169)
 
-// videoContents is what the renderer is told of the page's videos.
-func videoContents(page *Page) map[string]document.ReplacedContent {
+// videoContents is what the renderer is told of the page's videos: their sizes,
+// and what they show while the player does not draw there. images are those that
+// have arrived. Where the profile allows no video, one without a poster keeps
+// its fallback content.
+func videoContents(page *Page, images map[string]image.Image) map[string]document.ReplacedContent {
 	videos := page.Tree.Videos()
 	out := make(map[string]document.ReplacedContent, len(videos))
 	for id, n := range videos {
-		c := document.ReplacedContent{Size: n.VideoShape()}
-		if c.Size == (image.Point{}) {
-			c.Size = expectedVideo(n)
+		poster := images[n.Poster()]
+		if poster == nil && !page.Tree.VideosAllowed() {
+			continue
 		}
-		if !n.VideoShown() && dom.Focusable(n) {
+		size, exact := n.VideoShape()
+		if !exact {
+			natural := expectedVideo(n)
+			if poster != nil {
+				natural = poster.Bounds().Size()
+			}
+			size = reshaped(natural, size)
+		}
+		c := document.ReplacedContent{Size: size}
+		switch {
+		case n.VideoShown():
+		case poster != nil:
+			c.Still = poster
+		case dom.Playable(n):
 			c.Still = playMark()
 		}
 		out[id] = c
 	}
 	return out
+}
+
+// reshaped is a size as wide as the given one, but of another shape, if that is
+// known.
+func reshaped(size, shape image.Point) image.Point {
+	if shape == (image.Point{}) {
+		return size
+	}
+	high := (size.X*shape.Y + shape.X/2) / shape.X
+	return image.Pt(size.X, max(1, min(high, document.MaxReplacedSize)))
 }
 
 // expectedVideo is the size of a video until its own is known: that of its
@@ -368,8 +394,14 @@ func (l *Loop) takeVideoStates() {
 	for t, st := range states {
 		if t == l.videoTarget(page, t.Node) {
 			n := page.Tree.Node(t.Node)
-			page.Tree.SetVideoShape(n, st.Natural)
-			page.Tree.SetVideoShown(n, st.Shown && st.Phase < jsvm.VideoStopped)
+			// A page that has given up a start may have another source by now.
+			current := st.Start == 0 || page.killed || page.Sandbox.VideoStart(t.Node) == st.Start
+			if shape, exact := st.Natural, st.Natural != (image.Point{}); current && exact {
+				page.Tree.SetVideoShape(n, shape, true)
+			} else if current {
+				page.Tree.SetVideoShape(n, image.Pt(st.Width, st.Height), false)
+			}
+			page.Tree.SetVideoShown(n, current && st.Shown && st.Phase < jsvm.VideoStopped)
 			if !page.killed {
 				l.report(ignoreDisabled(page.Sandbox.SetVideo(t.Node, st)))
 			}

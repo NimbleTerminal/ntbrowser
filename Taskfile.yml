@@ -121,7 +121,7 @@ tasks:
     desc: Run the test suite under the race detector
     cmds:
       - go test {{.RACE}} -count=1 ./...
-      - go test -count=1 -run '^TestFourLargeFramesFitTheBudget$' ./loop # skipped under the race detector
+      - go test -count=1 -run '^(TestFourLargeFramesFitTheBudget|TestMostPostersInTime)$' ./loop # skipped under the race detector
       - cd cmd/ntbrowser-media && go test {{.RACE}} -count=1 .
       - cd cmd/ntbrowser-sound && CGO_ENABLED={{.SOUND_CGO}} go test {{.RACE}} -count=1 .
 

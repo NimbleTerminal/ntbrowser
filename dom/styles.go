@@ -128,16 +128,20 @@ func (t *Tree) firstLinkMedia(href string) (media string, found bool) {
 	return media, found
 }
 
-// ImageSources lists the selected non-empty source of every <img> in document order,
-// deduplicated.
+// ImageSources lists the selected non-empty source of every <img> and the poster
+// of every <video>, in document order, deduplicated.
 func (t *Tree) ImageSources() []string {
 	var out []string
 	seen := map[string]bool{}
 	t.walk(func(n *Node) {
-		if n.kind != Element || n.tag != "img" {
+		if n.kind != Element || n.tag != "img" && n.tag != "video" {
 			return
 		}
-		if src, ok := t.ImageSource(n); ok && src != "" && !seen[src] {
+		src := n.Poster()
+		if n.tag == "img" {
+			src, _ = t.ImageSource(n)
+		}
+		if src != "" && !seen[src] {
 			seen[src] = true
 			out = append(out, src)
 		}
