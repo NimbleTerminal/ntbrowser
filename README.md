@@ -411,7 +411,15 @@ Decoding runs in a separate binary, `ntbrowser-media`, built beside `ntbrowser`.
 
 ### The size of a video before it plays
 
-A `<video>` gets the shape of its picture only once the reader has started it. Until then it is 16:9 and as wide as the page's CSS makes it, 300 pixels if the page says nothing, unless the page gives a shape itself with `width` and `height` or a height in CSS. A video of another shape changes its height when it starts.
+CSS sizes a `<video>` as it does an image: `width`, `height`, `max-width`, `aspect-ratio` and `object-fit` work as in other browsers. What differs is when its own size is known, which is only once the reader has started it. Until then ntbrowser takes the first of these:
+
+1. the size of its `poster`, once that has loaded;
+2. its `width` and `height` attributes, if it has both;
+3. 300×169, a 16:9 picture. Other browsers take 300×150 here.
+
+When the video starts, a stream takes the size of its best quality, whatever quality plays. A file takes the shape of its picture and keeps the width it had, because the player reports only a scaled frame. So a video of another shape than expected changes its size when it starts, unless CSS fixes both sides.
+
+A `poster` is loaded like an `<img>`, under the same gates and limits, and shows before the video plays and after Esc, also when `--media` doesn't allow video. A video that can be played and has no poster shows a play mark. With `object-fit: fill` the picture keeps its shape instead of being stretched.
 
 Other browsers know the size sooner because they download the start of every video while the page loads, unless it says `preload="none"`. ntbrowser asks the server for nothing before the reader presses play, and `preload` does nothing. Reading the size early would need:
 

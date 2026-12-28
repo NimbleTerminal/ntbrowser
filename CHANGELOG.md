@@ -25,6 +25,11 @@ the page, and runs ES modules. On macOS, streams have sound.
   iframe, while the page around it can be scrolled, searched and used. Enter
   shows it in the whole window and back, Esc stops it, Tab gives the keys to the
   page, and a click pauses and resumes. Links to videos still fill the window.
+- **Size and poster of a video:** CSS sizes a `<video>` by the rules for images,
+  `object-fit` included, except that `fill` does not stretch the picture. Before
+  it plays, its `poster` gives the size, else its `width` and `height`
+  attributes, else 16:9 at 300 pixels. Posters load like images, under the same
+  gates and limits. A video without one shows a play mark.
 - **Page script can offer a video:** `<video>` elements report what the player
   does, and `play()` works while a page handles a real click, Enter or Space.
   Nothing else in a page starts a video: not `autoplay`, a timer or a key
