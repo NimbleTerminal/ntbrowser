@@ -135,7 +135,7 @@ C compiler (`xcode-select --install`). Override the fuzz duration with `task ci 
 `task check` remains available for checks without builds or fuzzing.
 
 Dependencies use published module versions, including nthtml v0.10.1,
-nttypeset v0.4.0, ntpicture v0.3.1, and upstream Bubble Tea v2.3.0 (no Bubble
+nttypeset v0.5.0, ntpicture v0.3.2, and upstream Bubble Tea v2.4.1 (no Bubble
 Tea fork is required for the WASM gate), with `go.mod` pinning the optimized
 `neomantra/ultraviolet` and `neomantra/rasterx` forks. See `go.mod` for exact
 versions. No sibling library checkouts are required. The helpers'

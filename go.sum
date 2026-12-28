@@ -1,7 +1,7 @@
 charm.land/bubbles/v2 v2.2.2 h1:lXTAX9eRzW4t92r+pG4qTzkV1vU6rIO6TaIoETFf7v4=
 charm.land/bubbles/v2 v2.2.2/go.mod h1:fuhrxpXZGQ6D+Yl2cr+/72Vyp/JNhpZFqsuIEmUiyLk=
-charm.land/bubbletea/v2 v2.3.0 h1:PYeu9wCUxQpq5rRwcxIOF3Um/ZJTtX5qDQ5q3ckxCOQ=
-charm.land/bubbletea/v2 v2.3.0/go.mod h1:GJzNiZR8969YDfjt6ZXUEgtQqyT1OSzNhazhTvPUPhA=
+charm.land/bubbletea/v2 v2.4.1 h1:ffowP0sl4LYVQ4iTi3EcIStTwveDREAunEGcKowMpbo=
+charm.land/bubbletea/v2 v2.4.1/go.mod h1:GJzNiZR8969YDfjt6ZXUEgtQqyT1OSzNhazhTvPUPhA=
 charm.land/cvt v1.0.0 h1:w+G3wT0fV/nty77xUGJdz8oe4poWadUVgodt5Dpw+ME=
 charm.land/cvt v1.0.0/go.mod h1:OLYWGXOZMWQ4//ZktSScq43CbXduTU/294zdknIrlRI=
 charm.land/lipgloss/v2 v2.1.1 h1:F+vKWis9Kz3MFRsbICSDFtT1ZwVL+8f+36Dtg+OpKwc=
@@ -182,9 +182,9 @@ nimbleterminal.dev/ntmediabox v0.7.0 h1:MokGSaxt7i+3vgr9CVpetmVPfiMgkIgyarA/xseQ
 nimbleterminal.dev/ntmediabox v0.7.0/go.mod h1:5AgccWo08DMrkH6riwkRzV7FdbKY+WjCNGFTyuqFeZE=
 nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0 h1:3mvvlkkW7/64U3Jsj8PzQTC9SnPi0mX3+9oCDcXkjao=
 nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0/go.mod h1:xhqy84YnNQvoSKQjSvJSSku2mKCP4tzI44fgOu4NlgU=
-nimbleterminal.dev/ntpicture v0.3.1 h1:iWMJy0kYa1jb6681kFIkybEoWazHMzH09CEZAsxH/G4=
-nimbleterminal.dev/ntpicture v0.3.1/go.mod h1:maBQxAMLnPM6fP+vvjHqK4eSMJJTubpbx16C2hqdClI=
+nimbleterminal.dev/ntpicture v0.3.2 h1:lYFrZa77sbC/VIt4njMjuNOntzuBOrJhCx0OD4s7TLw=
+nimbleterminal.dev/ntpicture v0.3.2/go.mod h1:lWpeTH4M8VT25q9YJq7VcfMfU6W7k70xaxWImylnY4c=
 nimbleterminal.dev/ntsvg v0.7.0 h1:LpfZ7n+JtnR9RDZZ5XW4OdABfx/FDbke7OqiRGl9ntk=
 nimbleterminal.dev/ntsvg v0.7.0/go.mod h1:u5xojzkFTW6YS4mjCwPeLvFmajr3L8WpYiMBQ3YfUOw=
-nimbleterminal.dev/nttypeset v0.4.0 h1:VHe+Mj4zAHPqiz8WBjm2rykoDI0C/QYLqghAxA+aBak=
-nimbleterminal.dev/nttypeset v0.4.0/go.mod h1:Phj/J2h5bm4GlqZP7n1ZMckqJiOYsbxDNaJieNzfMeA=
+nimbleterminal.dev/nttypeset v0.5.0 h1:MXeGzgWjOZrzhdp3Op9Pf463qQ2QBm1BOsIiIxUPMhE=
+nimbleterminal.dev/nttypeset v0.5.0/go.mod h1:Phj/J2h5bm4GlqZP7n1ZMckqJiOYsbxDNaJieNzfMeA=

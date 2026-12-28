@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## v0.6.0 (2026-12-27)
+## v0.6.0 (2026-12-28)
 
 This release plays live and recorded HLS streams, draws video in its place on
 the page, and runs ES modules. On macOS, streams have sound.
@@ -84,6 +84,10 @@ the page, and runs ES modules. On macOS, streams have sound.
 - `--diagnostics` says what to do when its file already exists.
 - The JavaScript engine is now Sobek, Grafana's fork of goja, which adds ES
   modules.
+- Update ntvideo to v0.12.0, ntmediabox to v0.7.0, nttypeset to v0.5.0,
+  ntpicture to v0.3.2 and Bubble Tea to v2.4.1. Reading mode (`--chunked`) now
+  draws combining accents over their letters, and right-to-left text of several
+  styles in its order.
 
 ## v0.5.1 (2026-12-16)
 

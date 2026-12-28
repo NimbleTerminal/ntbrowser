@@ -65,7 +65,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## charm.land/bubbletea/v2 v2.3.0
+## charm.land/bubbletea/v2 v2.4.1
 
 ```
 MIT License
@@ -4460,7 +4460,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntpicture v0.3.1
+## nimbleterminal.dev/ntpicture v0.3.2
 
 ```
 MIT License
@@ -4539,7 +4539,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/nttypeset v0.4.0
+## nimbleterminal.dev/nttypeset v0.5.0
 
 ```
 MIT License
