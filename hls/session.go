@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"sync"
 	"time"
 )
@@ -99,6 +100,7 @@ type State struct {
 	Played             time.Duration // how much has been shown, for a stream without a position
 	Buffered           time.Duration // held for after the position
 	Width, Height      int           // of the quality being played; 0 when unknown
+	Best               image.Point   // the size of the best quality, whichever is being played; zero when unknown
 	Seeks              int           // how many calls of Seek this comes after
 	Err                error
 }
@@ -508,6 +510,9 @@ func (s *Session) stalled(now time.Time) bool {
 
 func (s *Session) state(now time.Time) State {
 	st := State{Live: s.live, Position: s.pos.Truncate(time.Second), Played: s.played.Truncate(time.Second), Width: s.variant.Width, Height: s.variant.Height, Seeks: s.seeks}
+	if s.quality != nil {
+		st.Best = s.quality.size
+	}
 	st.Buffered = max(s.end-s.pos, 0).Truncate(time.Second)
 	if !s.live && s.list != nil {
 		st.Duration = length(s.list).Truncate(time.Second)

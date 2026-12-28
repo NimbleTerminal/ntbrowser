@@ -4,6 +4,7 @@
 package hls
 
 import (
+	"image"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,17 +14,17 @@ import (
 func TestStateWidth(t *testing.T) {
 	run(t, ladder(liveServer()), func(r *rig) { r.height = 2000 }, func(r *rig) {
 		r.until(Playing, 2*time.Second)
-		if got := r.state(); got.Width == 0 || got.Width*9/16 != got.Height {
+		if got := r.state(); got.Width == 0 || got.Width*9/16 != got.Height || got.Best != image.Pt(1920, 1080) {
 			t.Errorf("at the start: %+v", got)
 		}
 		time.Sleep(60 * time.Second)
-		if got := r.state(); got.Width != 1920 || got.Height != 1080 {
+		if got := r.state(); got.Width != 1920 || got.Height != 1080 || got.Best != image.Pt(1920, 1080) {
 			t.Errorf("at the best quality: %+v", got)
 		}
 	})
 	run(t, liveServer(), nil, func(r *rig) {
 		r.until(Playing, 2*time.Second)
-		if got := r.state(); got.Width != 0 {
+		if got := r.state(); got.Width != 0 || got.Best != (image.Point{}) {
 			t.Errorf("without a RESOLUTION: %+v", got)
 		}
 	})

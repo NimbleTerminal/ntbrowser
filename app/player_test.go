@@ -32,6 +32,7 @@ type stubDecoder struct {
 	ops     []string
 	state   ntmediabox.State
 	request ntmediabox.OpenRequest
+	shape   image.Point // of the frames; 16:9 when zero
 
 	seekTakes time.Duration
 }
@@ -68,7 +69,12 @@ func (d *stubDecoder) Status() (ntmediabox.Status, error) {
 	return ntmediabox.Status{State: d.state, Position: 12 * time.Second, Duration: 32 * time.Second}, nil
 }
 func (d *stubDecoder) Frame(w, h int) ([]byte, int, int, error) {
-	return make([]byte, 2*2*4), 2, 2, nil
+	shape := d.shape
+	if shape == (image.Point{}) {
+		shape = image.Pt(32, 18)
+	}
+	w, h = min(w, shape.X), min(h, shape.Y)
+	return make([]byte, w*h*4), w, h, nil
 }
 func (d *stubDecoder) Close() error { return nil }
 

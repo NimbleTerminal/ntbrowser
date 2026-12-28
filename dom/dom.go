@@ -57,11 +57,8 @@ const elementOverhead = 5 + 20 // '<' + '>' + '</' + '>' + minted id reserve
 func textCost(s string) int { return len(html.EscapeString(s)) }
 func elementCost(tag string) int {
 	extra := 0
-	switch tag {
-	case "iframe":
+	if tag == "iframe" {
 		extra = 128
-	case "video":
-		extra = videoCost
 	}
 	return 2*len(tag) + elementOverhead + extra
 }
@@ -119,6 +116,7 @@ type Node struct {
 	hasFrame  bool        // of an <iframe>: a document is in it, so it can take the focus
 	videos    bool        // of the document node: the profile lets the reader focus a <video>
 	shape     image.Point // of a <video>'s picture, once known (SetVideoShape)
+	shown     bool        // of a <video>: the player shows it (SetVideoShown)
 }
 
 type Attr struct{ Name, Value string }
@@ -223,10 +221,8 @@ type Tree struct {
 	// (see styles.go); the serializer writes each as a <style> twin.
 	styleBytes int
 	styles     map[string]*injectedStyle
-	ids        map[string]bool // Serialize's id-uniqueness table, nil outside it
-	// sizeVideos says that Serialize gives videos their default size, and
-	// videoRuleDue that the rule for it is still to be written.
-	sizeVideos, videoRuleDue bool
+	ids        map[string]bool  // Serialize's id-uniqueness table, nil outside it
+	videos     map[string]*Node // see Videos
 }
 
 type ScriptKind uint8
@@ -1268,8 +1264,7 @@ func (t *Tree) serializePresentation() (string, []string) {
 	var b strings.Builder
 	seen := map[string]bool{} // hrefs whose <style> twin was written in this call
 	t.ids = map[string]bool{} // ids already written in this call (frameID)
-	t.sizeVideos = t.root.videos && t.find(t.root, func(n *Node) bool { return n.tag == "video" }) != nil
-	t.videoRuleDue = t.sizeVideos
+	t.videos = map[string]*Node{}
 	t.write(&b, t.root, seen, false, &openPopovers)
 	t.ids = nil
 	t.releaseOrphanStyles(seen)
@@ -1321,11 +1316,10 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 					selected = best
 				}
 			}
-			attrs := n.attrs
-			if n.tag == "video" && t.sizeVideos && !inSVG {
-				attrs = videoAttrs(n)
+			if !inSVG && n.filled() {
+				t.videos[id] = n
 			}
-			for _, a := range attrs {
+			for _, a := range n.attrs {
 				if selected != "" {
 					// The selected URL is charged to srcset. Emit it once.
 					switch a.Name {
@@ -1351,10 +1345,6 @@ func (t *Tree) write(b *strings.Builder, n *Node, seen map[string]bool, inSVG bo
 				b.WriteByte('"')
 			}
 			b.WriteByte('>')
-			if n.tag == "head" && t.videoRuleDue {
-				t.videoRuleDue = false
-				b.WriteString(videoRule)
-			}
 		}
 		if n.tag == "textarea" && n.form != nil && n.form.dirtyValue {
 			if strings.HasPrefix(n.form.value, "\n") {

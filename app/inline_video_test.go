@@ -23,7 +23,7 @@ func TestVideoCells(t *testing.T) {
 	maxCells := nthtml.MaxKittyPlaceholderCells()
 	for _, c := range []struct {
 		name           string
-		bounds, clip   image.Rectangle // clip is bounds when empty
+		picture, clip  image.Rectangle // clip is picture when empty
 		origin         image.Point
 		place, visible image.Rectangle
 	}{
@@ -39,13 +39,17 @@ func TestVideoCells(t *testing.T) {
 		{"clipped by an iframe", image.Rect(100, 200, 420, 400), image.Rect(150, 240, 300, 380), image.Pt(0, 0), image.Rect(10, 10, 42, 20), image.Rect(15, 12, 30, 19)},
 		{"one side clipped", image.Rect(96, 209, 416, 409), image.Rect(96, 209, 416, 300), image.Pt(0, 0), image.Rect(10, 10, 42, 20), image.Rect(10, 10, 42, 15)},
 		{"clipped away", image.Rect(100, 200, 420, 400), image.Rect(0, 0, 0, 1), image.Pt(0, 0), image.Rect(10, 10, 42, 20), image.Rectangle{}},
-		{"too wide and high", image.Rect(0, 0, most, most), image.Rectangle{}, image.Pt(0, 0), image.Rect(0, 0, maxCells, maxCells), image.Rect(0, 0, 80, 40)},
+		{"letterboxed", image.Rect(50, 0, 150, 100), image.Rectangle{}, image.Pt(0, 0), image.Rect(5, 0, 15, 5), image.Rect(5, 0, 15, 5)},
+		{"cover", image.Rect(-100, 200, 500, 400), image.Rect(0, 200, 400, 400), image.Pt(0, 0), image.Rect(-10, 10, 50, 20), image.Rect(0, 10, 40, 20)},
+		{"cover, half scrolled out", image.Rect(0, -300, 400, 700), image.Rect(0, 100, 400, 300), image.Pt(0, 200), image.Rect(0, -25, 40, 25), image.Rect(0, 0, 40, 5)},
+		{"cover, too wide", image.Rect(-1600, 0, 2000, 2000), image.Rect(0, 0, 400, 2000), image.Pt(0, 0), image.Rect(-129, 9, maxCells-129, 91), image.Rect(0, 9, 40, 40)},
+		{"too wide and high", image.Rect(0, 0, most, most), image.Rectangle{}, image.Pt(most/2-400, most/2-400), image.Rect(-109, -54, maxCells-109, 94), image.Rect(0, 0, 80, 40)},
 		{"less than a cell", image.Rect(100, 200, 105, 210), image.Rectangle{}, image.Pt(0, 0), image.Rectangle{}, image.Rectangle{}},
 	} {
 		if c.clip == (image.Rectangle{}) {
-			c.clip = c.bounds
+			c.clip = c.picture
 		}
-		place, visible := videoCells(loop.VideoBox{Bounds: c.bounds, Clip: c.clip}, [2]float64{10, 20}, c.origin, 80, 40)
+		place, visible := videoCells(loop.VideoBox{Picture: c.picture, Clip: c.clip}, [2]float64{10, 20}, c.origin, 80, 40)
 		if place != c.place || visible != c.visible {
 			t.Errorf("%s: %v %v, want %v %v", c.name, place, visible, c.place, c.visible)
 		}

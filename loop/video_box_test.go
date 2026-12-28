@@ -7,12 +7,15 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"nimbleterminal.dev/nthtml/document"
 
+	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/profile"
 )
 
@@ -33,7 +36,7 @@ func waitBox(t *testing.T, sink chanSink, ok func(VideoBox) bool) (box VideoBox)
 func TestVideoBox(t *testing.T) {
 	const (
 		plain = `<style>body{margin:0}iframe,video{border:0;display:block}</style>`
-		video = plain + `<p style="height:50px;margin:0">x</p><video id=v src="clip.mp4" style="width:200px;height:100px"></video>`
+		video = plain + `<p style="height:50px;margin:0">x</p><video id=v src="clip.mp4" style="width:200px;height:100px;object-fit:fill"></video>`
 		tall  = video + `<p style="height:900px">`
 	)
 	at := image.Rect(0, 50, 200, 150)
@@ -51,7 +54,7 @@ func TestVideoBox(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			l, sink := videoLoop(t, testProfile.WithVideo(), c.page)
 			var last VideoBox
-			got := waitBox(t, sink, func(b VideoBox) bool { last = b; return b.Bounds == c.bounds })
+			got := waitBox(t, sink, func(b VideoBox) bool { last = b; return b.Picture == c.bounds })
 			if got.Clip != c.clip {
 				t.Errorf("clip %v, want %v (last %v)", got.Clip, c.clip, last)
 			}
@@ -108,7 +111,7 @@ func TestVideoBoxOnlyOfVideosThatCanPlay(t *testing.T) {
 // The box in a message is where the picture in the same message shows it.
 func TestVideoBoxMatchesItsPicture(t *testing.T) {
 	const child = `<style>body{margin:0}video{border:0;display:block}</style><div id=space style="height:20px"></div><div style="height:200px;background:#f00"></div>` +
-		`<video src="clip.mp4" style="width:200px;height:40px;background:#fff"></video><p style="height:4000px">`
+		`<video src="clip.mp4" style="width:200px;height:40px;background:#fff;object-fit:fill"></video><p style="height:4000px">`
 	l, sink := videoLoop(t, testProfile.WithVideo(), `<style>body{margin:0}iframe{border:0;display:block}</style>`+frameOf("f", "", child))
 	next := func() int {
 		var f FrameMsg
@@ -123,7 +126,7 @@ func TestVideoBoxMatchesItsPicture(t *testing.T) {
 				end = y + 1
 			}
 		}
-		if top := f.Videos[0].Bounds.Min.Y; top != end {
+		if top := f.Videos[0].Picture.Min.Y; top != end {
 			t.Fatalf("the video is at %d, its box at %d", end, top)
 		}
 		return end
@@ -160,44 +163,181 @@ func TestVideoBoxMatchesItsPicture(t *testing.T) {
 	}
 }
 
-// A video without a height gets one from the shape of its picture. What the
-// page says about its size wins.
-func TestVideoHeight(t *testing.T) {
+// waitFrame waits for a frame with one video in the page itself.
+func waitFrame(t *testing.T, sink chanSink, ok func(FrameMsg) bool) (f FrameMsg) {
+	t.Helper()
+	waitFor(t, sink, func(m tea.Msg) bool {
+		var frame bool
+		f, frame = m.(FrameMsg)
+		return frame && f.Result != nil && len(f.Result.Replaced) == 1 && len(f.Videos) == 1 && ok(f)
+	})
+	return f
+}
+
+// A video is as large as CSS makes one of its shape: the same as in Chromium,
+// but for one that nothing gives a size before its own is known. That is laid
+// out as 16:9 where browsers take 300×150 (likelyVideo).
+func TestVideoSize(t *testing.T) {
 	for _, c := range []struct {
 		css, attrs      string
 		unknown, square image.Point // before and after a picture of 400×400
 	}{
-		{"", ``, image.Pt(300, 169), image.Pt(300, 300)},
+		{"", ``, image.Pt(300, 169), image.Pt(400, 400)},
 		{"", `width=160`, image.Pt(160, 90), image.Pt(160, 160)},
 		{"", `style="width:100%"`, image.Pt(400, 225), image.Pt(400, 400)},
 		{"video{width:100%}", ``, image.Pt(400, 225), image.Pt(400, 400)},
 		{"video{max-width:100%;height:auto}", `width=1200`, image.Pt(400, 225), image.Pt(400, 400)},
 		{"video{max-width:100%;height:auto}", `width=200 height=150`, image.Pt(200, 150), image.Pt(200, 200)},
+		{"video{max-width:100%;height:auto}", `width=" 200px" height=150px`, image.Pt(200, 150), image.Pt(200, 200)},
+		{"video{width:200px;height:auto}", `width=100% height=150`, image.Pt(200, 113), image.Pt(200, 200)},
+		{"video{width:120px;height:auto}", `width=0.4 height=0.1`, image.Pt(120, 120), image.Pt(120, 120)},
+		{"video{width:120px;height:auto}", `width=1e99 height=NaN`, image.Pt(120, 68), image.Pt(120, 120)},
+		{"video{width:16px;height:auto}", `width=1e99 height=inf`, image.Pt(16, 16), image.Pt(16, 16)},
 		{"", `width=200 height=50`, image.Pt(200, 50), image.Pt(200, 50)},
-		{"video{height:80px}", ``, image.Pt(300, 80), image.Pt(300, 80)},
-		{"*{height:80px}", ``, image.Pt(300, 80), image.Pt(300, 80)},
-		{"video{max-height:80px}", ``, image.Pt(300, 80), image.Pt(300, 80)},
+		{"video{height:80px}", ``, image.Pt(142, 80), image.Pt(80, 80)},
+		{"*{height:80px}", ``, image.Pt(142, 80), image.Pt(80, 80)},
+		{"video{max-height:80px}", ``, image.Pt(142, 80), image.Pt(80, 80)},
 		{"video{width:200px;aspect-ratio:2/1}", ``, image.Pt(200, 100), image.Pt(200, 100)},
 	} {
 		t.Run(fmt.Sprint(c.css, c.attrs), func(t *testing.T) {
 			l, sink := videoLoop(t, testProfile.WithVideo(), `<style>body{margin:0}`+c.css+`</style><video id=v src="clip.mp4" `+c.attrs+`></video>`)
-			first := true
-			box := waitBox(t, sink, func(b VideoBox) bool {
-				if first && b.Bounds.Size() != c.unknown {
-					t.Fatalf("%v, want %v in the first frame", b.Bounds.Size(), c.unknown)
-				}
-				first = false
-				return true
-			})
+			size := func(f FrameMsg) image.Point { return f.Result.Replaced[0].Bounds.Size() }
+			f := waitFrame(t, sink, func(FrameMsg) bool { return true })
+			if got := size(f); got != c.unknown {
+				t.Fatalf("%v, want %v in the first frame", got, c.unknown)
+			}
 			press(t, l, "v")
 			m := waitVideo(t, sink)
-			if m.Target != box.Target {
-				t.Fatalf("%+v %+v", m.Target, box.Target)
+			if m.Target != f.Videos[0].Target {
+				t.Fatalf("%+v %+v", m.Target, f.Videos[0].Target)
 			}
 			st := playing(m)
-			st.Width, st.Height = 400, 400
+			st.Natural = image.Pt(400, 400)
 			l.SetVideo(m.Target, st)
-			waitBox(t, sink, func(b VideoBox) bool { return b.Bounds.Size() == c.square })
+			waitFrame(t, sink, func(f FrameMsg) bool { return size(f) == c.square })
 		})
+	}
+}
+
+// What the player gets is the place of the whole picture, and how much of it
+// the element shows.
+func TestVideoPicture(t *testing.T) {
+	const square = `<style>body{margin:0}iframe,video{border:0;display:block}video{width:200px;height:100px}</style><video id=v src="clip.mp4" style="%s"></video>`
+	content := image.Rect(0, 0, 200, 100)
+	for _, c := range []struct {
+		style         string
+		picture, clip image.Rectangle
+	}{
+		{"", image.Rect(50, 0, 150, 100), image.Rect(50, 0, 150, 100)},
+		{"object-fit:cover", image.Rect(0, -50, 200, 150), content},
+		{"object-fit:none", image.Rect(-100, -150, 300, 250), content},
+		{"object-fit:scale-down", image.Rect(50, 0, 150, 100), image.Rect(50, 0, 150, 100)},
+		{"object-fit:fill", content, content},
+		{"object-fit:cover;border:10px solid;padding:5px;box-sizing:border-box", image.Rect(15, -35, 185, 135), image.Rect(15, 15, 185, 85)},
+		{"object-fit:cover;visibility:hidden", image.Rect(0, -50, 200, 150), image.Rectangle{}},
+	} {
+		for _, framed := range []bool{false, true} {
+			t.Run(fmt.Sprint(c.style, " ", framed), func(t *testing.T) {
+				page, path, off := fmt.Sprintf(square, c.style), []string(nil), image.Point{}
+				if framed {
+					page, path, off = `<style>body{margin:0}iframe{border:0;display:block}</style><p style="height:20px;margin:0">x</p>`+frameOf("f", "", page), []string{"f"}, image.Pt(0, 20)
+				}
+				l, sink := videoLoop(t, testProfile.WithVideo(), page)
+				waitBox(t, sink, func(VideoBox) bool { return true })
+				var target VideoTarget
+				onLoop(l, func() {
+					d := inner(l, path...)
+					target = d.videoTarget(d.page, d.page.Tree.ByID("v").ID())
+				})
+				l.SetVideo(target, jsvm.VideoState{Natural: image.Pt(400, 400), Shown: true})
+				got := waitBox(t, sink, func(b VideoBox) bool { return b.Picture == c.picture.Add(off) })
+				want := c.clip
+				if !want.Empty() {
+					want = want.Add(off)
+				}
+				if got.Clip != want {
+					t.Errorf("%+v, want the clip %v", got, want)
+				}
+			})
+		}
+	}
+}
+
+// Shapes are known to a pixel in 300 or so. That is no reason to leave a strip
+// of the page beside a picture that has its box's shape.
+func TestVideoFillsABoxOfItsShape(t *testing.T) {
+	for _, c := range []struct{ box, natural, want image.Point }{
+		{image.Pt(400, 225), image.Pt(300, 169), image.Pt(400, 225)},
+		{image.Pt(1920, 1080), image.Pt(300, 169), image.Pt(1920, 1080)},
+		{image.Pt(1920, 1080), image.Pt(1920, 1080), image.Pt(1920, 1080)},
+		{image.Pt(1080, 1920), image.Pt(300, 535), image.Pt(1080, 1920)},
+		{image.Pt(400, 230), image.Pt(300, 169), image.Pt(400, 225)},
+		{image.Pt(410, 225), image.Pt(300, 169), image.Pt(399, 225)},
+	} {
+		for _, fit := range []string{"contain", "cover"} {
+			picture := func(size image.Point) image.Rectangle {
+				at := c.box.Sub(size).Div(2)
+				return image.Rectangle{Min: at, Max: at.Add(size)}
+			}
+			res, err := document.Render(context.Background(), strings.NewReader(fmt.Sprintf(`<style>body{margin:0}</style><video id=v style="display:block;width:%dpx;height:%dpx;object-fit:%s">`, c.box.X, c.box.Y, fit)),
+				document.Options{Width: 2000, NoImage: true, Replaced: map[string]document.ReplacedContent{"v": {Size: c.natural}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := snapped(res.Replaced[0].Picture, res.Replaced[0].Content)
+			if fit == "contain" && got != picture(c.want) || fit == "cover" && (got == res.Replaced[0].Content) != (c.want == c.box) {
+				t.Errorf("%v in %v, %s: %v", c.natural, c.box, fit, got)
+			}
+		}
+	}
+}
+
+// Until the player shows its picture, and again once it has gone, a mark shows
+// where the video is.
+func TestVideoIsMarkedUntilItPlays(t *testing.T) {
+	l, sink := videoLoop(t, testProfile.WithVideo(), `<style>body{margin:0}</style><video id=v src="clip.mp4"></video>`)
+	middle := func(f FrameMsg) color.Color {
+		box := f.Result.Replaced[0].Bounds
+		img, err := f.Result.Paint(context.Background(), box, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img.At(box.Dx()/2, box.Dy()/2)
+	}
+	white, grey := color.Color(color.RGBA{255, 255, 255, 255}), color.Color(color.RGBA{128, 128, 128, 255})
+	if got := middle(waitFrame(t, sink, func(FrameMsg) bool { return true })); got != grey {
+		t.Fatalf("%v before it plays", got)
+	}
+	press(t, l, "v")
+	m := waitVideo(t, sink)
+	for _, c := range []struct {
+		phase jsvm.VideoPhase
+		shown bool
+		want  color.Color
+	}{{jsvm.VideoPlaying, true, white}, {jsvm.VideoStopped, true, grey}, {jsvm.VideoPaused, true, white}, {jsvm.VideoEnded, true, grey}} {
+		st := playing(m)
+		st.Phase, st.Shown = c.phase, c.shown
+		l.SetVideo(m.Target, st)
+		waitFrame(t, sink, func(f FrameMsg) bool { return middle(f) == c.want })
+	}
+}
+
+// The player reports four times a second. Only what changes the page costs a
+// frame of it.
+func TestVideoStatesCauseOneLayout(t *testing.T) {
+	l, sink := videoLoop(t, testProfile.WithVideo(), `<video id=v src="clip.mp4"></video>`)
+	waitFrame(t, sink, func(FrameMsg) bool { return true })
+	press(t, l, "v")
+	m := waitVideo(t, sink)
+	isFrame := func(m tea.Msg) bool { _, ok := m.(FrameMsg); return ok }
+	noMessage(t, sink, 50*time.Millisecond, isFrame)
+	for i := range 20 {
+		st := playing(m)
+		st.Position = time.Duration(i) * time.Second
+		l.SetVideo(m.Target, st)
+		if i == 0 {
+			waitFrame(t, sink, func(f FrameMsg) bool { return f.Result.Replaced[0].Bounds.Dx() > 300 })
+		}
+		noMessage(t, sink, 10*time.Millisecond, isFrame)
 	}
 }

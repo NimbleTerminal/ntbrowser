@@ -444,9 +444,10 @@ func OwnerSelect(opt *Node) *Node {
 }
 
 // needsAnchor reports elements the host must map back from a frame box:
-// listener-bearing, focusable, label and popover elements.
+// listener-bearing, focusable, label and popover elements, and those that it
+// fills itself.
 func needsAnchor(n *Node) bool {
-	return len(n.listeners) > 0 || Focusable(n) || n.tag == "label" || n.PopoverMode() != ""
+	return len(n.listeners) > 0 || Focusable(n) || n.tag == "label" || n.PopoverMode() != "" || n.filled()
 }
 
 // frameID is the id Serialize writes for n, given whether an earlier element

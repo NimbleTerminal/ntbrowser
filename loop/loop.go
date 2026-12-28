@@ -1257,6 +1257,7 @@ func (l *Loop) startRender() {
 	useChunks := l.cfg.Chunked
 	html, openPopovers := page.Tree.SerializePresentation(frameHTML)
 	opts.State.OpenPopovers = openPopovers
+	opts.Replaced = videoContents(page)
 	page.Tree.ClearDirty()
 	l.pendingFrame = len(page.animation) > 0
 	l.renderInFlight = true

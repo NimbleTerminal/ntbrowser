@@ -6,7 +6,10 @@ package loop
 import (
 	"errors"
 	"image"
+	"image/color"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -26,18 +29,77 @@ type VideoTarget struct {
 }
 
 // VideoBox is where a frame shows a <video>, in document pixels of the page
-// that the frame is of: Bounds is the whole box, and Clip the part of it that
-// the page and its iframes let through, empty when it is scrolled out of sight.
+// that the frame is of: Picture is the place of the whole picture, which can be
+// larger than the element, and Clip the part of it that the element, the page
+// and its iframes let through, empty when it is scrolled out of sight.
 type VideoBox struct {
-	Target       VideoTarget
-	Bounds, Clip image.Rectangle
+	Target        VideoTarget
+	Picture, Clip image.Rectangle
 }
 
 const maxVideoBoxes = 64
 
+// likelyVideo is the size of a video of which nothing is known. Browsers take
+// 300×150; with the most common shape, few change their size when they start.
+var likelyVideo = image.Pt(300, 169)
+
+// videoContents is what the renderer is told of the page's videos.
+func videoContents(page *Page) map[string]document.ReplacedContent {
+	videos := page.Tree.Videos()
+	out := make(map[string]document.ReplacedContent, len(videos))
+	for id, n := range videos {
+		c := document.ReplacedContent{Size: n.VideoShape()}
+		if c.Size == (image.Point{}) {
+			c.Size = expectedVideo(n)
+		}
+		if !n.VideoShown() && dom.Focusable(n) {
+			c.Still = playMark()
+		}
+		out[id] = c
+	}
+	return out
+}
+
+// expectedVideo is the size of a video until its own is known: that of its
+// width and height attributes, if it has both.
+func expectedVideo(n *dom.Node) image.Point {
+	pixels := func(name string) int {
+		s, _ := n.Attr(name)
+		v, err := strconv.ParseFloat(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), "px"), 64)
+		if err != nil || !(v > 0) {
+			return 0
+		}
+		return int(min(math.Ceil(v), document.MaxReplacedSize))
+	}
+	if size := image.Pt(pixels("width"), pixels("height")); size.X > 0 && size.Y > 0 {
+		return size
+	}
+	return likelyVideo
+}
+
+// playMark stands in the place of a video that can be played: without it, an
+// element that shows nothing yet could not be found. It is see-through, so that
+// it can be made out on any page, and square, so that it suits any shape.
+var playMark = sync.OnceValue(func() image.Image {
+	const side, radius, half = 256, 40, 20 // half the triangle's height
+	img := image.NewNRGBA(image.Rect(0, 0, side, side))
+	for y := -radius; y < radius; y++ {
+		for x := -radius; x < radius; x++ {
+			c := color.NRGBA{128, 128, 128, 64}
+			if x >= -half*2/3 && max(y, -y) <= half-(x+half*2/3)/2 {
+				c.A = 255
+			} else if x*x+y*y > radius*radius {
+				continue
+			}
+			img.SetNRGBA(side/2+x, side/2+y, c)
+		}
+	}
+	return img
+})
+
 // VideoMsg is what a document wants of the player. Only an act of the reader
 // makes a VideoPlay (jsvm.Press). Its Start is 0 when the document has no
-// running scripts, which then want no state either.
+// running scripts; the states of such a start are for its layout alone.
 type VideoMsg struct {
 	jsvm.VideoCommand
 	Target VideoTarget
@@ -160,10 +222,16 @@ func (l *Loop) videoBoxes(f *frameJob) []VideoBox {
 		return nil
 	}
 	var out []VideoBox
+	for _, b := range f.res.Replaced {
+		if n := f.videoNodes[b.ID]; n != nil && !b.Picture.Empty() {
+			picture := snapped(b.Picture, b.Content)
+			out = append(out, VideoBox{l.videoTarget(f.page, n.ID()), picture, picture.Intersect(b.Content).Intersect(b.Clip)})
+		}
+	}
 	seen := map[*dom.Node]bool{}
 	for _, b := range f.res.Boxes {
 		n := f.videoNodes[b.Anchor]
-		if n == nil || seen[n] || b.Tag == "anchor" || b.Bounds.Empty() {
+		if n == nil || n.Tag() != "iframe" || seen[n] || b.Tag == "anchor" || b.Bounds.Empty() {
 			continue
 		}
 		seen[n] = true
@@ -171,19 +239,25 @@ func (l *Loop) videoBoxes(f *frameJob) []VideoBox {
 		if !b.Clip.Empty() {
 			clip = clip.Intersect(b.Clip)
 		}
-		if n.Tag() == "video" {
-			out = append(out, VideoBox{l.videoTarget(f.page, n.ID()), b.Bounds, clip})
-			continue
-		}
 		shown, ok := f.frameImages[n.ID()]
 		if !ok {
 			continue
 		}
 		for _, v := range shown.videos {
-			out = append(out, VideoBox{v.Target, shown.onPage(v.Bounds, b.Bounds), shown.onPage(v.Clip, b.Bounds).Intersect(clip)})
+			out = append(out, VideoBox{v.Target, shown.onPage(v.Picture, b.Bounds), shown.onPage(v.Clip, b.Bounds).Intersect(clip)})
 		}
 	}
 	return out[:min(len(out), maxVideoBoxes)]
+}
+
+// snapped has a picture fill the box that it would fill if its shape were known
+// exactly: what is known is a size in whole pixels, often of a small frame.
+func snapped(picture, content image.Rectangle) image.Rectangle {
+	near := func(a, b int) bool { return max(a-b, b-a) <= 1+b/200 }
+	if near(picture.Dx(), content.Dx()) && near(picture.Dy(), content.Dy()) {
+		return content
+	}
+	return picture
 }
 
 // onPage maps a part of a child's document to the page that shows the child's
@@ -293,7 +367,9 @@ func (l *Loop) takeVideoStates() {
 	}
 	for t, st := range states {
 		if t == l.videoTarget(page, t.Node) {
-			page.Tree.SetVideoShape(page.Tree.Node(t.Node), st.Width, st.Height)
+			n := page.Tree.Node(t.Node)
+			page.Tree.SetVideoShape(n, st.Natural)
+			page.Tree.SetVideoShown(n, st.Shown && st.Phase < jsvm.VideoStopped)
 			if !page.killed {
 				l.report(ignoreDisabled(page.Sandbox.SetVideo(t.Node, st)))
 			}

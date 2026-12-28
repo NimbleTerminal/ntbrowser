@@ -274,11 +274,8 @@ func (m *Model) failElement(v loop.VideoMsg, reason string) {
 }
 
 // tell reports on a start to the document it came from. One without running
-// scripts has nobody to tell.
+// scripts still has a layout.
 func (m *Model) tell(v loop.VideoMsg, st jsvm.VideoState) {
-	if v.Start == 0 {
-		return
-	}
 	st.Start, st.Seq = v.Start, v.Seq
 	m.loop.SetVideo(v.Target, st)
 }
@@ -368,7 +365,7 @@ func (p *player) elementPhase() (phase jsvm.VideoPhase, failure string) {
 }
 
 func (p *player) elementState() jsvm.VideoState {
-	st := jsvm.VideoState{Start: p.element.Start, Seq: p.element.Seq, Width: p.shape.X, Height: p.shape.Y, Unmute: p.unmute}
+	st := jsvm.VideoState{Start: p.element.Start, Seq: p.element.Seq, Width: p.shape.X, Height: p.shape.Y, Unmute: p.unmute, Natural: p.naturalSize(), Shown: p.shape != image.Point{}}
 	if p.stream == nil {
 		st.Position, st.Duration = p.status.Position, p.status.Duration
 		st.Buffered = max(st.Duration-st.Position, 0) // the file is all there
@@ -382,6 +379,18 @@ func (p *player) elementState() jsvm.VideoState {
 		st.Width, st.Height = p.state.Width, p.state.Height
 	}
 	return st
+}
+
+// naturalSize is what the page lays the element out for; zero while unknown. A
+// stream's is that of its best quality: the one that plays is chosen by the size
+// of the picture, and may not decide it in turn. Of a file, only the shape is
+// known, since the helper scales every frame to the size it is asked for.
+func (p *player) naturalSize() image.Point {
+	const width = 300 // of a video without any size, as before its shape was known
+	if p.state.Best != (image.Point{}) || p.shape.X == 0 {
+		return p.state.Best
+	}
+	return image.Pt(width, max(1, (width*p.shape.Y+p.shape.X/2)/p.shape.X))
 }
 
 // prompting reports a question to the reader: about an address, a script or a

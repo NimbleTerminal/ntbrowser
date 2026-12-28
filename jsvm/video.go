@@ -6,6 +6,7 @@ package jsvm
 import (
 	"cmp"
 	"errors"
+	"image"
 	"slices"
 	"time"
 
@@ -69,6 +70,12 @@ type VideoState struct {
 	Width, Height                int
 	Reason                       string // of VideoFailed; for the console, already cleaned
 	Unmute                       uint64 // rises each time the reader undoes the page's own mute; 0 for never
+
+	// For the page's layout, not for its scripts: the size to lay the element
+	// out for, zero while unknown, and whether the player has a picture to show
+	// in its place.
+	Natural image.Point
+	Shown   bool
 }
 
 const (

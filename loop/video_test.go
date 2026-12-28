@@ -233,7 +233,7 @@ addEventListener('message', e => console.log(e.data))</script>`)
 }
 
 func playing(m VideoMsg) jsvm.VideoState {
-	return jsvm.VideoState{Start: m.Start, Seq: m.Seq, Phase: jsvm.VideoPlaying, Duration: 100 * time.Second, Width: 1280, Height: 720}
+	return jsvm.VideoState{Start: m.Start, Seq: m.Seq, Phase: jsvm.VideoPlaying, Duration: 100 * time.Second, Width: 1280, Height: 720, Natural: image.Pt(1280, 720), Shown: true}
 }
 
 func TestSetVideoReachesItsDocument(t *testing.T) {

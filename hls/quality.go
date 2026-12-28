@@ -6,6 +6,7 @@ package hls
 import (
 	"cmp"
 	"errors"
+	"image"
 	"slices"
 	"strings"
 	"time"
@@ -65,7 +66,8 @@ func video(v Variant) bool {
 
 // chooser picks a quality by the size of the picture and the measured speed.
 type chooser struct {
-	variants []Variant // by bandwidth
+	variants []Variant   // by bandwidth
+	size     image.Point // of the largest
 	cur      int
 	out      map[int]time.Time // failed: not to be chosen until then
 	speed    float64           // bits per second, a moving average
@@ -75,7 +77,13 @@ type chooser struct {
 }
 
 func newChooser(vs []Variant) *chooser {
-	return &chooser{variants: vs, out: map[int]time.Time{}}
+	c := &chooser{variants: vs, out: map[int]time.Time{}}
+	for _, v := range vs {
+		if v.Width > c.size.X && v.Height > 0 {
+			c.size = image.Pt(v.Width, v.Height)
+		}
+	}
+	return c
 }
 
 func (c *chooser) now() Variant { return c.variants[c.cur] }
