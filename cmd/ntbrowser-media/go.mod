@@ -38,6 +38,6 @@ require (
 
 replace nimbleterminal.dev/ntbrowser => ../..
 
-replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261214174418-9b407e825b29
+replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd
 
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1

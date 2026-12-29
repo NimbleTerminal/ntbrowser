@@ -1263,7 +1263,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## github.com/neomantra/ultraviolet v0.0.0-20261214174418-9b407e825b29 (replaces github.com/charmbracelet/ultraviolet)
+## github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd (replaces github.com/charmbracelet/ultraviolet)
 
 ```
 MIT License

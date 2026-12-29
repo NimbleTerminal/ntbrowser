@@ -383,7 +383,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/neomantra/ultraviolet v0.0.0-20261214174418-9b407e825b29 (replaces github.com/charmbracelet/ultraviolet)
+## github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd (replaces github.com/charmbracelet/ultraviolet)
 
 ```
 MIT License

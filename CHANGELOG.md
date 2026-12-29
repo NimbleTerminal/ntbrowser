@@ -68,6 +68,8 @@ the page, and runs ES modules. On macOS, streams have sound.
 - **Fix:** in a large window, video looked frozen while it played, and moved
   only when paused. Each frame now waits until the one before it is on screen,
   and frames that come too fast are skipped.
+- **Fix:** over a slow connection, a terminal's reply could arrive in pieces, and
+  the rest of it was taken for typed keys, which could open the search.
 - The help line says `Space resume` while a video is paused.
 - Esc stops any navigation from its start. Before, it was ignored until the
   server had answered.
