@@ -38,7 +38,8 @@ type rig struct {
 	refuse  func(path string) error
 	delay   func(path string) time.Duration // more latency
 	rewrite func(path, body string) string
-	first   time.Duration // the position a stream's first picture reports
+	first   time.Duration                // the position a stream's first picture reports
+	report  func(n int, st *Status) bool // changes or drops report n of a stream that has media
 	height  int
 	limit   int64
 
@@ -227,6 +228,7 @@ type fakeStream struct {
 	replaced bool
 	early    bool // replaced before it had been played to its end
 	opened   time.Time
+	reports  int
 	pieces   []string // what came before each label, without the padding
 }
 
@@ -312,8 +314,15 @@ func (r *rig) helper(ctx context.Context) {
 		}
 		st := Status{Stream: f, Position: r.first + f.played, Loading: f.media == 0, Buffering: starved && !f.ended, Ended: starved && f.ended && !r.mute || r.quit}
 		r.quit = false
+		said := true
+		if r.report != nil && !st.Loading {
+			said = r.report(f.reports, &st)
+			f.reports++
+		}
 		r.mu.Unlock()
-		r.s.Status(st)
+		if said {
+			r.s.Status(st)
+		}
 	}
 }
 

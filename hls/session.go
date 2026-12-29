@@ -22,6 +22,7 @@ const (
 	minTotal      = 30 * time.Second
 	openGap       = 300 * time.Millisecond // between two streams, however fast a key repeats
 	drainPatience = 10 * time.Second
+	clockSlack    = 500 * time.Millisecond // between two reports of a position
 	maxCommands   = 64
 )
 
@@ -393,7 +394,11 @@ func (s *Session) receive() error {
 			return errors.New(st.Err)
 		}
 		if !st.Loading {
-			if !e.started {
+			// The helper says 0 for a position that it does not know yet. The
+			// next one can be the time in the recording, which nobody has
+			// played: the first picture was there.
+			unknown := e.started && e.position == 0 && st.Position > time.Since(e.moved)+clockSlack
+			if !e.started || unknown {
 				e.started, e.first, e.position, e.moved, s.shown = true, st.Position, st.Position, time.Now(), true
 			}
 			s.played += max(st.Position-e.position, 0)

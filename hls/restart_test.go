@@ -373,6 +373,64 @@ func TestStepTo(t *testing.T) {
 	}
 }
 
+// The helper can say 0 for a position that it does not know yet. In MP4 the next
+// one is the time in the recording, which must not count as time played.
+func TestPositionNotKnownAtFirst(t *testing.T) {
+	for _, first := range []time.Duration{2 * time.Second, time.Hour} {
+		for _, zeros := range []int{1, 3} {
+			t.Run(fmt.Sprintf("%v, %d", first, zeros), func(t *testing.T) {
+				run(t, recording(30, 2*time.Second), func(r *rig) {
+					r.first = first
+					r.report = func(n int, st *Status) bool {
+						if n < zeros {
+							st.Position = 0
+						}
+						return true
+					}
+				}, func(r *rig) {
+					near := func(when string, want, played time.Duration) {
+						t.Helper()
+						if got := r.state(); !about(got.Position, want) || !about(got.Played, played) {
+							t.Errorf("%s: %+v, want about %v and %v played", when, got, want, played)
+						}
+					}
+					r.until(Playing, time.Second)
+					time.Sleep(4 * time.Second)
+					near("after 4 s", 4*time.Second, 4*time.Second)
+					r.s.Seek(20 * time.Second)
+					time.Sleep(4 * time.Second)
+					near("4 s after a seek", 24*time.Second, 8*time.Second)
+					r.s.Pause(true)
+					r.s.Seek(40 * time.Second)
+					time.Sleep(4 * time.Second)
+					near("paused", 40*time.Second, 8*time.Second)
+					r.s.Pause(false)
+					time.Sleep(4 * time.Second)
+					near("4 s after the pause", 44*time.Second, 12*time.Second)
+				})
+			})
+		}
+	}
+}
+
+// A stream that does begin at 0 has played for as long as its next report says,
+// however late that comes.
+func TestPositionReportedLate(t *testing.T) {
+	run(t, recording(30, 2*time.Second), func(r *rig) {
+		r.report = func(n int, st *Status) bool {
+			if n == 0 {
+				st.Position = 0
+			}
+			return n == 0 || n > 30
+		}
+	}, func(r *rig) {
+		time.Sleep(5 * time.Second)
+		if got := r.state(); !about(got.Position, 5*time.Second) || !about(got.Played, 5*time.Second) {
+			t.Errorf("after 5 s: %+v", got)
+		}
+	})
+}
+
 func TestStep(t *testing.T) {
 	run(t, recording(30, 10*time.Second), nil, func(r *rig) {
 		time.Sleep(25 * time.Second)
