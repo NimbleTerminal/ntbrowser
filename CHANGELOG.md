@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## v0.6.0 (2026-12-28)
+## v0.6.0 (2026-12-29)
 
 This release plays live and recorded HLS streams, draws video in its place on
 the page, and runs ES modules. On macOS, streams have sound.
