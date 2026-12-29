@@ -8,19 +8,26 @@ on:
         description: Exact source commit to check for a release
         type: string
         required: true
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner for the macOS job (nomac, macos-latest). Empty: the MACOS_RUNNER variable, else macos-latest'
+        type: string
+        required: false
 permissions:
   contents: read
+# A new push to a pull request cancels the run it replaces. Every other run has
+# a group of its own, so none of them is ever cancelled or kept waiting.
+concurrency:
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   GOWORK: 'off'
   CGO_ENABLED: '0'
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # Taskfile selects -race on macOS; Linux builds stay without cgo.
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: test (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -61,3 +68,35 @@ jobs:
           version: '3.x'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmpv2 ffmpeg
       - run: task test-media
+
+  # The same checks on macOS, where the Taskfile adds -race and the sound helper
+  # is built with cgo. Macs are scarce and may cost money, so this waits for
+  # Linux to pass, and a push to another branch gets none until it is a pull
+  # request. The push of a tag gets none here either: the Release workflow calls
+  # this one with the tag's commit, and that call always tests on macOS.
+  #
+  # Which Macs is a setting, not an edit: the repository variable MACOS_RUNNER
+  # names the runner (nomac, say), and with none set it is GitHub's own. No job
+  # with a secret or a token that can write may use it; see release.yml.
+  macos:
+    name: test (macOS)
+    needs: [linux, media]
+    if: inputs.ref || github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-latest' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '>=1.27' # the media helper's; the other packages need 1.26
+          cache-dependency-path: |
+            go.sum
+            cmd/ntbrowser-media/go.sum
+            cmd/ntbrowser-sound/go.sum
+      - uses: go-task/setup-task@v2
+        with:
+          version: '3.x'
+      - run: task ci

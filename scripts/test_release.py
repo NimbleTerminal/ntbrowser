@@ -3,6 +3,7 @@
 import hashlib
 import io
 from pathlib import Path
+import re
 import struct
 import tarfile
 import tempfile
@@ -21,6 +22,35 @@ def mach_o(oldest=(13, 0), libraries=("/usr/lib/libSystem.B.dylib",)):
 
 
 PLAYS = mach_o(libraries=("/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio",))
+
+
+def workflow(name):
+    """A workflow's text without its comment lines."""
+    path = Path(__file__).parent.parent / ".github" / "workflows" / name
+    return re.sub(r"(?m)^ *#.*\n", "", path.read_text())
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_release_is_built_on_githubs_mac_from_source(self):
+        release = workflow("release.yml")
+        self.assertNotIn("MACOS_RUNNER", release)
+        job = release[release.index("\n  release:\n"):]
+        self.assertIn("\n    runs-on: macos-latest\n", job)
+        self.assertEqual(job.count("uses: actions/setup-go@"), 1)
+        self.assertIn("\n          cache: false\n", job)
+
+    def test_checks_that_may_run_elsewhere_hold_nothing_secret(self):
+        check = workflow("check.yml")
+        self.assertIn("vars.MACOS_RUNNER", check)
+        self.assertNotIn("secrets", check)
+        self.assertNotIn(": write", check)
+        self.assertNotIn("secrets: inherit", workflow("release.yml"))
+
+    def test_releases_are_tested_on_macos(self):
+        job = workflow("check.yml").split("\n  macos:\n")[1]
+        self.assertIn("\n    if: inputs.ref || ", job)
+        self.assertIn("\n    needs: [linux, media]\n", job)
+        self.assertRegex(workflow("release.yml"), r"check\.yml\n    with:\n      ref: ")
 
 
 class ReleaseTests(unittest.TestCase):

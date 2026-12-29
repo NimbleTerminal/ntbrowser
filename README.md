@@ -256,6 +256,10 @@ entitlements.
 
 CI runs checks and builds on Linux and macOS, including the nested media module,
 the WASM compile gate, no-CJK builds, formatting, module tidiness, and notices.
+The macOS job starts once Linux has passed, for pull requests, `main` and
+releases. The repository variable `MACOS_RUNNER` names its runner; without it,
+the job uses GitHub's `macos-latest`. To try another runner first, run
+**Actions → check → Run workflow** with its name.
 The Release workflow packages and verifies all four target archives on pull
 requests and pushes to `main`, without publishing. `v*` tags trigger checks of
 the exact source commit before publishing binaries and the tagged changelog's
