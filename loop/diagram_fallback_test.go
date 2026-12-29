@@ -73,7 +73,7 @@ func TestChunkedDiagramPageRemainsReadable(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := make(chanSink, 512)
-	l := New(ctx, Config{Profile: testProfile, Width: 400, Chunked: true, MinFrame: time.Millisecond, Fonts: document.MinimalFonts}, sink)
+	l := New(ctx, Config{Profile: testProfile, Width: 400, Chunked: true, MinFrame: time.Millisecond, PaintDeadline: patience, Fonts: document.MinimalFonts}, sink)
 	go l.Run()
 	l.LoadPage(diagramPage(40), "https://example.test/icons", nil)
 	f := nextFrame(t, sink)

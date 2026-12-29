@@ -21,6 +21,7 @@ var closeKeeps = map[string]string{
 	"host":        "late callbacks still report through it; it belongs to the loop",
 	"tree":        "owned by the page, which outlives the sandbox",
 	"wd":          "disarmed; its timer and mutex are reused by nothing",
+	"collected":   "ids, no references; Close itself makes garbage, whose ids the collector may add at any time",
 	"collectedMu": "a mutex",
 	"heapOver":    "a time",
 }
@@ -63,7 +64,7 @@ func TestCloseReleasesEveryReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Config{}, tree, &nopHost{})
+	s := New(Config{Slice: patientSlice}, tree, &nopHost{})
 	s.SetFormHooks(FormHooks{ValueChanged: func(dom.NodeID) {}, Submit: func(dom.NodeID, dom.NodeID, bool) {}, Reset: func(dom.NodeID) {}})
 	// Touch each feature so lazily built state exists before Close.
 	if err := s.Eval("touch.js", `

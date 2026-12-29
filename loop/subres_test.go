@@ -586,11 +586,14 @@ func TestLoopLinkHrefSwap(t *testing.T) {
 	}))
 	defer srv.Close()
 	l, sink := newSubresLoop(t, subres.Config{})
-	l.LoadPage(`<link id="l" rel="stylesheet" href="/a.css"><h1>Hi</h1><script>setTimeout(() => document.getElementById("l").setAttribute("href", "/b.css"), 30)</script>`, srv.URL+"/", nil)
+	l.LoadPage(`<link id="l" rel="stylesheet" href="/a.css"><h1>Hi</h1>`, srv.URL+"/", nil)
 	first := nextFrame(t, sink)
 	if !isRed(boxColor(first.Result, "h1")) {
 		t.Fatalf("first frame not red: %v", first.Warnings)
 	}
+	l.post(func() {
+		l.report(l.page.Sandbox.Eval("swap.js", `document.getElementById("l").setAttribute("href", "/b.css")`))
+	})
 	frameWhere(t, sink, 5*time.Second, func(f FrameMsg) bool { return isGreen(boxColor(f.Result, "h1")) })
 	if h.get("/a.css") != 1 || h.get("/b.css") != 1 {
 		t.Fatalf("hits %v", h.m)

@@ -54,6 +54,9 @@ func newVideoRig(t *testing.T, cfg Config) *videoRig {
 			return ""
 		}
 	}
+	if cfg.Slice == 0 {
+		cfg.Slice = patientSlice
+	}
 	r.s = New(cfg, tree, r.h)
 	t.Cleanup(r.s.Close)
 	r.eval(`var log = [], v = document.getElementById('v'), b = document.getElementById('b'), onclick;

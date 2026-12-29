@@ -37,7 +37,7 @@ func TestViewportWorkerAtomicBandsAndReplacement(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := make(chanSink, 128)
-	l := New(ctx, Config{Profile: testProfile, Width: 400, Fonts: document.MinimalFonts, MinFrame: time.Millisecond}, sink)
+	l := New(ctx, Config{Profile: testProfile, Width: 400, Fonts: document.MinimalFonts, MinFrame: time.Millisecond, PaintDeadline: patience}, sink)
 	go l.Run()
 	viewport := nthtml.PaintViewport{Cols: 40, Rows: 12, CellWidth: 10, CellHeight: 20}
 	l.SetViewport(viewport)

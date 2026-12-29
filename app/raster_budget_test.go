@@ -44,7 +44,7 @@ func TestFirstFrameUsesProbedCellSizeAndRasterBudget(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := make(chan tea.Msg, 256)
-	l := loop.New(ctx, loop.Config{Profile: testLoopProfile, Width: 400, Fonts: document.MinimalFonts, MinFrame: time.Millisecond}, chanSink(sink))
+	l := loop.New(ctx, loop.Config{Profile: testLoopProfile, Width: 400, Fonts: document.MinimalFonts, MinFrame: time.Millisecond, PaintDeadline: patience}, chanSink(sink))
 	go l.Run()
 	m := New(l, testProfile(nil, false, NavFree), Options{})
 	m.session = ntpicture.NewTerminalSession(ntpicture.TerminalOptions{Kitty: ntpicture.KittyCapabilitySupported, CellPixelWidth: 10, CellPixelHeight: 20})
