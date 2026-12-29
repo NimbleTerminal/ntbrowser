@@ -1,12 +1,12 @@
 module nimbleterminal.dev/ntbrowser
 
-go 1.26.12
+go 1.27.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.4.1
+	charm.land/bubbletea/v2 v2.4.2
 	filippo.io/edwards25519 v1.2.0
-	github.com/charmbracelet/x/ansi v0.12.3
+	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/cloudflare/circl v1.6.5
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/grafana/sobek v0.0.0-20261214135830-32fe722227d3
@@ -31,7 +31,7 @@ require (
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/bits-and-blooms/bitset v1.30.3 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1 // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
@@ -56,7 +56,7 @@ require (
 )
 
 // Optimized terminal cell/Kitty renderer fork pending upstream adoption.
-replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd
+replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18
 
 // Vector rendering fork used by nttypeset and ntsvg (same as nthtml).
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1

@@ -1,5 +1,5 @@
-charm.land/bubbletea/v2 v2.4.1 h1:ffowP0sl4LYVQ4iTi3EcIStTwveDREAunEGcKowMpbo=
-charm.land/bubbletea/v2 v2.4.1/go.mod h1:GJzNiZR8969YDfjt6ZXUEgtQqyT1OSzNhazhTvPUPhA=
+charm.land/bubbletea/v2 v2.4.2 h1:8gy/kFCFrVEalaWATT7x8rSxza2wxnc1j7gxiM1i2OM=
+charm.land/bubbletea/v2 v2.4.2/go.mod h1:qVjikwd5HDmxFMgqFuHDjLk9Q9drsqUPYb/JlyCu7R0=
 charm.land/cvt v1.0.0 h1:w+G3wT0fV/nty77xUGJdz8oe4poWadUVgodt5Dpw+ME=
 charm.land/cvt v1.0.0/go.mod h1:OLYWGXOZMWQ4//ZktSScq43CbXduTU/294zdknIrlRI=
 github.com/aymanbagabas/go-udiff v0.2.0 h1:TK0fH4MteXUDspT88n8CKzvK0X9O2xu9yQjWpi6yML8=
@@ -8,8 +8,8 @@ github.com/bits-and-blooms/bitset v1.30.3 h1:Z/DKdLNfpY0etoaHysQhZsjuRrW9htpxtXM
 github.com/bits-and-blooms/bitset v1.30.3/go.mod h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=
 github.com/charmbracelet/colorprofile v0.4.3 h1:QPa1IWkYI+AOB+fE+mg/5/4HRMZcaXex9t5KX76i20Q=
 github.com/charmbracelet/colorprofile v0.4.3/go.mod h1:/zT4BhpD5aGFpqQQqw7a+VtHCzu+zrQtt1zhMt9mR4Q=
-github.com/charmbracelet/x/ansi v0.12.3 h1:03sVvWwQHjdoHQpDc+9TO9Ye+W9/5py7NAGjhQzWYMk=
-github.com/charmbracelet/x/ansi v0.12.3/go.mod h1:VriA6uP9b0coGYbav+i7CTkODxogU13dbMUUOcG9z4c=
+github.com/charmbracelet/x/ansi v0.12.4 h1:gK+wZFL1E6QmKvBWPz7ZSgfJ7efBAf6j+W93oxY/tNY=
+github.com/charmbracelet/x/ansi v0.12.4/go.mod h1:VriA6uP9b0coGYbav+i7CTkODxogU13dbMUUOcG9z4c=
 github.com/charmbracelet/x/exp/golden v0.1.0 h1:qgUxGaHX4I8Fg077vD+54+qFmDWrgO19lTCQLblHWko=
 github.com/charmbracelet/x/exp/golden v0.1.0/go.mod h1:6fMpcW6iwN/kX+xJ52eqVWsDiBTe0UJD24JLoHFe+P0=
 github.com/charmbracelet/x/exp/ordered v0.1.0 h1:55/qLwjIh0gL0Vni+QAWk7T/qRVP6sBf+2agPBgnOFE=
@@ -32,8 +32,8 @@ github.com/mattn/go-runewidth v0.0.34 h1:/ycPEArDBhLjLY+ftw9LkAbJXvsBNDvDxKDDDHE
 github.com/mattn/go-runewidth v0.0.34/go.mod h1:3qAiGCV4Koz/yuveO58qUefmUTRm8r0IGEXZ9jeHp/8=
 github.com/muesli/cancelreader v0.2.2 h1:3I4Kt4BQjOR54NavqnDogx/MIoWBFa0StPA8ELUXHmA=
 github.com/muesli/cancelreader v0.2.2/go.mod h1:3XuTXfFS2VjM+HTLZY9Ak0l6eUKfijIfMUZ4EgX0QYo=
-github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd h1:JANGtaZgggocV60Ewd0EjC/9JfcZRI2B+IZUCvaHKSg=
-github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd/go.mod h1:3WVhFXY9q6Me6BgD5jBUGX89Qh3f/smPTjU/pM5cojM=
+github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18 h1:O9dhHvpvXYcUbc+PiqWefdSMmhT8Gl5M5Wvps/gGXkw=
+github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18/go.mod h1:3WVhFXY9q6Me6BgD5jBUGX89Qh3f/smPTjU/pM5cojM=
 github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 h1:e3d0GqpC//2tTV8c43tVSNmUS/NaR0JUXyqigUuc6Co=
 github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06/go.mod h1:f2N4/YqLrDrVp5TT4AefKt4trMkR5vN6+yaqpJBUerQ=
 github.com/xo/terminfo v1.4.0 h1:g3NthUACLiA3HoCctKPBxind2HldVJYNciI30qXR88Q=

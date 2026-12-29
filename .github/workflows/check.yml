@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version: '>=1.27' # the media helper's; the other packages need 1.26
+          go-version: '>=1.27'
           cache-dependency-path: |
             go.sum
             cmd/ntbrowser-media/go.sum
@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version: '>=1.27' # the media helper's; the other packages need 1.26
+          go-version: '>=1.27'
           cache-dependency-path: |
             go.sum
             cmd/ntbrowser-media/go.sum

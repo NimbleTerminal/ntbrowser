@@ -9,11 +9,11 @@ require (
 )
 
 require (
-	charm.land/bubbletea/v2 v2.4.1 // indirect
+	charm.land/bubbletea/v2 v2.4.2 // indirect
 	github.com/bits-and-blooms/bitset v1.30.3 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1 // indirect
-	github.com/charmbracelet/x/ansi v0.12.3 // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f // indirect
+	github.com/charmbracelet/x/ansi v0.12.4 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
@@ -38,6 +38,6 @@ require (
 
 replace nimbleterminal.dev/ntbrowser => ../..
 
-replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd
+replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18
 
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1

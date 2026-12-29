@@ -65,7 +65,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## charm.land/bubbletea/v2 v2.4.1
+## charm.land/bubbletea/v2 v2.4.2
 
 ```
 MIT License
@@ -397,7 +397,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/x/ansi v0.12.3
+## github.com/charmbracelet/x/ansi v0.12.4
 
 ```
 MIT License
@@ -1263,7 +1263,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## github.com/neomantra/ultraviolet v0.0.0-20261229201846-06e7625fc8dd (replaces github.com/charmbracelet/ultraviolet)
+## github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18 (replaces github.com/charmbracelet/ultraviolet)
 
 ```
 MIT License

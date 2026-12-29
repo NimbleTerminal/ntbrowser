@@ -1,6 +1,6 @@
 module nimbleterminal.dev/ntbrowser/cmd/ntbrowser-sound
 
-go 1.26.12
+go 1.27.0
 
 require (
 	nimbleterminal.dev/ntaudio v0.2.0

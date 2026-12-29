@@ -126,8 +126,7 @@ not publish anything or change the interactive browser's permissions.
 
 ## Development dependencies
 
-Use Go 1.27 or later (the libraries need only 1.26.12; the media helper needs
-1.27) and run `task ci` for the full local and GitHub Actions gate:
+Use Go 1.27 or later and run `task ci` for the full local and GitHub Actions gate:
 formatting, module tidy/verification, vet and tests for all modules, `nocjk`,
 WASM compilation, notices, builds, and a 30-second DOM fuzz run. Tasks set
 `GOWORK=off CGO_ENABLED=0`, except for the sound helper on macOS, which needs a
@@ -135,7 +134,7 @@ C compiler (`xcode-select --install`). Override the fuzz duration with `task ci 
 `task check` remains available for checks without builds or fuzzing.
 
 Dependencies use published module versions, including nthtml v0.11.0,
-nttypeset v0.5.0, ntpicture v0.3.2, and upstream Bubble Tea v2.4.1 (no Bubble
+nttypeset v0.5.0, ntpicture v0.3.2, and upstream Bubble Tea v2.4.2 (no Bubble
 Tea fork is required for the WASM gate), with `go.mod` pinning the optimized
 `neomantra/ultraviolet` and `neomantra/rasterx` forks. See `go.mod` for exact
 versions. No sibling library checkouts are required. The helpers'
