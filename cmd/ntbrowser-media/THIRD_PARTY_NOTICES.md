@@ -65,7 +65,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/bits-and-blooms/bitset v1.30.0
+## github.com/bits-and-blooms/bitset v1.30.3
 
 ```
 Copyright (c) 2014 the bitset authors. All rights reserved.
@@ -123,7 +123,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/x/ansi v0.12.1
+## github.com/charmbracelet/x/ansi v0.12.3
 
 ```
 MIT License
@@ -319,7 +319,7 @@ The Apache-2.0 licensed files retain their original SPDX headers
 with dual copyright attribution.
 ```
 
-## github.com/lucasb-eyer/go-colorful v1.4.1
+## github.com/lucasb-eyer/go-colorful v1.5.0
 
 ```
 Copyright (c) 2013 Lucas Beyer
@@ -331,7 +331,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## github.com/mattn/go-runewidth v0.0.33
+## github.com/mattn/go-runewidth v0.0.34
 
 ```
 The MIT License (MIT)
@@ -435,7 +435,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/xo/terminfo v1.3.1
+## github.com/xo/terminfo v1.4.0
 
 ```
 The MIT License (MIT)
