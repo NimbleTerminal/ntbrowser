@@ -69,6 +69,7 @@ func TestPageCannotSeeProfile(t *testing.T) {
 func TestPerformanceAndAnimationFramesRespectProfileClock(t *testing.T) {
 	p, _ := profile.Builtin("browse")
 	p.ClockMillis = 1000
+	p.FrameBudgetMillis = patientFrames
 	_, sink := profileLoop(t, p, `<script>
  if(performance.timeOrigin%1000!==0||performance.now()%1000!==0)throw Error("fine performance clock");
  requestAnimationFrame(t=>{if(t%1000!==0||performance.now()<t)throw Error("fine frame clock");console.log("coarse clocks")});

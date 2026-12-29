@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"nimbleterminal.dev/ntbrowser/cookies"
+	"nimbleterminal.dev/ntbrowser/jsvm"
 	"nimbleterminal.dev/ntbrowser/netpolicy"
 	"nimbleterminal.dev/ntbrowser/profile"
 )
@@ -25,6 +26,7 @@ func TestCompatibilityFixtures(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			p, _ := profile.Builtin("browse")
+			p.FrameBudgetMillis = patientFrames
 			if enabled {
 				p.Cookies = profile.CookiesSession
 				p.SessionStorage = profile.SessionStorageOn
@@ -42,7 +44,7 @@ func TestCompatibilityFixtures(t *testing.T) {
 				}
 			})
 			sink := make(chanSink, 256)
-			l := New(ctx, Config{Profile: p, Width: 400}, sink)
+			l := New(ctx, Config{Profile: p, Width: 400, Script: jsvm.Config{Slice: patience}}, sink)
 			go func() { defer close(done); l.Run() }()
 			fetcher := netpolicy.New(netpolicy.Policy{Cookies: cookies.New()})
 			load := func(file, url, marker string, navigation, painted bool) {

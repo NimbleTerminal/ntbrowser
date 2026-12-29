@@ -46,7 +46,9 @@ func TestLoopEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := make(chanSink, 64)
-	l := New(ctx, Config{Profile: testProfile, Width: 400, MinFrame: 5 * time.Millisecond}, sink)
+	p := testProfile
+	p.FrameBudgetMillis = patientFrames
+	l := New(ctx, Config{Profile: p, Width: 400, MinFrame: 5 * time.Millisecond}, sink)
 	go l.Run()
 	l.LoadPage(page, origin.String(), fetcher)
 

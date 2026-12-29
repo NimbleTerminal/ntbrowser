@@ -11,3 +11,8 @@ import "time"
 // developer's machine. Waits that assert nothing happens stay short and
 // explicit.
 const patience = time.Minute
+
+// patientFrames is the FrameBudgetMillis for tests whose animation callbacks
+// must finish. Such a callback has 8 ms by default, which a busy machine can
+// take away from it at any time, and one that overruns is not run again.
+const patientFrames = int(patience / time.Millisecond)

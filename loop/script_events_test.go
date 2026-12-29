@@ -34,7 +34,9 @@ func pageLogs(t *testing.T, html string, files map[string]string) []string {
 		fmt.Fprint(w, body)
 	}))
 	defer server.Close()
-	l, sink, f := scriptTestLoopSlice(t, externalProfile, server.URL, 5*time.Second)
+	p := externalProfile
+	p.FrameBudgetMillis = patientFrames
+	l, sink, f := scriptTestLoopSlice(t, p, server.URL, 5*time.Second)
 	l.LoadPage(html, server.URL+"/", f)
 	var lines []string
 	deadline := time.After(patience)
