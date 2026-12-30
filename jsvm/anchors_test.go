@@ -104,3 +104,19 @@ func TestAnchorRelListValidationIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A page can have no address of its own, such as one from standard input.
+func TestAnchorOnAPageWithoutAddress(t *testing.T) {
+	s, _, _ := formSandbox(t, `<a id="a" href="https://EXAMPLE.test/a/../b">x</a><a id="r" href="next">x</a>`)
+	defer s.Close()
+	s.cfg.Location = ""
+	if got := evalString(t, s, `["a","r"].map(i=>document.getElementById(i)).map(a=>a.href+" "+a.origin).join("|")`); got != "https://example.test/b https://example.test|next " {
+		t.Fatal(got)
+	}
+	var went string
+	s.cfg.Navigate = func(to, _ string) error { went = to; return nil }
+	imageEval(t, s, `location.assign("https://example.test/next")`)
+	if went != "https://example.test/next" {
+		t.Fatalf("went to %q", went)
+	}
+}

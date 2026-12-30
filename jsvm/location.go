@@ -4,7 +4,7 @@ package jsvm
 
 import (
 	"github.com/grafana/sobek"
-	weburl "github.com/nlnwa/whatwg-url/url"
+	weburl "github.com/nationallibraryofnorway/whatwg-url/url"
 )
 
 func (s *Sandbox) locationError(name, message string) {
@@ -23,7 +23,7 @@ func (s *Sandbox) requestLocation(raw, mode string) {
 	if len(raw) > 2048 {
 		s.locationError("SyntaxError", "location URL exceeds 2048 bytes")
 	}
-	u, err := weburl.ParseRef(s.cfg.Location, raw)
+	u, err := parseURLRef(s.cfg.Location, raw)
 	if err != nil {
 		s.locationError("SyntaxError", "invalid location URL")
 	}

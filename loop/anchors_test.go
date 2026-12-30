@@ -177,3 +177,25 @@ func TestAnchorCanonicalURLsStillFaceNetworkPolicy(t *testing.T) {
 		})
 	}
 }
+
+func link(t *testing.T, href string) *dom.Node {
+	t.Helper()
+	tree, err := dom.Parse(strings.NewReader(`<a id=a>go</a>`), dom.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := tree.ByID("a")
+	if err := tree.SetAttr(n, "href", href); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A page can have no address of its own, such as one from standard input.
+func TestLinkOnAPageWithoutAddress(t *testing.T) {
+	for href, want := range map[string]string{"https://EXAMPLE.test/a/../b": "https://example.test/b", "next": "", "//example.test/": ""} {
+		if got := anchorHref(&Page{}, link(t, href)); got != want {
+			t.Errorf("%s: %q, want %q", href, got, want)
+		}
+	}
+}

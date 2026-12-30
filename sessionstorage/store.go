@@ -9,7 +9,7 @@ package sessionstorage
 
 import (
 	"errors"
-	weburl "github.com/nlnwa/whatwg-url/url"
+	weburl "github.com/nationallibraryofnorway/whatwg-url/url"
 )
 
 const DefaultBytes = 1 << 20

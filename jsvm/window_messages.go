@@ -5,7 +5,7 @@ package jsvm
 
 import (
 	"github.com/grafana/sobek"
-	weburl "github.com/nlnwa/whatwg-url/url"
+	weburl "github.com/nationallibraryofnorway/whatwg-url/url"
 )
 
 // Window messaging stays inside this document realm. Capture its actual origin

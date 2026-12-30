@@ -96,6 +96,9 @@ the page, and runs ES modules. On macOS, streams have sound.
   (`--chunked`) now draws combining accents over their letters, and
   right-to-left text of several styles in its order. Mermaid sequence and class
   diagrams look more like those of mermaid.js.
+- **Fix:** a page's script could freeze the browser by reading a very long
+  address made of `@` signs. Addresses are also read as the web's current
+  standard says, with whatwg-url v0.9.2.
 - Building from source, and using the packages, needs Go 1.27.
 
 ## v0.5.1 (2026-12-16)

@@ -4,7 +4,7 @@
 package loop
 
 import (
-	weburl "github.com/nlnwa/whatwg-url/url"
+	weburl "github.com/nationallibraryofnorway/whatwg-url/url"
 	"nimbleterminal.dev/ntbrowser/dom"
 	"nimbleterminal.dev/nthtml/document"
 )
@@ -17,7 +17,11 @@ func anchorHref(page *Page, n *dom.Node) string {
 	if !ok {
 		return ""
 	}
-	u, err := weburl.ParseRef(page.Base, raw)
+	parse := weburl.Parse // without a base, only a complete address means anything
+	if page.Base != "" {
+		parse = func(raw string) (*weburl.Url, error) { return weburl.ParseRef(page.Base, raw) }
+	}
+	u, err := parse(raw)
 	if err != nil {
 		return ""
 	}

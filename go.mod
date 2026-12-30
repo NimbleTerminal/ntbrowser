@@ -10,7 +10,7 @@ require (
 	github.com/cloudflare/circl v1.6.5
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/grafana/sobek v0.0.0-20261214135830-32fe722227d3
-	github.com/nlnwa/whatwg-url v0.6.2
+	github.com/nationallibraryofnorway/whatwg-url v0.9.2
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0

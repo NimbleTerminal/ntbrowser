@@ -10,7 +10,7 @@ import (
 	"strconv"
 
 	"github.com/grafana/sobek"
-	weburl "github.com/nlnwa/whatwg-url/url"
+	weburl "github.com/nationallibraryofnorway/whatwg-url/url"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 

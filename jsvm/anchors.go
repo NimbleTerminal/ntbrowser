@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/grafana/sobek"
-	weburl "github.com/nlnwa/whatwg-url/url"
+	weburl "github.com/nationallibraryofnorway/whatwg-url/url"
 	"nimbleterminal.dev/ntbrowser/dom"
 )
 
@@ -29,7 +29,7 @@ func (s *Sandbox) anchorURL(n *dom.Node) *weburl.Url {
 	if !exists {
 		return nil
 	}
-	u, err := weburl.ParseRef(s.cfg.Location, raw)
+	u, err := parseURLRef(s.cfg.Location, raw)
 	if err != nil {
 		return nil
 	}

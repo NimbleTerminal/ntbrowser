@@ -13,7 +13,7 @@ import (
 	"sync"
 
 	"github.com/grafana/sobek"
-	weburl "github.com/nlnwa/whatwg-url/url"
+	weburl "github.com/nationallibraryofnorway/whatwg-url/url"
 )
 
 const (
@@ -278,6 +278,8 @@ func (s *Sandbox) mergeSpecifierMap(dst map[string]string, src map[string]any, b
 	return nil
 }
 
+// parseURLRef resolves input against baseURL. Without one, as for a page from
+// standard input, only a complete address means anything.
 func parseURLRef(baseURL, input string) (*weburl.Url, error) {
 	if baseURL != "" {
 		return weburl.ParseRef(baseURL, input)
