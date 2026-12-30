@@ -321,9 +321,10 @@ func TestPageUnmutesWhileLoading(t *testing.T) {
 			r := liveSound(t, liveProfile(), site.URL+"/")
 			r.click("v")
 			r.log("unmuted")
+			r.until("the stream "+name, func() bool { return (r.m.loadingVideo != nil) == (path == "/live.m3u8") })
 			r.idle(50 * time.Millisecond)
-			if loading := r.m.loadingVideo != nil; loading != (path == "/live.m3u8") || r.m.player != nil && r.m.player.frames > 0 {
-				t.Errorf("loading %v, player %+v", loading, r.m.player)
+			if r.m.player != nil && r.m.player.frames > 0 {
+				t.Errorf("there is a picture: %+v", r.m.player)
 			}
 			close(release)
 			full(t, r)

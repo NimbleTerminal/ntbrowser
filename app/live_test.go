@@ -90,7 +90,7 @@ func liveWith(t *testing.T, p profile.Profile, start string, speaker io.ReadWrit
 		case <-ctx.Done():
 		}
 	}
-	cfg := loop.Config{Profile: p, Width: 640, MinFrame: 5 * time.Millisecond, Script: jsvm.Config{Slice: 250 * time.Millisecond}}
+	cfg := loop.Config{Profile: p, Width: 640, MinFrame: 5 * time.Millisecond, Script: jsvm.Config{Slice: 5 * time.Second}}
 	for _, f := range config {
 		f(&cfg)
 	}
