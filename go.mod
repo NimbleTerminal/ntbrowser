@@ -25,7 +25,7 @@ require (
 )
 
 require (
-	charm.land/lipgloss/v2 v2.1.1 // indirect
+	charm.land/lipgloss/v2 v2.1.2 // indirect
 	github.com/NimbleMarkets/oksvg v0.1.7 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
@@ -46,7 +46,7 @@ require (
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592 // indirect
-	github.com/xo/terminfo v1.4.0 // indirect
+	github.com/xo/terminfo v1.7.0 // indirect
 	github.com/zkrebbekx/go-mermaid v0.4.3 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

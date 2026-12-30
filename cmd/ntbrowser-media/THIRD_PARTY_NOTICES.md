@@ -435,7 +435,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/xo/terminfo v1.4.0
+## github.com/xo/terminfo v1.7.0
 
 ```
 The MIT License (MIT)

@@ -91,7 +91,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## charm.land/lipgloss/v2 v2.1.1
+## charm.land/lipgloss/v2 v2.1.2
 
 ```
 MIT License
@@ -1554,7 +1554,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## github.com/xo/terminfo v1.4.0
+## github.com/xo/terminfo v1.7.0
 
 ```
 The MIT License (MIT)

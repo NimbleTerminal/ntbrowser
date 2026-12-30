@@ -36,8 +36,8 @@ github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18 h1:O9dhHvpvX
 github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18/go.mod h1:3WVhFXY9q6Me6BgD5jBUGX89Qh3f/smPTjU/pM5cojM=
 github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 h1:e3d0GqpC//2tTV8c43tVSNmUS/NaR0JUXyqigUuc6Co=
 github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06/go.mod h1:f2N4/YqLrDrVp5TT4AefKt4trMkR5vN6+yaqpJBUerQ=
-github.com/xo/terminfo v1.4.0 h1:g3NthUACLiA3HoCctKPBxind2HldVJYNciI30qXR88Q=
-github.com/xo/terminfo v1.4.0/go.mod h1:lGzkSo8Fe7IRh/w+Gqz7n5mDog4FVXCj3gy/DYTBqio=
+github.com/xo/terminfo v1.7.0 h1:Ptj4o7KpgDeaDtIrZWRj/tg7c4fVcMztY1U5QhIwqNI=
+github.com/xo/terminfo v1.7.0/go.mod h1:lGzkSo8Fe7IRh/w+Gqz7n5mDog4FVXCj3gy/DYTBqio=
 golang.org/x/image v0.49.0 h1:Qtqdy1fMtVp/Lg1555q6Xv/m6KmImY62ehi5b+qsbxI=
 golang.org/x/image v0.49.0/go.mod h1:Z/n6QWDp5NMaE+pq/cGnoSYXTDNMrrvXbw32qa2azgM=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
