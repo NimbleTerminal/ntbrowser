@@ -285,6 +285,45 @@ func TestSetVideoReachesItsDocument(t *testing.T) {
 	}
 }
 
+// The reader ends a video and presses it again while the page is busy. The page
+// must have heard of the end first, or the press does nothing.
+func TestEndIsHeardBeforeTheNextPress(t *testing.T) {
+	for name, path := range map[string][]string{"page": nil, "iframe": {"f"}} {
+		t.Run(name, func(t *testing.T) {
+			page := frameVideo
+			if path != nil {
+				page = frameOf("f", "", frameVideo)
+			}
+			l, sink := videoLoop(t, testProfile.WithVideo(), page)
+			press(t, l, "v", path...)
+			for i := range 12 { // the order was a matter of luck
+				v := waitVideo(t, sink)
+				if v.Kind != jsvm.VideoPlay {
+					t.Fatalf("press %d: %+v", i, v)
+				}
+				l.SetVideo(v.Target, playing(v))
+				waitLog(t, sink, strings.Repeat("iframe: ", len(path))+"event playing")
+				ended := playing(v)
+				ended.Phase = jsvm.VideoStopped
+				busy, free := make(chan struct{}), make(chan struct{})
+				l.post(func() { close(busy); <-free })
+				<-busy
+				l.SetVideo(v.Target, ended)
+				l.tryPost(func() { // as clickAtFrame does
+					d := inner(l, path...)
+					d.tryPost(func() {
+						if err := d.page.Sandbox.StartVideo(d.page.Tree.ByID("v").ID(), d.page.Sandbox.NewPress()); err != nil {
+							t.Error(err)
+						}
+					})
+				})
+				close(free)
+			}
+			waitVideo(t, sink)
+		})
+	}
+}
+
 func TestVideoMessagesAreNotLost(t *testing.T) {
 	const page = `<style>body{margin:0}</style>` + aVideo + `<script>` + logPlay + `
 let clicks = 0;

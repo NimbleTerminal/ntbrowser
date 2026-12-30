@@ -415,6 +415,14 @@ func (l *Loop) Run() {
 			if l.leaveAsked.Swap(false) {
 				l.leaveFrames()
 			}
+			// What the host said of a video comes first. A press on one that
+			// has just ended would otherwise find it playing, and do nothing.
+			select {
+			case <-l.videoWake:
+				l.takeVideoStates()
+				l.afterTask()
+			default:
+			}
 			task()
 			l.afterTask()
 		}()
