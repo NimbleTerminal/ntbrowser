@@ -149,10 +149,12 @@ jobs:
         run: python3 tooling/scripts/release.py cask source/dist "$RELEASE_TAG" > "$RUNNER_TEMP/ntbrowser.rb"
       - run: ruby -c "$RUNNER_TEMP/ntbrowser.rb"
       # Before publication, so that no archive is ever public without one.
-      - name: Attest the archives
+      - name: Attest the archives and the checksums
         uses: actions/attest-build-provenance@v4
         with:
-          subject-checksums: source/dist/checksums.txt
+          subject-path: |
+            source/dist/*.tar.gz
+            source/dist/checksums.txt
       - name: Publish checked archives and checksums
         working-directory: source
         env:

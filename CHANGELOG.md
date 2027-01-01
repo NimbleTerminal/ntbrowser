@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Unreleased
+
+- `checksums.txt` has a signed build provenance attestation too, like the
+  archives.
+
 ## v0.6.0 (2027-01-01)
 
 This release plays live and recorded HLS streams, draws video in its place on
