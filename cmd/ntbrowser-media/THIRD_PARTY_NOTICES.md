@@ -383,7 +383,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18 (replaces github.com/charmbracelet/ultraviolet)
+## github.com/neomantra/ultraviolet v0.0.0-20261231014519-868b075fce4e (replaces github.com/charmbracelet/ultraviolet)
 
 ```
 MIT License
@@ -1327,7 +1327,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntmediabox v0.7.0
+## nimbleterminal.dev/ntmediabox v0.8.0
 
 ```
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
@@ -2031,7 +2031,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0
+## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.8.0
 
 ```
 MIT License
@@ -2057,7 +2057,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntpicture v0.3.2
+## nimbleterminal.dev/ntpicture v0.4.0
 
 ```
 MIT License
@@ -2110,7 +2110,7 @@ these two fixtures. Animation decoder/player source and baseline tests are
 also adapted from Gloss under the same MIT license.
 ```
 
-## nimbleterminal.dev/ntvideo v0.12.0
+## nimbleterminal.dev/ntvideo v0.12.1
 
 ```
 MIT License

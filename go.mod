@@ -18,10 +18,10 @@ require (
 	nimbleterminal.dev/ntconfine v0.5.0
 	nimbleterminal.dev/ntfonts v0.3.1
 	nimbleterminal.dev/ntfonts/cjk v0.3.1
-	nimbleterminal.dev/nthtml v0.11.0
-	nimbleterminal.dev/ntmediabox v0.7.0
-	nimbleterminal.dev/ntpicture v0.3.2
-	nimbleterminal.dev/nttypeset v0.5.0
+	nimbleterminal.dev/nthtml v0.12.0
+	nimbleterminal.dev/ntmediabox v0.8.0
+	nimbleterminal.dev/ntpicture v0.4.0
+	nimbleterminal.dev/nttypeset v0.6.1
 )
 
 require (
@@ -31,7 +31,7 @@ require (
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/bits-and-blooms/bitset v1.30.3 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229074204-f495e02b24d4 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
@@ -51,12 +51,12 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.5.0 // indirect
-	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0 // indirect
-	nimbleterminal.dev/ntsvg v0.7.0 // indirect
+	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.8.0 // indirect
+	nimbleterminal.dev/ntsvg v0.8.0 // indirect
 )
 
 // Optimized terminal cell/Kitty renderer fork pending upstream adoption.
-replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18
+replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261231014519-868b075fce4e
 
 // Vector rendering fork used by nttypeset and ntsvg (same as nthtml).
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1

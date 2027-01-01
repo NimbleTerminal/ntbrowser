@@ -133,8 +133,8 @@ WASM compilation, notices, builds, and a 30-second DOM fuzz run. Tasks set
 C compiler (`xcode-select --install`). Override the fuzz duration with `task ci DURATION=10s`;
 `task check` remains available for checks without builds or fuzzing.
 
-Dependencies use published module versions, including nthtml v0.11.0,
-nttypeset v0.5.0, ntpicture v0.3.2, and upstream Bubble Tea v2.4.2 (no Bubble
+Dependencies use published module versions, including nthtml v0.12.0,
+nttypeset v0.6.1, ntpicture v0.4.0, and upstream Bubble Tea v2.4.2 (no Bubble
 Tea fork is required for the WASM gate), with `go.mod` pinning the optimized
 `neomantra/ultraviolet` and `neomantra/rasterx` forks. See `go.mod` for exact
 versions. No sibling library checkouts are required. The helpers'
@@ -203,7 +203,7 @@ it; the last readable image remains visible until another chunk succeeds.
 DOM, stylesheet, image, and width changes rebuild the index, preserving a stable
 source anchor when available. No new profile gates are opened.
 
-The default CSS renderer uses nthtml v0.11.0 viewport painting: full bounded CSS
+The default CSS renderer uses nthtml v0.12.0 viewport painting: full bounded CSS
 layout, with only a bounded raster band resident. A serial worker paints the
 first band with each layout and handles later scroll/zoom requests with a
 two-second deadline. Search, selection, focus and hit-testing retain global CSS
@@ -1467,7 +1467,7 @@ Shared-DOM writes queue native data only; the owner checkpoint schedules events.
 Queue overflow reports a warning and drops excess notifications, not DOM writes.
 Removal clears shown state, navigation cancels delivery, and renderer state is
 excluded from page-visible markup. The loop snapshots shown popover IDs alongside
-serialized HTML for nthtml v0.11.0; closed popovers are hidden, and shown popovers
+serialized HTML for nthtml v0.12.0; closed popovers are hidden, and shown popovers
 render in normal flow with `:popover-open` styling in CSS and chunked modes.
 CSS media queries and `matchMedia` use the same host preferences. Loop configuration can set `ReducedMotion`
 and `Hover`; scripting media state follows the profile.

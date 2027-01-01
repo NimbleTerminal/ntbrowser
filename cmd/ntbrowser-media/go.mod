@@ -4,15 +4,15 @@ go 1.27.0
 
 require (
 	nimbleterminal.dev/ntbrowser v0.0.0
-	nimbleterminal.dev/ntmediabox v0.7.0
-	nimbleterminal.dev/ntvideo v0.12.0
+	nimbleterminal.dev/ntmediabox v0.8.0
+	nimbleterminal.dev/ntvideo v0.12.1
 )
 
 require (
 	charm.land/bubbletea/v2 v2.4.2 // indirect
 	github.com/bits-and-blooms/bitset v1.30.3 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229074204-f495e02b24d4 // indirect
 	github.com/charmbracelet/x/ansi v0.12.4 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
@@ -32,12 +32,12 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	nimbleterminal.dev/ntconfine v0.5.0 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.5.0 // indirect
-	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.7.0 // indirect
-	nimbleterminal.dev/ntpicture v0.3.2 // indirect
+	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.8.0 // indirect
+	nimbleterminal.dev/ntpicture v0.4.0 // indirect
 )
 
 replace nimbleterminal.dev/ntbrowser => ../..
 
-replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261229231028-c591571cfe18
+replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261231014519-868b075fce4e
 
 replace github.com/srwiley/rasterx => github.com/neomantra/rasterx v0.1.1
