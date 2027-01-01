@@ -239,7 +239,12 @@ into the same directory: `ntbrowser`, `glynx`, `ntbrowser-media` and, on macOS,
 `ntbrowser-sound`. The main executable also serves as the Linux confinement
 stage. Video playback needs libmpv installed separately; the libraries are not
 bundled. Release macOS binaries are signed and notarized, and run on macOS 13 or
-later; local/CI snapshots are unsigned.
+later; local/CI snapshots are unsigned. Every archive from v0.6.0 on has a signed
+build provenance attestation, which shows that this repository's workflow built it:
+
+```sh
+gh attestation verify ntbrowser_<version>_<os>_<arch>.tar.gz --repo NimbleTerminal/ntbrowser
+```
 
 Stable releases also publish a macOS cask to `NimbleTerminal/homebrew-tap`:
 

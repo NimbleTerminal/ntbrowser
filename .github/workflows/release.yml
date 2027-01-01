@@ -91,6 +91,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      id-token: write # sign the build provenance attestation
+      attestations: write # store it
     steps:
       # Keep automation separate so a manual dispatch can package an older
       # source tag, including v0.1.0, without moving or modifying that tag.
@@ -146,6 +148,11 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: python3 tooling/scripts/release.py cask source/dist "$RELEASE_TAG" > "$RUNNER_TEMP/ntbrowser.rb"
       - run: ruby -c "$RUNNER_TEMP/ntbrowser.rb"
+      # Before publication, so that no archive is ever public without one.
+      - name: Attest the archives
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: source/dist/checksums.txt
       - name: Publish checked archives and checksums
         working-directory: source
         env:

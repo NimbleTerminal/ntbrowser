@@ -100,6 +100,8 @@ the page, and runs ES modules. On macOS, streams have sound.
   address made of `@` signs. Addresses are also read as the web's current
   standard says, with whatwg-url v0.9.2.
 - Building from source, and using the packages, needs Go 1.27.
+- **Release archives** have a signed build provenance attestation. Check one
+  with `gh attestation verify <archive> --repo NimbleTerminal/ntbrowser`.
 
 ## v0.5.1 (2026-12-16)
 
