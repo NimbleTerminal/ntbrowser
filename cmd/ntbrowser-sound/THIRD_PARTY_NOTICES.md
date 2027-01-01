@@ -39,7 +39,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## nimbleterminal.dev/ntaudio v0.2.0
+## nimbleterminal.dev/ntaudio v0.3.0
 
 Of what its own list names, only miniaudio is compiled in.
 
